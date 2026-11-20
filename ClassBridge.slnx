@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ClassBridge.Client/ClassBridge.Client.csproj" />
+  <Project Path="ClassBridge/ClassBridge.csproj" />
+</Solution>
