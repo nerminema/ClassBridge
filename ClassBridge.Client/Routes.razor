@@ -1,6 +1,44 @@
-﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+﻿@using Microsoft.AspNetCore.Components.Authorization
+
+<Router AppAssembly="typeof(Program).Assembly"
+        NotFoundPage="typeof(Pages.NotFound)">
+
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
-        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+
+        <AuthorizeRouteView RouteData="routeData"
+                            DefaultLayout="typeof(Layout.MainLayout)">
+
+            <NotAuthorized Context="auth">
+
+                @if (auth.User.Identity?.IsAuthenticated == true)
+                {
+                    <h1>Access denied</h1>
+
+                    <p>
+                        You do not have permission to access this page.
+                    </p>
+
+                    <a href="/account/access-denied"
+                       data-enhance-nav="false">
+                        View access details
+                    </a>
+                }
+                else
+                {
+                    <ClassBridge.Client.Pages.RedirectToLogin />
+                }
+
+            </NotAuthorized>
+
+            <Authorizing>
+                <p>Checking your account...</p>
+            </Authorizing>
+
+        </AuthorizeRouteView>
+
+        <FocusOnNavigate RouteData="routeData"
+                         Selector="h1" />
+
     </Found>
+
 </Router>

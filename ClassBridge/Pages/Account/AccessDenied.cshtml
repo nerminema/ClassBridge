@@ -1,0 +1,29 @@
+﻿@page "/account/access-denied"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Access denied";
+
+    Response.StatusCode = 403;
+}
+
+<h2 class="h4 mb-3">Access denied</h2>
+
+<p class="text-muted">
+    Your account does not have permission to access this page.
+</p>
+
+<div class="d-flex gap-2">
+    <a href="/account/login" class="btn btn-primary">
+        Back to sign in
+    </a>
+
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <a href="/account/logout"
+           class="btn btn-outline-secondary">
+            Sign out
+        </a>
+    }
+</div>

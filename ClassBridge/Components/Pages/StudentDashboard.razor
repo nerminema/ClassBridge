@@ -1,0 +1,15 @@
+﻿@page "/student/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Student")]
+
+<PageTitle>Student Dashboard</PageTitle>
+
+<h1>Student Dashboard</h1>
+
+<p>View your lessons, assignments, quizzes and published results.</p>
+
+<a href="/account/logout"
+   class="btn btn-outline-danger"
+   data-enhance-nav="false">
+    Sign out
+</a>

@@ -1,0 +1,15 @@
+﻿@page "/assistant/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Assistant")]
+
+<PageTitle>Assistant Dashboard</PageTitle>
+
+<h1>Assistant Dashboard</h1>
+
+<p>Manage your assigned groups and teaching activities.</p>
+
+<a href="/account/logout"
+   class="btn btn-outline-danger"
+   data-enhance-nav="false">
+    Sign out
+</a>

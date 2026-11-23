@@ -1,0 +1,22 @@
+﻿@inject NavigationManager Navigation
+
+<p>Redirecting to sign in...</p>
+
+<a href="@LoginUrl" data-enhance-nav="false">
+    Continue to sign in
+</a>
+
+@code {
+    private string LoginUrl =>
+        "/account/login?returnUrl=" +
+        Uri.EscapeDataString(
+            "/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Navigation.NavigateTo(LoginUrl, forceLoad: true);
+        }
+    }
+}

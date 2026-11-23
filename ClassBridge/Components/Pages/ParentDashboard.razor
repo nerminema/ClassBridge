@@ -1,0 +1,15 @@
+﻿@page "/parent/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Parent")]
+
+<PageTitle>Parent Dashboard</PageTitle>
+
+<h1>Parent Dashboard</h1>
+
+<p>Follow your linked children's attendance and academic progress.</p>
+
+<a href="/account/logout"
+   class="btn btn-outline-danger"
+   data-enhance-nav="false">
+    Sign out
+</a>

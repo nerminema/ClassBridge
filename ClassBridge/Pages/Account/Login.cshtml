@@ -1,0 +1,69 @@
+﻿@page "/account/login"
+@model ClassBridge.Pages.Account.LoginModel
+@* classbridge\pages\shared\_accountlayout.cshtml">d:\class bridge\class bridge-20261120t171602z-1-001\class bridge\project\classbridge\classbridge\pages\shared\_accountlayout.cshtml</a> *@
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Sign in";
+}
+
+<h2 class="h4 mb-3">Sign in</h2>
+
+<p class="text-muted">
+    Enter your email address and password.
+</p>
+
+<form method="post"
+      asp-page="/Account/Login"
+      asp-antiforgery="false">
+
+    @Html.AntiForgeryToken()
+
+    <input type="hidden" asp-for="ReturnUrl" />
+    <input type="hidden" asp-for="ReturnUrl" />
+
+    <div asp-validation-summary="ModelOnly"
+         class="text-danger mb-3"
+         role="alert">
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Email" class="form-label"></label>
+
+        <input asp-for="Input.Email"
+               class="form-control"
+               autocomplete="username"
+               placeholder="name@example.com"
+               autofocus />
+
+        <span asp-validation-for="Input.Email"
+              class="text-danger">
+        </span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Password" class="form-label"></label>
+
+        <input asp-for="Input.Password"
+               class="form-control"
+               autocomplete="current-password"
+               placeholder="Enter your password" />
+
+        <span asp-validation-for="Input.Password"
+              class="text-danger">
+        </span>
+    </div>
+
+    <div class="form-check mb-4">
+        <input asp-for="Input.RememberMe"
+               class="form-check-input" />
+
+        <label asp-for="Input.RememberMe"
+               class="form-check-label">
+        </label>
+    </div>
+
+    <button type="submit" class="btn btn-primary w-100">
+        Sign in
+    </button>
+
+</form>

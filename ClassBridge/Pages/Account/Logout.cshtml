@@ -1,0 +1,21 @@
+﻿@page "/account/logout"
+@model ClassBridge.Pages.Account.LogoutModel
+
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Sign out";
+}
+
+<h2 class="h4 mb-3">Sign out</h2>
+
+<p>Are you sure you want to sign out?</p>
+
+<form method="post" asp-page="/Account/Logout">
+    <button type="submit" class="btn btn-danger">
+        Sign out
+    </button>
+
+    <a href="/" class="btn btn-outline-secondary">
+        Cancel
+    </a>
+</form>

@@ -1,0 +1,22 @@
+﻿@page "/teacher/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Teacher Dashboard</PageTitle>
+
+<h1>Teacher Dashboard</h1>
+
+<AuthorizeView>
+    <Authorized Context="auth">
+        <p>Welcome, @auth.User.Identity?.Name</p>
+    </Authorized>
+</AuthorizeView>
+
+<p>Manage your students, groups and teaching activities.</p>
+
+<a href="/account/logout"
+   class="btn btn-outline-danger"
+   data-enhance-nav="false">
+    Sign out
+</a>
