@@ -1,19 +1,25 @@
 using ClassBridge.Components;
 using ClassBridge.Data;
+using ClassBridge.Models;
+using ClassBridge.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-
+using ClassBridge.Client.Services;
 var builder = WebApplication.CreateBuilder(args);
 
-// Blazor components.
+// Blazor components and authentication state.
 builder.Services
     .AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents()
     .AddAuthenticationStateSerialization();
 
-// Account pages.
+// Razor Pages and API controllers.
 builder.Services.AddRazorPages();
+builder.Services
+    .AddControllers()
+    .AddApplicationPart(
+        typeof(ClassBridge.Controllers.StudentsController).Assembly);
 
 // SQL Server database.
 var connectionString = builder.Configuration
@@ -21,7 +27,7 @@ var connectionString = builder.Configuration
     ?? throw new InvalidOperationException(
         "Connection string 'DefaultConnection' is missing.");
 
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
+builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
 {
     options.UseSqlServer(connectionString);
 });
@@ -59,14 +65,25 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 
-// Server authorization.
+// Authorization.
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
-// All service registrations must be above this line.
+// Application services.
+builder.Services.AddScoped<StudentService>();
+
+// Antiforgery header for API requests.
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+});
+builder.Services.AddScoped<StudentService>();
+builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
+// Build after registering all services.
 var app = builder.Build();
 
 // Development seed data.
+// Apply database migrations before running the application.
 if (app.Environment.IsDevelopment())
 {
     await using var scope = app.Services.CreateAsyncScope();
@@ -74,9 +91,59 @@ if (app.Environment.IsDevelopment())
     await IdentitySeeder.SeedAsync(
         scope.ServiceProvider,
         app.Configuration);
+
+    var context = scope.ServiceProvider
+        .GetRequiredService<ApplicationDbContext>();
+
+    var userManager = scope.ServiceProvider
+        .GetRequiredService<UserManager<ApplicationUser>>();
+
+    var teachers = await userManager.GetUsersInRoleAsync(
+        AppRoles.Teacher);
+
+    foreach (var teacher in teachers)
+    {
+        var workspace = await context.Workspaces
+            .Include(item => item.Members)
+            .Where(item => item.OwnerUserId == teacher.Id)
+            .OrderBy(item => item.Id)
+            .FirstOrDefaultAsync();
+
+        if (workspace is null)
+        {
+            var displayName =
+                string.IsNullOrWhiteSpace(teacher.FullName)
+                    ? "Teacher"
+                    : teacher.FullName.Trim();
+
+            var name = $"{displayName} Workspace";
+
+            workspace = new Workspace
+            {
+                Name = name.Length > 150 ? name[..150] : name,
+                OwnerUserId = teacher.Id,
+                IsActive = true
+            };
+
+            context.Workspaces.Add(workspace);
+        }
+
+        // Preserve existing memberships and their active status.
+        if (!workspace.Members.Any(member =>
+                member.UserId == teacher.Id))
+        {
+            workspace.Members.Add(new WorkspaceMember
+            {
+                UserId = teacher.Id,
+                IsActive = true
+            });
+        }
+    }
+
+    await context.SaveChangesAsync();
 }
 
-// Error handling.
+// Error handling and development tools.
 if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
@@ -96,18 +163,26 @@ app.UseStatusCodePagesWithReExecute(
 
 app.UseHttpsRedirection();
 
+// Authentication and authorization middleware.
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
 // Application endpoints.
 app.MapStaticAssets();
+
+// Map API controller routes.
+app.MapControllers();
+
+// Map account pages.
 app.MapRazorPages();
 
+// Map Blazor components.
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
     .AddAdditionalAssemblies(
         typeof(ClassBridge.Client._Imports).Assembly);
 
+// Start the application after mapping all endpoints.
 app.Run();
