@@ -4,8 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ClassBridge.Data;
 
-public class ApplicationDbContext
-    : IdentityDbContext<ApplicationUser>
+public class : IdentityDbContext<ApplicationUser>
 {
     public ApplicationDbContext(
         DbContextOptions<ApplicationDbContext> options)
