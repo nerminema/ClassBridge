@@ -1,0 +1,332 @@
+﻿@page "/sessions/new"
+@page "/sessions/{Id:int}/edit"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ISessionGateway SessionGateway
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEdit ? "Edit session" : "Add session") - ClassBridge</PageTitle>
+
+<h1>@(IsEdit ? "Edit session" : "Add session")</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        @_loadError
+    </div>
+
+    <a href="/sessions">Back to calendar</a>
+}
+else if (_isCancelled)
+{
+    <div class="alert alert-secondary" role="alert">
+        This session was cancelled and can no longer be edited.
+        Reason: @_cancellationReason
+    </div>
+
+    <a href="/sessions">Back to calendar</a>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <div class="row g-3">
+            <div class="col-12 col-md-8">
+                <label for="title" class="form-label">Title</label>
+                <InputText id="title"
+                           class="form-control"
+                           maxlength="150"
+                           @bind-Value="_form.Title" />
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label for="group" class="form-label">Group ID</label>
+                <InputNumber id="group"
+                             class="form-control"
+                             @bind-Value="_form.GroupId" />
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label for="date" class="form-label">Date</label>
+                <InputDate id="date"
+                           class="form-control"
+                           @bind-Value="_form.Date" />
+            </div>
+
+            <div class="col-6 col-md-4">
+                <label for="start" class="form-label">Start time</label>
+                <InputDate id="start"
+                           Type="InputDateType.Time"
+                           class="form-control"
+                           @bind-Value="_form.StartTime" />
+            </div>
+
+            <div class="col-6 col-md-4">
+                <label for="end" class="form-label">End time</label>
+                <InputDate id="end"
+                           Type="InputDateType.Time"
+                           class="form-control"
+                           @bind-Value="_form.EndTime" />
+            </div>
+
+            <div class="col-12">
+                <label for="location" class="form-label">
+                    Location (optional)
+                </label>
+                <InputText id="location"
+                           class="form-control"
+                           maxlength="200"
+                           @bind-Value="_form.Location" />
+            </div>
+
+            <div class="col-12">
+                <label for="notes" class="form-label">
+                    Notes (optional)
+                </label>
+                <InputTextArea id="notes"
+                               class="form-control"
+                               rows="3"
+                               maxlength="1000"
+                               @bind-Value="_form.Notes" />
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mt-3">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @(_saving ? "Saving..." : "Save")
+            </button>
+
+            <a class="btn btn-outline-secondary" href="/sessions">
+                Back
+            </a>
+        </div>
+    </EditForm>
+
+    @if (IsEdit)
+    {
+        <hr class="my-4" />
+
+        <h2 class="h5">Cancel this session</h2>
+
+        <EditForm Model="_cancelForm" OnValidSubmit="CancelSessionAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+
+            <div class="mb-2">
+                <label for="reason" class="form-label">Reason</label>
+                <InputTextArea id="reason"
+                               class="form-control"
+                               rows="2"
+                               maxlength="500"
+                               @bind-Value="_cancelForm.Reason" />
+            </div>
+
+            <button type="submit"
+                    class="btn btn-outline-danger"
+                    disabled="@_saving">
+                Cancel session
+            </button>
+        </EditForm>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsEdit => Id > 0;
+
+    private readonly SessionForm _form = new();
+    private readonly CancelSessionRequest _cancelForm = new();
+
+    private bool _loading = true;
+    private bool _saving;
+    private bool _isCancelled;
+    private string? _cancellationReason;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (IsEdit)
+            {
+                var session = await SessionGateway.GetSessionAsync(Id);
+
+                if (session is null)
+                {
+                    _loadError = "Session not found.";
+                    return;
+                }
+
+                _isCancelled = session.IsCancelled;
+                _cancellationReason = session.CancellationReason;
+
+                var start = WorkspaceTime.ToLocal(session.StartsAtUtc);
+                var end = WorkspaceTime.ToLocal(session.EndsAtUtc);
+
+                _form.GroupId = session.GroupId;
+                _form.Title = session.Title;
+                _form.Date = DateOnly.FromDateTime(start);
+                _form.StartTime = TimeOnly.FromDateTime(start);
+                _form.EndTime = TimeOnly.FromDateTime(end);
+                _form.Location = session.Location;
+                _form.Notes = session.Notes;
+            }
+            else
+            {
+                _form.Date = DateOnly.FromDateTime(
+                    WorkspaceTime.ToLocal(DateTime.UtcNow));
+                _form.StartTime = new TimeOnly(9, 0);
+                _form.EndTime = new TimeOnly(10, 0);
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the session. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = null;
+
+        var startLocal = _form.Date.ToDateTime(_form.StartTime);
+        var endLocal = _form.Date.ToDateTime(_form.EndTime);
+
+        if (endLocal <= startLocal)
+        {
+            _error = "End time must be after the start time.";
+            return;
+        }
+
+        var request = new SaveSessionRequest
+        {
+            GroupId = _form.GroupId,
+            Title = _form.Title,
+            StartsAtUtc = WorkspaceTime.ToUtc(startLocal),
+            EndsAtUtc = WorkspaceTime.ToUtc(endLocal),
+            Location = _form.Location,
+            Notes = _form.Notes
+        };
+
+        _saving = true;
+
+        try
+        {
+            if (IsEdit)
+            {
+                await SessionGateway.UpdateSessionAsync(Id, request);
+            }
+            else
+            {
+                await SessionGateway.CreateSessionAsync(request);
+            }
+
+            Navigation.NavigateTo("/sessions");
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception, "Unable to save the session. Please try again.");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelSessionAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = null;
+        _saving = true;
+
+        try
+        {
+            await SessionGateway.CancelSessionAsync(Id, _cancelForm);
+
+            Navigation.NavigateTo("/sessions");
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception, "Unable to cancel the session. Please try again.");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ShowError(Exception exception, string fallback)
+    {
+        _error = exception switch
+        {
+            ValidationException => exception.Message,
+            UnauthorizedAccessException =>
+                "Sign in with an authorized Teacher account.",
+            KeyNotFoundException => "Session not found.",
+            _ => fallback
+        };
+    }
+
+    private sealed class SessionForm
+    {
+        [Range(1, int.MaxValue, ErrorMessage = "Enter a valid group ID.")]
+        public int GroupId { get; set; }
+
+        [Required]
+        [StringLength(150, MinimumLength = 2)]
+        public string Title { get; set; } = string.Empty;
+
+        public DateOnly Date { get; set; }
+
+        public TimeOnly StartTime { get; set; }
+
+        public TimeOnly EndTime { get; set; }
+
+        [StringLength(200)]
+        public string? Location { get; set; }
+
+        [StringLength(1000)]
+        public string? Notes { get; set; }
+    }
+}

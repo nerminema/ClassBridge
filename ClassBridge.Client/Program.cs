@@ -13,5 +13,7 @@ builder.Services.AddScoped<HttpClient>(_ => new HttpClient
 });
 
 builder.Services.AddScoped<IStudentGateway, HttpStudentGateway>();
+builder.Services.AddScoped<ISessionGateway, HttpSessionGateway>();
+builder.Services.AddScoped<ILessonGateway, HttpLessonGateway>();
 
 await builder.Build().RunAsync();
