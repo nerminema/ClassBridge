@@ -1,0 +1,277 @@
+﻿@page "/lessons"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ILessonGateway LessonGateway
+
+<PageTitle>Lessons and Materials - ClassBridge</PageTitle>
+
+<h1>Lessons and Materials</h1>
+
+<p class="text-muted">
+    Organize lessons and their learning materials.
+</p>
+
+<div class="row g-2 mb-3 align-items-end">
+    <div class="col-12 col-md-5">
+        <label for="lesson-search" class="form-label">
+            Search by title
+        </label>
+
+        <input id="lesson-search"
+               class="form-control"
+               placeholder="Enter a lesson title"
+               maxlength="100"
+               @bind="_search"
+               @bind:event="oninput"
+               disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <label for="lesson-group" class="form-label">
+            Group ID (optional)
+        </label>
+
+        <input id="lesson-group"
+               type="number"
+               min="1"
+               class="form-control"
+               @bind="_groupFilter"
+               disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <button type="button"
+                class="btn btn-primary"
+                @onclick="SearchAsync"
+                disabled="@_loading">
+            Search
+        </button>
+    </div>
+
+    <div class="col-12 col-md-auto ms-md-auto">
+        <a class="btn btn-success" href="/lessons/new">
+            Add lesson
+        </a>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <p role="status">Loading lessons...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_result is not null)
+{
+    <p>
+        Total lessons: <strong>@_result.TotalCount</strong>
+    </p>
+
+    @if (_result.Items.Count == 0)
+    {
+        <div class="alert alert-info">
+            No lessons found.
+        </div>
+    }
+    else
+    {
+        @foreach (var lesson in _result.Items)
+        {
+            <div class="card mb-3" @key="lesson.Id">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <h2 class="h5 mb-1">@lesson.Title</h2>
+
+                            <div class="small text-muted">
+                                Group @lesson.GroupId
+                                @if (lesson.SessionStartsAtUtc is { } startsAt)
+                                {
+                                    <span>
+                                        - Session: @lesson.SessionTitle
+                                        (@WorkspaceTime.ToLocal(startsAt).ToString("dd MMM yyyy HH:mm"))
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2 align-items-start">
+                            <a class="btn btn-sm btn-outline-secondary"
+                               href="@($"/lessons/{lesson.Id}")">
+                                View
+                            </a>
+
+                            <a class="btn btn-sm btn-outline-primary"
+                               href="@($"/lessons/{lesson.Id}/edit")">
+                                Edit
+                            </a>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(lesson.Summary))
+                    {
+                        <p class="mt-2 mb-2">@Shorten(lesson.Summary)</p>
+                    }
+
+                    <h3 class="h6 mt-3">
+                        Materials (@lesson.Materials.Count)
+                    </h3>
+
+                    @if (lesson.Materials.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No materials yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-group">
+                            @foreach (var material in lesson.Materials)
+                            {
+                                <li class="list-group-item d-flex justify-content-between align-items-center"
+                                    @key="material.Id">
+                                    <span>
+                                        @material.Title
+                                        <span class="text-muted small">
+                                            (@material.FileName, @FormatSize(material.SizeBytes))
+                                        </span>
+                                    </span>
+
+                                    @if (material.IsPublished)
+                                    {
+                                        <span class="badge bg-success">Published</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">Draft</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+        }
+    }
+
+    <div class="d-flex align-items-center gap-3 mt-3">
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page <= 1)"
+                @onclick="PreviousPageAsync">
+            Previous
+        </button>
+
+        <span>Page @_page of @TotalPages</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page >= TotalPages)"
+                @onclick="NextPageAsync">
+            Next
+        </button>
+    </div>
+}
+
+@code {
+    private string _search = string.Empty;
+    private int? _groupFilter;
+    private int _page = 1;
+    private bool _loading = true;
+    private string? _error;
+    private LessonListResponse? _result;
+
+    private int TotalPages =>
+        _result is { PageSize: > 0 } result
+            ? Math.Max(
+                1,
+                (int)Math.Ceiling(
+                    result.TotalCount / (double)result.PageSize))
+            : 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _result = await LessonGateway.GetLessonsAsync(
+                _search,
+                _groupFilter,
+                _page);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load lessons. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_loading || _page <= 1)
+        {
+            return;
+        }
+
+        _page--;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_loading || _page >= TotalPages)
+        {
+            return;
+        }
+
+        _page++;
+        await LoadAsync();
+    }
+
+    private static string Shorten(string text)
+    {
+        return text.Length <= 200 ? text : text[..200] + "...";
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        if (bytes < 1024 * 1024)
+        {
+            return $"{bytes / 1024.0:0.#} KB";
+        }
+
+        return $"{bytes / (1024.0 * 1024.0):0.#} MB";
+    }
+}
