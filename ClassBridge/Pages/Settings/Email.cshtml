@@ -1,0 +1,29 @@
+﻿@page "/settings/email"
+@model ClassBridge.Pages.Settings.EmailModel
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Email connection test";
+}
+<h1 class="h3">Email connection test</h1>
+<p class="text-muted">Send a ClassBridge test message to your own account email.</p>
+@if (!string.IsNullOrWhiteSpace(Model.SuccessMessage))
+{
+    <div class="alert alert-success" role="status">@Model.SuccessMessage</div>
+}
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+@if (!Model.Enabled)
+{
+    <div class="alert alert-warning" role="status">
+        Email sending is disabled. Complete the server EmailSettings configuration and set Enabled to true.
+    </div>
+}
+<dl>
+    <dt>Recipient</dt>
+    <dd>@(Model.Destination ?? "No email on this account")</dd>
+</dl>
+<form method="post" asp-antiforgery="false" data-enhance="false">
+    @Html.AntiForgeryToken()
+    <button type="submit" class="btn btn-primary" disabled="@(!Model.CanSend)">Send test email</button>
+</form>
+<p class="small text-muted mt-3">A successful send means SMTP accepted the message. Check your inbox and spam folder.</p>
+<a href="/groups" class="btn btn-outline-secondary mt-2">Back to portal</a>

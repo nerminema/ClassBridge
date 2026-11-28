@@ -15,6 +15,6 @@ public class ApplicationUser : IdentityUser
     public string? RequestedRole { get; set; }
 
     // Matches the existing "RegistrationStatus int not null" column.
-    public int RegistrationStatus { get; set; }
+    public int? RegistrationStatus { get; set; }
 }
   

@@ -1,0 +1,24 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+<div class="cb-page-heading">
+    <div>
+        <div class="cb-eyebrow">Class Bridge / @Section</div>
+        <h1>@Title</h1>
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <p class="cb-subtitle">@Description</p>
+        }
+    </div>
+    @if (Actions is not null)
+    {
+        <div class="cb-toolbar">@Actions</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Section { get; set; } = "Workspace";
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

@@ -80,6 +80,7 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
 // Build after registering all services.
+builder.Services.AddClassBridgeEmail(builder.Configuration);
 var app = builder.Build();
 
 // Development seed data.

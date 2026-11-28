@@ -1,0 +1,29 @@
+@page "/students/new"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits StudentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Add student - ClassBridge</PageTitle>
+<PortalPageHeader Title="Add student" Section="Student management"
+                  Description="Create a student profile in your workspace." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+<div class="cb-note">This creates a student profile. Login access and parent linking are separate steps.</div>
+<PortalPanel Title="Student profile" Description="Fields marked * are required.">
+    <StudentEditor Model="@_model" Busy="@Busy" SubmitLabel="Create student"
+                   OnSave="SaveAsync" Cancel="Back" />
+</PortalPanel>
+
+@code {
+    private readonly CreateStudentRequest _model = new();
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        var student = await Gateway.CreateStudentAsync(_model);
+        Navigation.NavigateTo($"/students/{student.Id}?notice=created");
+    });
+    private void Back() => Navigation.NavigateTo("/students");
+}

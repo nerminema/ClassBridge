@@ -1,0 +1,17 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+<span class="cb-status @ToneClass">@Text</span>
+
+@code {
+    [Parameter] public string Text { get; set; } = string.Empty;
+    [Parameter] public string Tone { get; set; } = "success";
+    private string ToneClass => Tone switch
+    {
+        "warning" => "is-warning",
+        "danger" => "is-danger",
+        "info" => "is-info",
+        "neutral" => "is-neutral",
+        _ => "is-success"
+    };
+}

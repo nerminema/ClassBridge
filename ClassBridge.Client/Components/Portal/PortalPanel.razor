@@ -1,0 +1,27 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+<section class="cb-panel" aria-labelledby="@_headingId">
+    <div class="cb-panel-heading">
+        <div>
+            <h2 id="@_headingId">@Title</h2>
+            @if (!string.IsNullOrWhiteSpace(Description))
+            {
+                <p class="cb-panel-description">@Description</p>
+            }
+        </div>
+        @if (Actions is not null)
+        {
+            <div class="cb-toolbar">@Actions</div>
+        }
+    </div>
+    @ChildContent
+</section>
+
+@code {
+    private readonly string _headingId = "panel-" + Guid.NewGuid().ToString("N");
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,23 +1,168 @@
-﻿@inherits LayoutComponentBase
+@namespace ClassBridge.Client.Layout
+@inherits LayoutComponentBase
+@implements IDisposable
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using ClassBridge.Client.Components.Portal
+@inject NavigationManager Navigation
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<div class="cb-shell @(_navigationOpen ? "is-navigation-open" : string.Empty)"
+     @onkeydown="HandleKeyDownAsync">
+    <a class="cb-skip-link" href="#main-content">Skip to content</a>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+    <aside id="portal-sidebar" class="cb-sidebar" aria-label="Workspace sidebar"
+           tabindex="-1" @ref="_sidebar">
+        <div class="cb-brand-row">
+            <a href="/" class="cb-brand" aria-label="ClassBridge home">
+                <span class="cb-logo"><img src="/img/logo.png" alt="ClassBridge logo" width="180" height="80" /></span>
+                @* <span>Class Bridge<small>EDUCATION PORTAL</small></span> *@
+            </a>
+            <button type="button" class="cb-sidebar-close" @onclick="CloseAndFocusAsync"
+                    aria-label="Close navigation">
+                <PortalIcon Name="close" />
+            </button>
         </div>
 
-        <article class="content px-4">
+        <AuthorizeView>
+            <Authorized Context="navigationUser">
+                <NavMenu User="@navigationUser.User" OnNavigate="CloseNavigation" />
+            </Authorized>
+            <NotAuthorized>
+                <NavMenu User="@AnonymousUser" />
+            </NotAuthorized>
+        </AuthorizeView>
+
+        <div class="cb-sidebar-footer">
+            <span class="cb-workspace-dot"></span>
+            <span>Your teaching workspace</span>
+        </div>
+    </aside>
+
+    @if (_navigationOpen)
+    {
+        <button type="button" class="cb-menu-mask" @onclick="CloseAndFocusAsync"
+                aria-label="Close navigation overlay"></button>
+    }
+
+    <div class="cb-main">
+        <header class="cb-topbar">
+            <div class="cb-topbar-left">
+                <button type="button" class="cb-menu-toggle" @onclick="ToggleNavigation"
+                        aria-label="Open navigation" aria-controls="portal-sidebar"
+                        aria-expanded="@(_navigationOpen ? "true" : "false")" @ref="_menuButton">
+                    <PortalIcon Name="menu" Size="23" />
+                </button>
+                <nav class="cb-breadcrumb" aria-label="Breadcrumb">
+                    <span>Workspace</span><span class="cb-breadcrumb-divider">/</span>
+                    <span aria-current="page">@CurrentTitle</span>
+                </nav>
+            </div>
+
+            <div class="cb-topbar-right">
+                <button type="button" class="cb-icon-button" disabled
+                        aria-label="Notifications coming soon" title="Notifications coming soon">
+                    <PortalIcon Name="notification" />
+                </button>
+                <AuthorizeView>
+                    <Authorized Context="account">
+                        <span class="cb-role-badge">@PortalNavigation.RoleLabel(account.User)</span>
+                        <details class="cb-account-menu" @key="Navigation.Uri">
+                            <summary aria-label="Account menu">
+                                <span class="cb-avatar">@InitialsFor(account.User)</span>
+                                <span class="cb-account-name">@DisplayNameFor(account.User)</span>
+                                <PortalIcon Name="chevron" Size="14" />
+                            </summary>
+                            <div class="cb-account-popover">
+                                <span class="cb-account-email">@account.User.Identity?.Name</span>
+                                <a href="/account/logout" data-enhance-nav="false">
+                                    <PortalIcon Name="logout" Size="17" /> Sign out
+                                </a>
+                            </div>
+                        </details>
+                    </Authorized>
+                    <NotAuthorized>
+                        <a class="cb-button cb-button-small" href="/account/login"
+                           data-enhance-nav="false">Sign in</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </header>
+
+        <main id="main-content" class="cb-content" tabindex="-1">
             @Body
-        </article>
-    </main>
+        </main>
+        <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>
+    </div>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    Something went wrong. Reload the page to continue.
+    <a href="" class="reload">Reload</a>
+    <button type="button" class="dismiss" aria-label="Dismiss error">&#215;</button>
 </div>
+
+@code {
+    private bool _navigationOpen;
+    private bool _focusSidebar;
+    private ElementReference _sidebar;
+    private ElementReference _menuButton;
+    private static readonly ClaimsPrincipal AnonymousUser = new(new ClaimsIdentity());
+    private string CurrentTitle => PortalNavigation.TitleFor(
+        Navigation.ToBaseRelativePath(Navigation.Uri));
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusSidebar)
+        {
+            _focusSidebar = false;
+            await _sidebar.FocusAsync(preventScroll: true);
+        }
+    }
+
+    private void ToggleNavigation()
+    {
+        _navigationOpen = !_navigationOpen;
+        _focusSidebar = _navigationOpen;
+    }
+
+    private void CloseNavigation()
+    {
+        _navigationOpen = false;
+        _focusSidebar = false;
+    }
+
+    private async Task CloseAndFocusAsync()
+    {
+        CloseNavigation();
+        await _menuButton.FocusAsync(preventScroll: true);
+    }
+
+    private async Task HandleKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _navigationOpen) await CloseAndFocusAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        CloseNavigation();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private static string DisplayNameFor(ClaimsPrincipal user) =>
+        user.FindFirst("FullName")?.Value ?? user.Identity?.Name ?? "Account";
+
+    private static string InitialsFor(ClaimsPrincipal user)
+    {
+        var name = DisplayNameFor(user).Split('@')[0];
+        var words = name.Split(new[] { ' ', '.', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        var initials = string.Concat(words.Take(2).Select(word => char.ToUpperInvariant(word[0])));
+        return string.IsNullOrEmpty(initials) ? "CB" : initials;
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

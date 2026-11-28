@@ -1,35 +1,23 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0" />
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - ClassBridge</title>
-
-    <link rel="stylesheet"
-          href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/css/classbridge.css" asp-append-version="true" />
 </head>
-
-<body class="bg-light">
-    <main class="container py-5">
-        <div class="row justify-content-center">
-            <div class="col-12 col-md-7 col-lg-5">
-
-                <div class="text-center mb-4">
-                    <h1>ClassBridge</h1>
-                    <p class="text-muted">Your teaching portal</p>
-                </div>
-
-                <div class="card shadow-sm">
-                    <div class="card-body p-4">
-                        @RenderBody()
-                    </div>
-                </div>
-
-            </div>
+<body class="cb-account-page">
+    <main class="cb-account-container">
+        <a class="cb-account-brand" href="/" aria-label="ClassBridge home">
+            <span class="cb-logo"><img src="/img/logo.jpeg" alt="ClassBridge logo" /></span>
+            <span>Class Bridge<small>EDUCATION PORTAL</small></span>
+        </a>
+        <div class="cb-account-card">
+            @RenderBody()
         </div>
+        <p class="cb-account-foot">Your teaching workspace, all in one place.</p>
     </main>
+    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

@@ -1,0 +1,5 @@
+fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+fieldset:disabled { opacity: .7; }
+small { color: #607086; }
+::deep .validation-message, ::deep .validation-errors { color: #ad2335; font-size: .875rem; }
+::deep input.invalid { border-color: #ad2335; }

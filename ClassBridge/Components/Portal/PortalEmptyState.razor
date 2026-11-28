@@ -1,0 +1,19 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+<div class="cb-empty-state">
+    <span class="cb-empty-icon"><PortalIcon Name="@Icon" Size="28" /></span>
+    <h3>@Title</h3>
+    <p>@Description</p>
+    @if (Action is not null)
+    {
+        <div class="cb-empty-action">@Action</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Icon { get; set; } = "students";
+    [Parameter] public string Title { get; set; } = "No records yet";
+    [Parameter] public string Description { get; set; } = "Records will appear here when they are available.";
+    [Parameter] public RenderFragment? Action { get; set; }
+}

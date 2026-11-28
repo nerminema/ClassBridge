@@ -1,0 +1,48 @@
+@page "/layout-preview"
+@using Microsoft.AspNetCore.Authorization
+@using ClassBridge.Client.Components.Portal
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Layout preview - ClassBridge</PageTitle>
+
+<PortalPageHeader Title="Teacher Dashboard" Section="Layout preview"
+                  Description="Review the shared layout, cards and panels before connecting dashboard data.">
+    <Actions>
+        <a class="cb-button is-secondary" href="/students">
+            <PortalIcon Name="students" Size="17" /> View students
+        </a>
+    </Actions>
+</PortalPageHeader>
+
+<div class="cb-note">Layout preview only. Metric values are intentionally blank until real dashboard data is connected.</div>
+
+<div class="cb-metric-grid">
+    <PortalMetricCard Label="My students" Value="—" Footnote="Workspace student total" />
+    <PortalMetricCard Label="Homework due" Value="—" Footnote="Assignments awaiting review" />
+    <PortalMetricCard Label="Active quizzes" Value="—" Footnote="Passing score set per quiz" />
+    <PortalMetricCard Label="Attendance alerts" Value="—" Footnote="Below 85% attendance" Warning="true" />
+</div>
+
+<div class="cb-split">
+    <PortalPanel Title="Recent activity" Description="Your workspace updates will appear here.">
+        <PortalEmptyState Title="No activity connected" Icon="calendar"
+                          Description="This panel is ready to display real attendance, assessment and parent updates." />
+    </PortalPanel>
+    <PortalPanel Title="Quick actions" Description="Open an available section.">
+        <div class="cb-quick-actions">
+            <a href="/students"><PortalIcon Name="students" /> View students</a>
+            <button type="button" disabled><PortalIcon Name="attendance" /> Attendance · Soon</button>
+            <button type="button" disabled><PortalIcon Name="quiz" /> Quiz builder · Soon</button>
+            <button type="button" disabled><PortalIcon Name="grades" /> Gradebook · Soon</button>
+        </div>
+    </PortalPanel>
+</div>
+
+<PortalPanel Title="Status styles" Description="Reusable badges for lists, grades and delivery states.">
+    <div class="cb-toolbar">
+        <PortalStatusBadge Text="Active" />
+        <PortalStatusBadge Text="Pending review" Tone="warning" />
+        <PortalStatusBadge Text="Attention required" Tone="danger" />
+        <PortalStatusBadge Text="Published" Tone="info" />
+    </div>
+</PortalPanel>

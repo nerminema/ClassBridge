@@ -1,0 +1,65 @@
+@page "/students/{Id:int}/edit"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits StudentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Edit student - ClassBridge</PageTitle>
+<PortalPageHeader Title="Edit student" Section="Student management"
+                  Description="Update the profile details for this student." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" Reload="LoadAsync" Busy="@Busy" />
+@if (_loading)
+{ <p role="status">Loading student…</p> }
+else if (_student is not null)
+{
+    @if (_student.IsArchived)
+    {
+        <div class="cb-note is-warning">This student is archived. Restore the profile before editing.</div>
+        <a class="cb-button is-secondary" href="@($"/students/{Id}")">View student</a>
+    }
+    else if (_model is not null)
+    {
+        <PortalPanel Title="Student profile" Description="Fields marked * are required.">
+            <StudentEditor @key="_model" Model="@_model" Busy="@Busy" SubmitLabel="Save changes"
+                           OnSave="SaveAsync" Cancel="Back" />
+        </PortalPanel>
+    }
+}
+else
+{ <a class="cb-button is-secondary" href="/students">Back to students</a> }
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private bool _loading;
+    private StudentDetailsResponse? _student;
+    private UpdateStudentRequest? _model;
+    protected override Task OnParametersSetAsync() => LoadAsync();
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        _loading = true;
+        _student = null;
+        _model = null;
+        try
+        {
+            _student = await Gateway.GetStudentAsync(Id);
+            _model = new UpdateStudentRequest
+            {
+                StudentCode = _student.StudentCode, FullName = _student.FullName,
+                Email = _student.Email, PhoneNumber = _student.PhoneNumber,
+                DateOfBirth = _student.DateOfBirth, ExpectedUpdatedAtUtc = _student.UpdatedAtUtc
+            };
+        }
+        finally { _loading = false; }
+    });
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (_model is null) return;
+        await Gateway.UpdateStudentAsync(Id, _model);
+        Navigation.NavigateTo($"/students/{Id}?notice=updated");
+    });
+    private void Back() => Navigation.NavigateTo($"/students/{Id}");
+}

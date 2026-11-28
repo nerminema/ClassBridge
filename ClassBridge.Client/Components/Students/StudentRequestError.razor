@@ -1,0 +1,26 @@
+@namespace ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert alert-danger" role="alert">
+        <p class="mb-0">@Message</p>
+        @if (Status == 401)
+        {
+            <a href="/account/login" data-enhance-nav="false">Sign in again</a>
+        }
+        else if (Status == 409 && Reload.HasDelegate)
+        {
+            <button class="btn btn-sm btn-outline-danger mt-2" type="button"
+                    disabled="@Busy" @onclick="Reload">Reload latest record</button>
+            <p class="small mb-0 mt-1">Reloading replaces any unsaved form changes.</p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public int? Status { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback Reload { get; set; }
+}

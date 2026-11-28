@@ -1,53 +1,66 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace ClassBridge.Client.Contracts;
 
-public sealed class CreateStudentRequest
+public class CreateStudentRequest
 {
-    [Required]
-    [StringLength(30)]
-    [Display(Name = "Student code")]
+    [Required, StringLength(30), Display(Name = "Student code")]
     public string StudentCode { get; set; } = string.Empty;
 
-    [Required]
-    [StringLength(150, MinimumLength = 2)]
-    [Display(Name = "Full name")]
+    [Required, StringLength(150, MinimumLength = 2), Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
 
-    [EmailAddress]
-    [StringLength(256)]
+    [EmailAddress, StringLength(256)]
     public string? Email { get; set; }
 
-    [StringLength(30)]
-    [Display(Name = "Phone number")]
+    [StringLength(30), Display(Name = "Phone number")]
     public string? PhoneNumber { get; set; }
 
     [Display(Name = "Date of birth")]
     public DateOnly? DateOfBirth { get; set; }
 }
 
-public sealed class StudentListItem
+public sealed class UpdateStudentRequest : CreateStudentRequest
+{
+    // Null is the valid version of a student that has never been updated.
+    public DateTime? ExpectedUpdatedAtUtc { get; set; }
+}
+
+public sealed class ChangeStudentStatusRequest
+{
+    public DateTime? ExpectedUpdatedAtUtc { get; set; }
+}
+
+public class StudentListItem
 {
     public int Id { get; set; }
-
     public string StudentCode { get; set; } = string.Empty;
-
     public string FullName { get; set; } = string.Empty;
-
     public string? Email { get; set; }
-
     public string? PhoneNumber { get; set; }
-
     public DateOnly? DateOfBirth { get; set; }
+    public bool IsArchived { get; set; }
+}
+
+public sealed class StudentDetailsResponse : StudentListItem
+{
+    public bool HasLoginAccount { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime? UpdatedAtUtc { get; set; }
 }
 
 public sealed class StudentListResponse
 {
     public List<StudentListItem> Items { get; set; } = [];
-
     public int TotalCount { get; set; }
-
     public int Page { get; set; }
-
     public int PageSize { get; set; }
+}
+
+// Shared by the server and WebAssembly gateway so both render modes show
+// the same expected validation, access, not-found and conflict messages.
+public sealed class StudentOperationException(int statusCode, string message)
+    : Exception(message)
+{
+    public int StatusCode { get; } = statusCode;
 }
