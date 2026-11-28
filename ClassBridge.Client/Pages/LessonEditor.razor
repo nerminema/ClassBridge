@@ -1,0 +1,280 @@
+﻿@page "/lessons/new"
+@page "/lessons/{Id:int}/edit"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ILessonGateway LessonGateway
+@inject ISessionGateway SessionGateway
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEdit ? "Edit lesson" : "Add lesson") - ClassBridge</PageTitle>
+
+<h1>@(IsEdit ? "Edit lesson" : "Add lesson")</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        @_loadError
+    </div>
+
+    <a href="/lessons">Back to lessons</a>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <div class="row g-3">
+            <div class="col-12 col-md-8">
+                <label for="title" class="form-label">Title</label>
+                <InputText id="title"
+                           class="form-control"
+                           maxlength="200"
+                           @bind-Value="_form.Title" />
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label for="group" class="form-label">Group ID</label>
+                <InputNumber id="group"
+                             class="form-control"
+                             @bind-Value="_form.GroupId"
+                             @bind-Value:after="LoadSessionsAsync" />
+            </div>
+
+            <div class="col-12">
+                <label for="session" class="form-label">
+                    Linked session (optional)
+                </label>
+
+                <InputSelect id="session"
+                             class="form-select"
+                             @bind-Value="_form.SessionId"
+                             disabled="@_sessionsLoading">
+                    <option value="">No session</option>
+
+                    @foreach (var session in _sessions)
+                    {
+                        <option value="@session.Id">@Describe(session)</option>
+                    }
+                </InputSelect>
+
+                <div class="form-text">
+                    Shows the group's sessions from the last month and
+                    the next month.
+                </div>
+            </div>
+
+            <div class="col-12">
+                <label for="summary" class="form-label">
+                    Summary (optional)
+                </label>
+                <InputTextArea id="summary"
+                               class="form-control"
+                               rows="6"
+                               maxlength="4000"
+                               @bind-Value="_form.Summary" />
+                <div class="form-text">
+                    Write the lesson summary manually.
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mt-3">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @(_saving ? "Saving..." : "Save")
+            </button>
+
+            <a class="btn btn-outline-secondary" href="/lessons">
+                Back
+            </a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsEdit => Id > 0;
+
+    private readonly SaveLessonRequest _form = new();
+
+    private LessonListItem? _original;
+    private List<SessionItem> _sessions = [];
+    private bool _loading = true;
+    private bool _sessionsLoading;
+    private bool _saving;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (IsEdit)
+            {
+                _original = await LessonGateway.GetLessonAsync(Id);
+
+                if (_original is null)
+                {
+                    _loadError = "Lesson not found.";
+                    return;
+                }
+
+                _form.GroupId = _original.GroupId;
+                _form.SessionId = _original.SessionId;
+                _form.Title = _original.Title;
+                _form.Summary = _original.Summary;
+            }
+
+            await LoadSessionOptionsAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the lesson. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Runs when the group ID changes.
+    private async Task LoadSessionsAsync()
+    {
+        _sessionsLoading = true;
+        _error = null;
+
+        try
+        {
+            await LoadSessionOptionsAsync();
+
+            // A session from another group can no longer stay linked.
+            if (_form.SessionId is { } id &&
+                !_sessions.Any(item => item.Id == id))
+            {
+                _form.SessionId = null;
+            }
+        }
+        catch (Exception)
+        {
+            _sessions = [];
+            _form.SessionId = null;
+            _error = "Unable to load the sessions for this group.";
+        }
+        finally
+        {
+            _sessionsLoading = false;
+        }
+    }
+
+    private async Task LoadSessionOptionsAsync()
+    {
+        if (_form.GroupId <= 0)
+        {
+            _sessions = [];
+            return;
+        }
+
+        var nowUtc = DateTime.UtcNow;
+
+        var items = await SessionGateway.GetSessionsAsync(
+            nowUtc.AddDays(-31),
+            nowUtc.AddDays(30),
+            _form.GroupId);
+
+        _sessions = items
+            .Where(item => !item.IsCancelled)
+            .OrderBy(item => item.StartsAtUtc)
+            .ToList();
+
+        // Keep the currently linked session selectable even when it is
+        // outside the date window.
+        if (_original is
+            {
+                SessionId: { } linkedId,
+                SessionStartsAtUtc: { } linkedStart
+            } &&
+            _original.GroupId == _form.GroupId &&
+            !_sessions.Any(item => item.Id == linkedId))
+        {
+            _sessions.Insert(0, new SessionItem
+            {
+                Id = linkedId,
+                GroupId = _original.GroupId,
+                Title = _original.SessionTitle ?? $"Session {linkedId}",
+                StartsAtUtc = linkedStart
+            });
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = null;
+        _saving = true;
+
+        try
+        {
+            if (IsEdit)
+            {
+                await LessonGateway.UpdateLessonAsync(Id, _form);
+            }
+            else
+            {
+                await LessonGateway.CreateLessonAsync(_form);
+            }
+
+            Navigation.NavigateTo("/lessons");
+        }
+        catch (Exception exception)
+        {
+            _error = exception switch
+            {
+                ValidationException => exception.Message,
+                UnauthorizedAccessException =>
+                    "Sign in with an authorized Teacher account.",
+                KeyNotFoundException => "Lesson not found.",
+                _ => "Unable to save the lesson. Please try again."
+            };
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string Describe(SessionItem session)
+    {
+        var start = WorkspaceTime.ToLocal(session.StartsAtUtc);
+
+        return $"{start:dd MMM yyyy HH:mm} - {session.Title}";
+    }
+}
