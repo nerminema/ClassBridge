@@ -17,3 +17,4 @@ public class ApplicationUser : IdentityUser
     // Matches the existing "RegistrationStatus int not null" column.
     public int RegistrationStatus { get; set; }
 }
+  
