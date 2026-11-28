@@ -21,6 +21,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
+
+    public DbSet<Lesson> Lessons => Set<Lesson>();
+
+    public DbSet<LessonMaterial> LessonMaterials =>
+        Set<LessonMaterial>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -160,6 +166,83 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 session.WorkspaceId,
                 session.GroupId,
                 session.StartsAtUtc
+            });
+        });
+
+        // Lessons.
+        builder.Entity<Lesson>(entity =>
+        {
+            entity.ToTable("Lessons");
+
+            entity.HasKey(lesson => lesson.Id);
+
+            entity.Property(lesson => lesson.Title)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(lesson => lesson.Summary)
+                .HasMaxLength(4000);
+
+            entity.HasOne(lesson => lesson.Workspace)
+                .WithMany()
+                .HasForeignKey(lesson => lesson.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lesson => lesson.Session)
+                .WithMany()
+                .HasForeignKey(lesson => lesson.SessionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(lesson => new
+            {
+                lesson.WorkspaceId,
+                lesson.GroupId,
+                lesson.CreatedAtUtc
+            });
+        });
+
+        // Lesson materials.
+        builder.Entity<LessonMaterial>(entity =>
+        {
+            entity.ToTable("LessonMaterials");
+
+            entity.HasKey(material => material.Id);
+
+            entity.Property(material => material.Title)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(material => material.FileName)
+                .HasMaxLength(260)
+                .IsRequired();
+
+            entity.Property(material => material.ContentType)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(material => material.StoredFileName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasOne(material => material.Workspace)
+                .WithMany()
+                .HasForeignKey(material => material.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(material => material.Lesson)
+                .WithMany(lesson => lesson.Materials)
+                .HasForeignKey(material => material.LessonId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(material => material.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(material => material.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(material => new
+            {
+                material.WorkspaceId,
+                material.LessonId
             });
         });
     }
