@@ -79,6 +79,8 @@ builder.Services.AddAntiforgery(options =>
 });
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
+builder.Services.AddScoped<SessionService>();
+builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
 // Build after registering all services.
 var app = builder.Build();
 

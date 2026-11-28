@@ -1,0 +1,227 @@
+﻿@page "/sessions"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ISessionGateway SessionGateway
+
+<PageTitle>Session Calendar - ClassBridge</PageTitle>
+
+<h1>Session Calendar</h1>
+
+<p class="text-muted">
+    View scheduled sessions by week and group.
+</p>
+
+<div class="row g-2 mb-3 align-items-end">
+    <div class="col-12 col-md-auto">
+        <label for="group-filter" class="form-label">
+            Group ID (optional)
+        </label>
+
+        <input id="group-filter"
+               type="number"
+               min="1"
+               class="form-control"
+               @bind="_groupFilter"
+               disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <button type="button"
+                class="btn btn-primary"
+                @onclick="LoadAsync"
+                disabled="@_loading">
+            Apply
+        </button>
+    </div>
+
+    <div class="col-12 col-md-auto ms-md-auto">
+        <a class="btn btn-success" href="/sessions/new">
+            Add session
+        </a>
+    </div>
+</div>
+
+<div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+    <button type="button"
+            class="btn btn-outline-secondary"
+            @onclick="() => ChangeWeekAsync(-1)"
+            disabled="@_loading">
+        Previous week
+    </button>
+
+    <button type="button"
+            class="btn btn-outline-secondary"
+            @onclick="ThisWeekAsync"
+            disabled="@_loading">
+        This week
+    </button>
+
+    <button type="button"
+            class="btn btn-outline-secondary"
+            @onclick="() => ChangeWeekAsync(1)"
+            disabled="@_loading">
+        Next week
+    </button>
+
+    <strong class="ms-2">
+        @_weekStart.ToString("dd MMM") - @_weekStart.AddDays(6).ToString("dd MMM yyyy")
+    </strong>
+</div>
+
+@if (_loading)
+{
+    <p role="status">Loading sessions...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else
+{
+    @if (_sessions.Count == 0)
+    {
+        <div class="alert alert-info">
+            No sessions scheduled this week.
+        </div>
+    }
+
+    <div class="row g-3">
+        @for (var i = 0; i < 7; i++)
+        {
+            var day = _weekStart.AddDays(i);
+
+            var daySessions = _sessions
+                .Where(item =>
+                    WorkspaceTime.ToLocal(item.StartsAtUtc).Date == day.Date)
+                .OrderBy(item => item.StartsAtUtc)
+                .ToList();
+
+            <div class="col-12 col-md-6 col-xl">
+                <div class="card h-100">
+                    <div class="card-header fw-semibold">
+                        @day.ToString("ddd, dd MMM")
+                    </div>
+
+                    <div class="card-body">
+                        @if (daySessions.Count == 0)
+                        {
+                            <p class="text-muted mb-0">No sessions</p>
+                        }
+
+                        @foreach (var session in daySessions)
+                        {
+                            <div class="border rounded p-2 mb-2 @(session.IsCancelled ? "bg-light text-muted" : "")"
+                                 @key="session.Id">
+                                <div class="small">
+                                    @WorkspaceTime.ToLocal(session.StartsAtUtc).ToString("HH:mm")
+                                    -
+                                    @WorkspaceTime.ToLocal(session.EndsAtUtc).ToString("HH:mm")
+                                </div>
+
+                                <div class="fw-semibold @(session.IsCancelled ? "text-decoration-line-through" : "")">
+                                    @session.Title
+                                </div>
+
+                                <div class="small">
+                                    Group @session.GroupId
+                                    @if (!string.IsNullOrWhiteSpace(session.Location))
+                                    {
+                                        <span> - @session.Location</span>
+                                    }
+                                </div>
+
+                                @if (session.IsCancelled)
+                                {
+                                    <span class="badge bg-secondary"
+                                          title="@session.CancellationReason">
+                                        Cancelled
+                                    </span>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-sm btn-outline-primary mt-1"
+                                       href="@($"/sessions/{session.Id}/edit")">
+                                        Edit
+                                    </a>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private DateTime _weekStart =
+        StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow).Date);
+
+    private int? _groupFilter;
+    private bool _loading = true;
+    private string? _error;
+    private List<SessionItem> _sessions = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    // The week starts on Saturday.
+    private static DateTime StartOfWeek(DateTime date)
+    {
+        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Saturday + 7) % 7;
+
+        return date.Date.AddDays(-diff);
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            var fromUtc = WorkspaceTime.ToUtc(_weekStart);
+            var toUtc = WorkspaceTime.ToUtc(_weekStart.AddDays(7));
+
+            _sessions = await SessionGateway.GetSessionsAsync(
+                fromUtc,
+                toUtc,
+                _groupFilter);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load sessions. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ChangeWeekAsync(int weeks)
+    {
+        _weekStart = _weekStart.AddDays(7 * weeks);
+        await LoadAsync();
+    }
+
+    private async Task ThisWeekAsync()
+    {
+        _weekStart =
+            StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow).Date);
+
+        await LoadAsync();
+    }
+}
