@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ClassBridge.Data;
 
-public class : IdentityDbContext<ApplicationUser>
+public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
     public ApplicationDbContext(
         DbContextOptions<ApplicationDbContext> options)
@@ -18,6 +18,8 @@ public class : IdentityDbContext<ApplicationUser>
         Set<WorkspaceMember>();
 
     public DbSet<Student> Students => Set<Student>();
+
+    public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -125,6 +127,40 @@ public class : IdentityDbContext<ApplicationUser>
                     student.UserId
                 })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Class sessions.
+        builder.Entity<ClassSession>(entity =>
+        {
+            entity.ToTable("ClassSessions");
+
+            entity.HasKey(session => session.Id);
+
+            entity.Property(session => session.Title)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(session => session.Location)
+                .HasMaxLength(200);
+
+            entity.Property(session => session.Notes)
+                .HasMaxLength(1000);
+
+            entity.Property(session => session.CancellationReason)
+                .HasMaxLength(500);
+
+            entity.HasOne(session => session.Workspace)
+                .WithMany()
+                .HasForeignKey(session => session.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Calendar queries filter by workspace, group and date.
+            entity.HasIndex(session => new
+            {
+                session.WorkspaceId,
+                session.GroupId,
+                session.StartsAtUtc
+            });
         });
     }
 }
