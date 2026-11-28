@@ -72,7 +72,7 @@ namespace ClassBridge.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("bit");
 
-                    b.Property<int>("RegistrationStatus")
+                    b.Property<int?>("RegistrationStatus")
                         .HasColumnType("int");
 
                     b.Property<string>("RequestedRole")
