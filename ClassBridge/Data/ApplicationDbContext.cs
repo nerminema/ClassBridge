@@ -27,6 +27,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<LessonMaterial> LessonMaterials =>
         Set<LessonMaterial>();
 
+    public DbSet<Announcement> Announcements => Set<Announcement>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -245,5 +247,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 material.LessonId
             });
         });
+
+        // Announcements.
+        builder.ApplyConfiguration(new AnnouncementConfiguration());
     }
 }

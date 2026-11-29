@@ -1,0 +1,196 @@
+﻿@page "/announcements/new"
+@page "/announcements/{Id:int}/edit"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IAnnouncementGateway AnnouncementGateway
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEdit ? "Edit announcement" : "New announcement") - ClassBridge</PageTitle>
+
+<h1>@(IsEdit ? "Edit announcement" : "New announcement")</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        @_loadError
+    </div>
+
+    <a href="/announcements">Back to announcements</a>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    @if (IsEdit && _isPublished)
+    {
+        <div class="alert alert-info" role="status">
+            This announcement is published. Your changes are visible
+            as soon as you save.
+        </div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <div class="row g-3">
+            <div class="col-12 col-md-8">
+                <label for="title" class="form-label">Title</label>
+                <InputText id="title"
+                           class="form-control"
+                           maxlength="150"
+                           @bind-Value="_form.Title" />
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label for="group" class="form-label">
+                    Group ID (optional)
+                </label>
+                <InputNumber id="group"
+                             class="form-control"
+                             @bind-Value="_form.GroupId" />
+                <div class="form-text">
+                    Leave empty to send to all groups.
+                </div>
+            </div>
+
+            <div class="col-12">
+                <label for="body" class="form-label">Message</label>
+                <InputTextArea id="body"
+                               class="form-control"
+                               rows="8"
+                               maxlength="4000"
+                               @bind-Value="_form.Body" />
+                <div class="form-text">
+                    Maximum 4000 characters.
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mt-3">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @(_saving
+                    ? "Saving..."
+                    : IsEdit ? "Save changes" : "Save as draft")
+            </button>
+
+            <a class="btn btn-outline-secondary" href="/announcements">
+                Back
+            </a>
+        </div>
+
+        @if (!IsEdit)
+        {
+            <div class="form-text mt-2">
+                New announcements are saved as drafts. Publish them from
+                the announcements list when they are ready.
+            </div>
+        }
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsEdit => Id > 0;
+
+    private readonly SaveAnnouncementRequest _form = new();
+
+    private bool _isPublished;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (IsEdit)
+            {
+                var item = await AnnouncementGateway.GetAnnouncementAsync(Id);
+
+                if (item is null)
+                {
+                    _loadError = "Announcement not found.";
+                    return;
+                }
+
+                _form.GroupId = item.GroupId;
+                _form.Title = item.Title;
+                _form.Body = item.Body;
+                _isPublished = item.IsPublished;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the announcement. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = null;
+        _saving = true;
+
+        try
+        {
+            if (IsEdit)
+            {
+                await AnnouncementGateway.UpdateAnnouncementAsync(Id, _form);
+            }
+            else
+            {
+                await AnnouncementGateway.CreateAnnouncementAsync(_form);
+            }
+
+            Navigation.NavigateTo("/announcements");
+        }
+        catch (Exception exception)
+        {
+            _error = exception switch
+            {
+                ValidationException => exception.Message,
+                UnauthorizedAccessException =>
+                    "Sign in with an authorized Teacher account.",
+                KeyNotFoundException => "Announcement not found.",
+                _ => "Unable to save the announcement. Please try again."
+            };
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

@@ -1,0 +1,382 @@
+﻿@page "/announcements"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IAnnouncementGateway AnnouncementGateway
+
+<PageTitle>Announcements - ClassBridge</PageTitle>
+
+<h1>Announcements</h1>
+
+<p class="text-muted">
+    Write announcements as drafts, then publish them when they are ready.
+</p>
+
+<div class="row g-2 mb-3 align-items-end">
+    <div class="col-12 col-md-4">
+        <label for="announcement-search" class="form-label">
+            Search by title
+        </label>
+
+        <input id="announcement-search"
+               class="form-control"
+               placeholder="Enter a title"
+               maxlength="100"
+               @bind="_search"
+               @bind:event="oninput"
+               disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <label for="announcement-group" class="form-label">
+            Group ID (optional)
+        </label>
+
+        <input id="announcement-group"
+               type="number"
+               min="1"
+               class="form-control"
+               @bind="_groupFilter"
+               disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <label for="announcement-status" class="form-label">Status</label>
+
+        <select id="announcement-status"
+                class="form-select"
+                @bind="_status"
+                disabled="@_loading">
+            <option value="@AnnouncementStatusFilter.All">All</option>
+            <option value="@AnnouncementStatusFilter.Draft">Draft</option>
+            <option value="@AnnouncementStatusFilter.Published">Published</option>
+        </select>
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <button type="button"
+                class="btn btn-primary"
+                @onclick="SearchAsync"
+                disabled="@_loading">
+            Search
+        </button>
+    </div>
+
+    <div class="col-12 col-md-auto ms-md-auto">
+        <a class="btn btn-success" href="/announcements/new">
+            New announcement
+        </a>
+    </div>
+</div>
+
+@if (_actionError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_actionError
+    </div>
+}
+
+@if (_loading)
+{
+    <p role="status">Loading announcements...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_result is not null)
+{
+    <p>
+        Total announcements: <strong>@_result.TotalCount</strong>
+    </p>
+
+    @if (_result.Items.Count == 0)
+    {
+        <div class="alert alert-info">
+            No announcements found.
+        </div>
+    }
+    else
+    {
+        @foreach (var item in _result.Items)
+        {
+            <div class="card mb-3" @key="item.Id">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <h2 class="h5 mb-1">
+                                @item.Title
+
+                                @if (item.IsPublished)
+                                {
+                                    <span class="badge bg-success ms-2">
+                                        Published
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary ms-2">
+                                        Draft
+                                    </span>
+                                }
+                            </h2>
+
+                            <div class="small text-muted">
+                                @(item.GroupId is { } groupId
+                                    ? $"Group {groupId}"
+                                    : "All groups")
+                                - Created
+                                @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
+
+                                @if (item.PublishedAtUtc is { } publishedAt)
+                                {
+                                    <span>
+                                        - Published
+                                        @WorkspaceTime.ToLocal(publishedAt).ToString("dd MMM yyyy HH:mm")
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 align-items-start">
+                            @if (_confirmDeleteId == item.Id)
+                            {
+                                <span class="align-self-center">
+                                    Delete this announcement?
+                                </span>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-danger"
+                                        disabled="@(_busyId == item.Id)"
+                                        @onclick="() => DeleteAsync(item)">
+                                    Yes, delete
+                                </button>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        @onclick="() => _confirmDeleteId = null">
+                                    No
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button"
+                                        class="btn btn-sm @(item.IsPublished ? "btn-outline-secondary" : "btn-primary")"
+                                        disabled="@(_busyId == item.Id)"
+                                        @onclick="() => TogglePublishedAsync(item)">
+                                    @(item.IsPublished ? "Unpublish" : "Publish")
+                                </button>
+
+                                <a class="btn btn-sm btn-outline-primary"
+                                   href="@($"/announcements/{item.Id}/edit")">
+                                    Edit
+                                </a>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => AskDelete(item)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <p class="mt-2 mb-0" style="white-space: pre-wrap">@Shorten(item.Body)</p>
+                </div>
+            </div>
+        }
+    }
+
+    <div class="d-flex align-items-center gap-3 mt-3">
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page <= 1)"
+                @onclick="PreviousPageAsync">
+            Previous
+        </button>
+
+        <span>Page @_page of @TotalPages</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page >= TotalPages)"
+                @onclick="NextPageAsync">
+            Next
+        </button>
+    </div>
+}
+
+@code {
+    private string _search = string.Empty;
+    private int? _groupFilter;
+    private AnnouncementStatusFilter _status = AnnouncementStatusFilter.All;
+    private int _page = 1;
+
+    private bool _loading = true;
+    private string? _error;
+    private string? _actionError;
+    private int? _busyId;
+    private int? _confirmDeleteId;
+    private AnnouncementListResponse? _result;
+
+    private int TotalPages =>
+        _result is { PageSize: > 0 } result
+            ? Math.Max(
+                1,
+                (int)Math.Ceiling(
+                    result.TotalCount / (double)result.PageSize))
+            : 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool showLoading = true)
+    {
+        if (showLoading)
+        {
+            _loading = true;
+        }
+
+        _error = null;
+
+        try
+        {
+            _result = await AnnouncementGateway.GetAnnouncementsAsync(
+                _search,
+                _groupFilter,
+                _status,
+                _page);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load announcements. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        _page = 1;
+        _actionError = null;
+        _confirmDeleteId = null;
+        await LoadAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_loading || _page <= 1)
+        {
+            return;
+        }
+
+        _page--;
+        _confirmDeleteId = null;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_loading || _page >= TotalPages)
+        {
+            return;
+        }
+
+        _page++;
+        _confirmDeleteId = null;
+        await LoadAsync();
+    }
+
+    private async Task TogglePublishedAsync(AnnouncementItem item)
+    {
+        _actionError = null;
+        _busyId = item.Id;
+
+        try
+        {
+            await AnnouncementGateway.SetPublishedAsync(
+                item.Id,
+                !item.IsPublished);
+
+            // Reload so the list matches the current status filter.
+            await LoadAsync(showLoading: false);
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to change the announcement status.");
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private void AskDelete(AnnouncementItem item)
+    {
+        _actionError = null;
+        _confirmDeleteId = item.Id;
+    }
+
+    private async Task DeleteAsync(AnnouncementItem item)
+    {
+        _actionError = null;
+        _busyId = item.Id;
+
+        try
+        {
+            await AnnouncementGateway.DeleteAnnouncementAsync(item.Id);
+            _confirmDeleteId = null;
+
+            await LoadAsync(showLoading: false);
+
+            // The last item of a page was deleted: go back one page.
+            if (_result is { Items.Count: 0 } && _page > 1)
+            {
+                _page--;
+                await LoadAsync(showLoading: false);
+            }
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to delete the announcement.");
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private static string Describe(Exception exception, string fallback)
+    {
+        return exception switch
+        {
+            UnauthorizedAccessException =>
+                "Sign in with an authorized Teacher account.",
+            KeyNotFoundException => "The announcement was not found.",
+            _ => fallback + " Please try again."
+        };
+    }
+
+    private static string Shorten(string text)
+    {
+        return text.Length <= 300 ? text : text[..300] + "...";
+    }
+}

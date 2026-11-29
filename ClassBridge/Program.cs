@@ -85,6 +85,8 @@ builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ILessonGateway, ServerLessonGateway>();
 builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<IMaterialGateway, ServerMaterialGateway>();
+builder.Services.AddScoped<AnnouncementService>();
+builder.Services.AddScoped<IAnnouncementGateway, ServerAnnouncementGateway>();
 
 
 // Build after registering all services.

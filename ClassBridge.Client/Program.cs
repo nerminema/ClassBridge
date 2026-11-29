@@ -16,5 +16,6 @@ builder.Services.AddScoped<IStudentGateway, HttpStudentGateway>();
 builder.Services.AddScoped<ISessionGateway, HttpSessionGateway>();
 builder.Services.AddScoped<ILessonGateway, HttpLessonGateway>();
 builder.Services.AddScoped<IMaterialGateway, HttpMaterialGateway>();
+builder.Services.AddScoped<IAnnouncementGateway, HttpAnnouncementGateway>();
 
 await builder.Build().RunAsync();
