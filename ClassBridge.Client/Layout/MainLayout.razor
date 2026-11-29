@@ -71,12 +71,18 @@
                         <span class="cb-role-badge">@PortalNavigation.RoleLabel(account.User)</span>
                         <details class="cb-account-menu" @key="Navigation.Uri">
                             <summary aria-label="Account menu">
-                                <span class="cb-avatar">@InitialsFor(account.User)</span>
+                                <span class="cb-avatar" style="position:relative;overflow:hidden;">
+                                    @InitialsFor(account.User)
+                                    <img src="/profile-pictures/me"
+                                         alt=""
+                                         style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />
+                                </span>
                                 <span class="cb-account-name">@DisplayNameFor(account.User)</span>
                                 <PortalIcon Name="chevron" Size="14" />
                             </summary>
                             <div class="cb-account-popover">
                                 <span class="cb-account-email">@account.User.Identity?.Name</span>
+                                <a href="/account/profile" data-enhance-nav="false">My profile</a>
                                 <a href="/account/logout" data-enhance-nav="false">
                                     <PortalIcon Name="logout" Size="17" /> Sign out
                                 </a>
