@@ -80,9 +80,13 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
 builder.Services.AddScoped<SessionService>();
-builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
+builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ILessonGateway, ServerLessonGateway>();
+builder.Services.AddScoped<MaterialService>();
+builder.Services.AddScoped<IMaterialGateway, ServerMaterialGateway>();
+
+
 // Build after registering all services.
 builder.Services.AddClassBridgeEmail(builder.Configuration);
 var app = builder.Build();

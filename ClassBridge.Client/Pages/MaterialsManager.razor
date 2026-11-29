@@ -1,0 +1,431 @@
+﻿@page "/lessons/{LessonId:int}/materials"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ILessonGateway LessonGateway
+@inject IMaterialGateway MaterialGateway
+
+<PageTitle>Lesson materials - ClassBridge</PageTitle>
+
+<h1>Lesson materials</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        @_loadError
+    </div>
+
+    <a href="/lessons">Back to lessons</a>
+}
+else
+{
+    <p class="text-muted">
+        @_lessonTitle
+        <span class="ms-2">
+            <a href="/lessons/@LessonId/edit">Edit lesson</a>
+            &middot;
+            <a href="/lessons">Back to lessons</a>
+        </span>
+    </p>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5">Upload a file</h2>
+
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-5">
+                    <label for="file" class="form-label">File</label>
+                    <InputFile id="file"
+                               class="form-control"
+                               accept="@MaterialLimits.AcceptAttribute"
+                               OnChange="OnFileSelected"
+                               @key="_fileInputKey" />
+                </div>
+
+                <div class="col-12 col-md-5">
+                    <label for="title" class="form-label">
+                        Title (optional)
+                    </label>
+                    <input id="title"
+                           class="form-control"
+                           maxlength="200"
+                           @bind="_newTitle" />
+                </div>
+
+                <div class="col-12 col-md-2">
+                    <button type="button"
+                            class="btn btn-primary w-100"
+                            disabled="@(_uploading || _selected is null)"
+                            @onclick="UploadAsync">
+                        @(_uploading ? "Uploading..." : "Upload")
+                    </button>
+                </div>
+            </div>
+
+            <div class="form-text">
+                Allowed: PDF, Word, PowerPoint, Excel, text and images.
+                Maximum 20 MB. New files start as a draft: students cannot
+                see them until you publish.
+            </div>
+        </div>
+    </div>
+
+    @if (_materials.Count == 0)
+    {
+        <p>No materials yet. Upload the first file above.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>File</th>
+                        <th>Size</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var material in _materials)
+                    {
+                        <tr @key="material.Id">
+                            <td>
+                                @if (_editingId == material.Id)
+                                {
+                                    <input class="form-control form-control-sm"
+                                           maxlength="200"
+                                           @bind="_editTitle" />
+                                }
+                                else
+                                {
+                                    @material.Title
+                                }
+                            </td>
+                            <td>@material.FileName</td>
+                            <td>@FormatSize(material.SizeBytes)</td>
+                            <td>
+                                @if (material.IsPublished)
+                                {
+                                    <span class="badge bg-success">
+                                        Published
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">
+                                        Draft
+                                    </span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (_editingId == material.Id)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-primary"
+                                            disabled="@(_busyId == material.Id)"
+                                            @onclick="() => SaveTitleAsync(material)">
+                                        Save
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            @onclick="CancelEdit">
+                                        Cancel
+                                    </button>
+                                }
+                                else if (_confirmDeleteId == material.Id)
+                                {
+                                    <span class="me-2">Delete this file?</span>
+                                    <button type="button"
+                                            class="btn btn-sm btn-danger"
+                                            disabled="@(_busyId == material.Id)"
+                                            @onclick="() => DeleteAsync(material)">
+                                        Yes, delete
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            @onclick="() => _confirmDeleteId = null">
+                                        No
+                                    </button>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-sm btn-outline-primary"
+                                       href="/api/materials/@material.Id/download">
+                                        Download
+                                    </a>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            disabled="@(_busyId == material.Id)"
+                                            @onclick="() => TogglePublishedAsync(material)">
+                                        @(material.IsPublished ? "Unpublish" : "Publish")
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            @onclick="() => StartEdit(material)">
+                                        Rename
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            @onclick="() => _confirmDeleteId = material.Id">
+                                        Delete
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int LessonId { get; set; }
+
+    private List<MaterialListItem> _materials = [];
+    private string _lessonTitle = string.Empty;
+
+    private IBrowserFile? _selected;
+    private string _newTitle = string.Empty;
+    private int _fileInputKey;
+
+    private int? _editingId;
+    private string _editTitle = string.Empty;
+    private int? _confirmDeleteId;
+    private int? _busyId;
+
+    private bool _loading = true;
+    private bool _uploading;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var lesson = await LessonGateway.GetLessonAsync(LessonId);
+
+            if (lesson is null)
+            {
+                _loadError = "Lesson not found.";
+                return;
+            }
+
+            _lessonTitle = lesson.Title;
+            _materials = await MaterialGateway.GetMaterialsAsync(LessonId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (KeyNotFoundException)
+        {
+            _loadError = "Lesson not found.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the materials. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _selected = null;
+
+        var file = e.File;
+        var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+        if (!MaterialLimits.AllowedExtensions.Contains(extension))
+        {
+            _error = "This file type is not allowed.";
+            return;
+        }
+
+        if (file.Size == 0)
+        {
+            _error = "The file is empty.";
+            return;
+        }
+
+        if (file.Size > MaterialLimits.MaxSizeBytes)
+        {
+            _error = "The file is larger than 20 MB.";
+            return;
+        }
+
+        _selected = file;
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_selected is null || _uploading)
+        {
+            return;
+        }
+
+        _error = null;
+        _uploading = true;
+
+        try
+        {
+            await using var stream = _selected.OpenReadStream(
+                MaterialLimits.MaxSizeBytes);
+
+            var item = await MaterialGateway.UploadMaterialAsync(
+                LessonId,
+                _newTitle,
+                _selected.Name,
+                stream);
+
+            _materials.Add(item);
+
+            // Clear the form; a new key resets the file input.
+            _selected = null;
+            _newTitle = string.Empty;
+            _fileInputKey++;
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to upload the file.");
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private async Task TogglePublishedAsync(MaterialListItem material)
+    {
+        await UpdateAsync(
+            material,
+            material.Title,
+            !material.IsPublished);
+    }
+
+    private void StartEdit(MaterialListItem material)
+    {
+        _error = null;
+        _confirmDeleteId = null;
+        _editingId = material.Id;
+        _editTitle = material.Title;
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+    }
+
+    private async Task SaveTitleAsync(MaterialListItem material)
+    {
+        if (await UpdateAsync(material, _editTitle, material.IsPublished))
+        {
+            _editingId = null;
+        }
+    }
+
+    private async Task<bool> UpdateAsync(
+        MaterialListItem material,
+        string title,
+        bool isPublished)
+    {
+        _error = null;
+        _busyId = material.Id;
+
+        try
+        {
+            var updated = await MaterialGateway.UpdateMaterialAsync(
+                material.Id,
+                new UpdateMaterialRequest
+                {
+                    Title = title,
+                    IsPublished = isPublished
+                });
+
+            var index = _materials.FindIndex(item => item.Id == material.Id);
+
+            if (index >= 0)
+            {
+                _materials[index] = updated;
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to update the material.");
+            return false;
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private async Task DeleteAsync(MaterialListItem material)
+    {
+        _error = null;
+        _busyId = material.Id;
+
+        try
+        {
+            await MaterialGateway.DeleteMaterialAsync(material.Id);
+            _materials.RemoveAll(item => item.Id == material.Id);
+            _confirmDeleteId = null;
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to delete the material.");
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private static string Describe(Exception exception, string fallback)
+    {
+        return exception switch
+        {
+            ValidationException => exception.Message,
+            UnauthorizedAccessException =>
+                "Sign in with an authorized Teacher account.",
+            KeyNotFoundException => "The item was not found.",
+            _ => fallback + " Please try again."
+        };
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        return bytes switch
+        {
+            < 1024 => $"{bytes} B",
+            < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+            _ => $"{bytes / 1024.0 / 1024.0:0.#} MB"
+        };
+    }
+}

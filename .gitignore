@@ -363,3 +363,6 @@ MigrationBackup/
 FodyWeavers.xsd
 /ClassBridge/appsettings.json
 /ClassBridge/appsettings.Development.json
+
+# Uploaded teaching materials (local files, never commit)
+ClassBridge/App_Data/
