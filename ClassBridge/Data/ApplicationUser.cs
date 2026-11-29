@@ -16,5 +16,18 @@ public class ApplicationUser : IdentityUser
 
     // Matches the existing "RegistrationStatus int not null" column.
     public int? RegistrationStatus { get; set; }
+
+    [MaxLength(30)]
+    public string? ParentPhoneNumber { get; set; }
+
+    // Only the generated file name is stored, never a user-supplied path.
+    [MaxLength(260)]
+    public string? ProfilePictureFileName { get; set; }
+    // The parent (or teacher) account this student is linked to.
+    [MaxLength(450)]
+    public string? ParentUserId { get; set; }
+
+    // See ParentLinks: None, Pending, Confirmed or Declined.
+    public int ParentLinkStatus { get; set; }
 }
   

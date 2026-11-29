@@ -69,22 +69,24 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
-// Application services.
-builder.Services.AddScoped<StudentService>();
-
 // Antiforgery header for API requests.
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
 });
+
+// Application services.
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
 builder.Services.AddScoped<ILessonGateway, ServerLessonGateway>();
-// Build after registering all services.
+
+// Email sending.
 builder.Services.AddClassBridgeEmail(builder.Configuration);
+
+// Build after registering all services.
 var app = builder.Build();
 
 // Development seed data.
@@ -181,6 +183,79 @@ app.MapControllers();
 
 // Map account pages.
 app.MapRazorPages();
+
+// Serve profile pictures to signed-in users only (files live outside wwwroot).
+app.MapGet("/profile-pictures/{fileName}", (
+    string fileName,
+    HttpContext http,
+    IWebHostEnvironment env) =>
+{
+    // Only names we generate ourselves are allowed (blocks path tricks).
+    if (!System.Text.RegularExpressions.Regex.IsMatch(
+            fileName, @"^[a-f0-9]{32}\.(jpg|png|webp)$"))
+    {
+        return Results.NotFound();
+    }
+
+    var path = Path.Combine(ProfilePictureStorage.GetFolder(env), fileName);
+
+    if (!File.Exists(path))
+    {
+        return Results.NotFound();
+    }
+
+    var contentType = Path.GetExtension(fileName) switch
+    {
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        _ => "image/jpeg"
+    };
+
+    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    http.Response.Headers.CacheControl = "private, max-age=86400";
+
+    return Results.File(path, contentType);
+})
+.RequireAuthorization();
+
+// The signed-in user's own picture (used by the top-bar avatar).
+app.MapGet("/profile-pictures/me", async (
+    HttpContext http,
+    UserManager<ApplicationUser> userManager,
+    IWebHostEnvironment env) =>
+{
+    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+    // Re-check on every load so a new picture shows up straight away.
+    http.Response.Headers.CacheControl = "private, no-cache";
+
+    var user = await userManager.GetUserAsync(http.User);
+    var fileName = user?.ProfilePictureFileName;
+
+    if (!string.IsNullOrEmpty(fileName))
+    {
+        fileName = Path.GetFileName(fileName);
+        var path = Path.Combine(ProfilePictureStorage.GetFolder(env), fileName);
+
+        if (File.Exists(path))
+        {
+            var contentType = Path.GetExtension(fileName) switch
+            {
+                ".png" => "image/png",
+                ".webp" => "image/webp",
+                _ => "image/jpeg"
+            };
+
+            return Results.File(path, contentType);
+        }
+    }
+
+    // No picture: return an empty transparent image so the initials show through.
+    return Results.Content(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>",
+        "image/svg+xml");
+})
+.RequireAuthorization();
 
 // Map Blazor components.
 app.MapRazorComponents<App>()

@@ -1,0 +1,333 @@
+﻿@page "/account/profile"
+@model ClassBridge.Pages.Account.ProfileModel
+@{
+    // Swap this for your dashboard layout if you want it to match.
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "My profile";
+}
+
+<h2 class="h4 mb-3">My profile</h2>
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="alert">@Model.StatusMessage</div>
+}
+
+@* ---------- Picture ---------- *@
+<div class="d-flex align-items-center gap-3 mb-3">
+    @if (!string.IsNullOrEmpty(Model.PictureFileName))
+    {
+        <img src="/profile-pictures/@Model.PictureFileName"
+             alt="Profile picture"
+             class="rounded-circle"
+             style="width:96px;height:96px;object-fit:cover;" />
+    }
+    else
+    {
+        <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fs-2"
+             style="width:96px;height:96px;">
+            @Model.Initial
+        </div>
+    }
+
+    <div>
+        <div class="fw-semibold">@Model.FullName</div>
+        <div class="text-muted small">@Model.AccountType</div>
+    </div>
+</div>
+
+<form method="post"
+      asp-page="/Account/Profile"
+      asp-page-handler="Picture"
+      enctype="multipart/form-data"
+      asp-antiforgery="false"
+      class="mb-2">
+
+    @Html.AntiForgeryToken()
+
+    <label class="form-label" for="picture">Profile picture</label>
+
+    <input type="file"
+           id="picture"
+           name="picture"
+           class="form-control"
+           accept="image/jpeg,image/png,image/webp" />
+
+    @Html.ValidationMessage("PictureError", new { @class = "text-danger" })
+
+    <div class="form-text">JPG, PNG or WebP, up to 2 MB.</div>
+
+    <button type="submit" class="btn btn-outline-primary w-100 mt-2">
+        Upload picture
+    </button>
+</form>
+
+@if (!string.IsNullOrEmpty(Model.PictureFileName))
+{
+    <form method="post"
+          asp-page="/Account/Profile"
+          asp-page-handler="RemovePicture"
+          asp-antiforgery="false"
+          class="mb-4">
+
+        @Html.AntiForgeryToken()
+
+        <button type="submit" class="btn btn-link text-danger p-0">
+            Remove picture
+        </button>
+    </form>
+}
+
+<hr class="my-4" />
+
+@* ---------- Details ---------- *@
+<h3 class="h5 mb-3" id="details">Your details</h3>
+
+@if (!string.IsNullOrEmpty(Model.DetailsStatus))
+{
+    <div class="alert alert-success" role="alert">@Model.DetailsStatus</div>
+}
+
+@if (Model.DetailsFailed)
+{
+    <div class="alert alert-danger" role="alert">
+        Failed to update details. Please fix the problems below and try again.
+    </div>
+}
+
+<form method="post"
+      asp-page="/Account/Profile"
+      asp-page-handler="Details"
+      asp-fragment="details"
+      asp-antiforgery="false">
+
+    @Html.AntiForgeryToken()
+
+    <div asp-validation-summary="ModelOnly"
+         class="text-danger mb-3"
+         role="alert">
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Full name</label>
+        <input class="form-control" value="@Model.FullName" disabled />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Email address</label>
+        <input class="form-control" value="@Model.Email" disabled />
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Details.PhoneNumber" class="form-label"></label>
+
+        <input asp-for="Details.PhoneNumber"
+               class="form-control"
+               type="tel"
+               autocomplete="tel"
+               placeholder="e.g. 01012345678" />
+
+        <span asp-validation-for="Details.PhoneNumber"
+              class="text-danger">
+        </span>
+    </div>
+
+    @if (Model.IsStudent)
+    {
+        <div class="mb-3">
+            <label asp-for="Details.ParentPhoneNumber" class="form-label"></label>
+
+            <input asp-for="Details.ParentPhoneNumber"
+                   class="form-control"
+                   type="tel"
+                   placeholder="e.g. 01012345678" />
+
+            <span asp-validation-for="Details.ParentPhoneNumber"
+                  class="text-danger">
+            </span>
+
+            <div class="form-text">
+                @if (Model.ParentId is not null)
+                {
+                    <span>Parent: <a href="/account/users/@Model.ParentId">@Model.ParentName</a></span>
+                }
+                else
+                {
+                    <span>
+                        Parent: not linked yet. Once a parent account with this
+                        number confirms the request, it will show here.
+                    </span>
+                }
+            </div>
+        </div>
+    }
+
+    <button type="submit" class="btn btn-primary w-100">
+        Save details
+    </button>
+</form>
+
+@* ---------- Linked students (parent side) ---------- *@
+@if (Model.IsParent || Model.PendingRequests.Count > 0 || Model.Children.Count > 0)
+{
+    <hr class="my-4" />
+
+    <h3 class="h5 mb-3" id="linked">Linked students</h3>
+
+    @if (!string.IsNullOrEmpty(Model.LinkMessage))
+    {
+        <div class="alert alert-success" role="alert">@Model.LinkMessage</div>
+    }
+
+    @if (Model.PendingRequests.Count > 0)
+    {
+        <p class="text-muted mb-2">These students asked to link to your account:</p>
+
+        @foreach (var person in Model.PendingRequests)
+        {
+            <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
+                <span class="fw-semibold">@person.Name</span>
+
+                <span class="d-flex gap-2">
+                    <form method="post"
+                          asp-page="/Account/Profile"
+                          asp-page-handler="Link"
+                          asp-fragment="linked"
+                          asp-antiforgery="false">
+
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="studentId" value="@person.Id" />
+                        <input type="hidden" name="decision" value="accept" />
+                        <button type="submit" class="btn btn-sm btn-primary">Accept</button>
+                    </form>
+
+                    <form method="post"
+                          asp-page="/Account/Profile"
+                          asp-page-handler="Link"
+                          asp-fragment="linked"
+                          asp-antiforgery="false">
+
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="studentId" value="@person.Id" />
+                        <input type="hidden" name="decision" value="decline" />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Decline</button>
+                    </form>
+                </span>
+            </div>
+        }
+    }
+
+    @if (Model.Children.Count > 0)
+    {
+        @foreach (var person in Model.Children)
+        {
+            <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
+                <a href="/account/users/@person.Id" class="fw-semibold">@person.Name</a>
+
+                <form method="post"
+                      asp-page="/Account/Profile"
+                      asp-page-handler="Link"
+                      asp-fragment="linked"
+                      asp-antiforgery="false">
+
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="studentId" value="@person.Id" />
+                    <input type="hidden" name="decision" value="remove" />
+                    <button type="submit" class="btn btn-sm btn-link text-danger">Remove</button>
+                </form>
+            </div>
+        }
+    }
+    else if (Model.PendingRequests.Count == 0)
+    {
+        <p class="text-muted mb-0">
+            No students are linked yet. When a student enters your phone number
+            as their parent's number, the request will appear here.
+        </p>
+    }
+}
+
+<hr class="my-4" />
+
+@* ---------- Password ---------- *@
+<h3 class="h5 mb-3" id="password">Change password</h3>
+
+@if (!string.IsNullOrEmpty(Model.PasswordStatus))
+{
+    <div class="alert alert-success" role="alert">@Model.PasswordStatus</div>
+}
+
+@if (Model.PasswordFailed)
+{
+    <div class="alert alert-danger" role="alert">
+        <div>Failed to change password.</div>
+
+        @if (Model.PasswordErrors.Count > 0)
+        {
+            <ul class="mb-0 mt-2">
+                @foreach (var message in Model.PasswordErrors)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+<form method="post"
+      asp-page="/Account/Profile"
+      asp-page-handler="Password"
+      asp-fragment="password"
+      asp-antiforgery="false">
+
+    @Html.AntiForgeryToken()
+
+    <div class="mb-3">
+        <label asp-for="PasswordForm.CurrentPassword" class="form-label"></label>
+
+        <input asp-for="PasswordForm.CurrentPassword"
+               class="form-control"
+               autocomplete="current-password" />
+
+        <span asp-validation-for="PasswordForm.CurrentPassword"
+              class="text-danger">
+        </span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="PasswordForm.NewPassword" class="form-label"></label>
+
+        <input asp-for="PasswordForm.NewPassword"
+               class="form-control"
+               autocomplete="new-password" />
+
+        <span asp-validation-for="PasswordForm.NewPassword"
+              class="text-danger">
+        </span>
+
+        <div class="form-text">
+            At least 8 characters, with an uppercase letter, a lowercase
+            letter, a number and a symbol.
+        </div>
+    </div>
+
+    <div class="mb-4">
+        <label asp-for="PasswordForm.ConfirmNewPassword" class="form-label"></label>
+
+        <input asp-for="PasswordForm.ConfirmNewPassword"
+               class="form-control"
+               autocomplete="new-password" />
+
+        <span asp-validation-for="PasswordForm.ConfirmNewPassword"
+              class="text-danger">
+        </span>
+    </div>
+
+    <button type="submit" class="btn btn-primary w-100">
+        Change password
+    </button>
+</form>
+
+<p class="text-center mt-4 mb-0">
+    <a href="@Model.DashboardUrl">Back to dashboard</a>
+</p>

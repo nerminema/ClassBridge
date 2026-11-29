@@ -1,5 +1,5 @@
 ﻿@using Microsoft.AspNetCore.Components.Authorization
-
+@using ClassBridge.Client.Pages
 <Router AppAssembly="typeof(Program).Assembly"
         NotFoundPage="typeof(Pages.NotFound)">
 
@@ -25,8 +25,8 @@
                 }
                 else
                 {
-                    <ClassBridge.Client.Pages.RedirectToLogin />
-                }
+                    <RedirectToLogin />
+                }|
 
             </NotAuthorized>
 
