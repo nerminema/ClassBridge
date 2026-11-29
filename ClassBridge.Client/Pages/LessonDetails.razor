@@ -1,0 +1,229 @@
+﻿@page "/lessons/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ILessonGateway LessonGateway
+
+<PageTitle>Lesson details - ClassBridge</PageTitle>
+
+<h1>Lesson details</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        @_error
+    </div>
+
+    <a href="/lessons">Back to lessons</a>
+}
+else if (_lesson is not null)
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h4">@_lesson.Title</h2>
+
+            <div class="text-muted mb-3">
+                Group @_lesson.GroupId
+                @if (_lesson.SessionStartsAtUtc is { } startsAt)
+                {
+                    <span>
+                        - Session: @_lesson.SessionTitle
+                        (@WorkspaceTime.ToLocal(startsAt).ToString("dd MMM yyyy HH:mm"))
+                    </span>
+                }
+            </div>
+
+            @if (string.IsNullOrWhiteSpace(_lesson.Summary))
+            {
+                <p class="text-muted">No summary.</p>
+            }
+            else
+            {
+                <p style="white-space: pre-wrap">@_lesson.Summary</p>
+            }
+
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-primary"
+                   href="/lessons/@_lesson.Id/edit">
+                    Edit
+                </a>
+                <a class="btn btn-outline-primary"
+                   href="/lessons/@_lesson.Id/materials">
+                    Manage materials
+                </a>
+                <a class="btn btn-outline-secondary" href="/lessons">
+                    Back
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <h2 class="h5">Materials (@_lesson.Materials.Count)</h2>
+
+    @if (_lesson.Materials.Count == 0)
+    {
+        <p class="text-muted">No materials yet.</p>
+    }
+    else
+    {
+        <ul class="list-group mb-4">
+            @foreach (var material in _lesson.Materials)
+            {
+                <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
+                    @key="material.Id">
+                    <span>
+                        @material.Title
+                        <span class="text-muted small">
+                            (@material.FileName, @FormatSize(material.SizeBytes))
+                        </span>
+
+                        @if (material.IsPublished)
+                        {
+                            <span class="badge bg-success ms-2">Published</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary ms-2">Draft</span>
+                        }
+                    </span>
+
+                    <span class="text-nowrap">
+                        @if (_selected?.Id == material.Id)
+                        {
+                            <button type="button"
+                                    class="btn btn-sm btn-secondary"
+                                    @onclick="CloseViewer">
+                                Close
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary"
+                                    @onclick="() => Open(material)">
+                                Open
+                            </button>
+                        }
+
+                        <a class="btn btn-sm btn-outline-secondary"
+                           href="/api/materials/@material.Id/download">
+                            Download
+                        </a>
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_selected is not null)
+    {
+        <div class="card">
+            <div class="card-header">@_selected.Title</div>
+            <div class="card-body p-0">
+                @switch (GetViewerKind(_selected.FileName))
+                {
+                    case ViewerKind.Frame:
+                        <iframe title="@_selected.Title"
+                                src="/api/materials/@_selected.Id/download?inline=true"
+                                class="w-100 border-0"
+                                style="height: 75vh;"></iframe>
+                        break;
+
+                    case ViewerKind.Image:
+                        <img alt="@_selected.Title"
+                             src="/api/materials/@_selected.Id/download?inline=true"
+                             class="img-fluid d-block mx-auto" />
+                        break;
+
+                    default:
+                        <p class="p-3 mb-0">
+                            A preview is not available for this file type.
+                            Use Download to open it.
+                        </p>
+                        break;
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private LessonListItem? _lesson;
+    private MaterialListItem? _selected;
+    private bool _loading = true;
+    private string? _error;
+
+    private enum ViewerKind
+    {
+        None,
+        Frame,
+        Image
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _lesson = await LessonGateway.GetLessonAsync(Id);
+
+            if (_lesson is null)
+            {
+                _error = "Lesson not found.";
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the lesson. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Open(MaterialListItem material)
+    {
+        _selected = material;
+    }
+
+    private void CloseViewer()
+    {
+        _selected = null;
+    }
+
+    // Must match the types the server allows to be shown inline.
+    private static ViewerKind GetViewerKind(string fileName)
+    {
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".pdf" or ".txt" => ViewerKind.Frame,
+            ".png" or ".jpg" or ".jpeg" => ViewerKind.Image,
+            _ => ViewerKind.None
+        };
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        return bytes switch
+        {
+            < 1024 => $"{bytes} B",
+            < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+            _ => $"{bytes / 1024.0 / 1024.0:0.#} MB"
+        };
+    }
+}

@@ -110,7 +110,9 @@ public sealed class MaterialsController : ControllerBase
     }
 
     [HttpGet("api/materials/{id:int}/download")]
-    public async Task<IActionResult> Download(int id)
+    public async Task<IActionResult> Download(
+    int id,
+    [FromQuery] bool inline = false)
     {
         try
         {
@@ -124,13 +126,29 @@ public sealed class MaterialsController : ControllerBase
             // Never let the browser guess a different type.
             Response.Headers["X-Content-Type-Options"] = "nosniff";
 
-            // A file name makes this an attachment (a download).
+            // Only safe, viewable types may be shown in the browser.
+            // Everything else is always a download.
+            if (inline && IsViewable(file.ContentType))
+            {
+                // No file name here: the browser shows it inline.
+                return File(file.Content, file.ContentType);
+            }
+
             return File(file.Content, file.ContentType, file.FileName);
         }
         catch (UnauthorizedAccessException)
         {
             return Forbid();
         }
+    }
+
+    private static bool IsViewable(string contentType)
+    {
+        return contentType == "application/pdf" ||
+               contentType == "text/plain" ||
+               contentType.StartsWith(
+                   "image/",
+                   StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<IActionResult> RunAsync(
