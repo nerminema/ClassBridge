@@ -78,6 +78,10 @@ builder.Services.AddAntiforgery(options =>
 // Application services.
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
+builder.Services.AddScoped<AssignmentService>();
+builder.Services.AddScoped<IAssignmentGateway, ServerAssignmentGateway>();
+builder.Services.AddScoped<SubmissionService>();
+builder.Services.AddScoped<ISubmissionGateway, ServerSubmissionGateway>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
 builder.Services.AddScoped<LessonService>();

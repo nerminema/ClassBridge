@@ -1,0 +1,237 @@
+﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using ClassBridge.Client.Contracts;
+using ClassBridge.Data;
+using ClassBridge.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClassBridge.Services;
+
+public sealed class AssignmentService
+{
+    private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
+
+    public AssignmentService(
+        IDbContextFactory<ApplicationDbContext> contextFactory)
+    {
+        _contextFactory = contextFactory;
+    }
+
+    public async Task<AssignmentListResponse> GetAssignmentsAsync(
+        ClaimsPrincipal user,
+        string? search,
+        int page = 1)
+    {
+        const int pageSize = 20;
+
+        if (page < 1 || page > int.MaxValue / pageSize)
+        {
+            throw new ValidationException("Invalid page number.");
+        }
+
+        search = search?.Trim();
+
+        if (search?.Length > 100)
+        {
+            throw new ValidationException(
+                "Search text cannot exceed 100 characters.");
+        }
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        var query = context.Assignments
+            .AsNoTracking()
+            .Where(assignment =>
+                assignment.WorkspaceId == workspaceId &&
+                !assignment.IsArchived);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query = query.Where(assignment =>
+                assignment.Title.Contains(search));
+        }
+
+        var totalCount = await query.CountAsync();
+
+        var items = await query
+            .OrderByDescending(assignment => assignment.DueAtUtc)
+            .ThenBy(assignment => assignment.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(assignment => new AssignmentListItem
+            {
+                Id = assignment.Id,
+                Title = assignment.Title,
+                DueAtUtc = assignment.DueAtUtc,
+                MaxScore = assignment.MaxScore,
+                IsPublished = assignment.IsPublished
+            })
+            .ToListAsync();
+
+        return new AssignmentListResponse
+        {
+            Items = items,
+            TotalCount = totalCount,
+            Page = page,
+            PageSize = pageSize
+        };
+    }
+
+    public async Task<AssignmentDetails?> GetAssignmentAsync(
+        ClaimsPrincipal user,
+        int id)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        var assignment = await context.Assignments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == id &&
+                item.WorkspaceId == workspaceId &&
+                !item.IsArchived);
+
+        return assignment is null ? null : ToDetails(assignment);
+    }
+
+    public async Task<AssignmentDetails> CreateAssignmentAsync(
+        ClaimsPrincipal user,
+        SaveAssignmentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        Validate(request);
+
+        var assignment = new Assignment
+        {
+            WorkspaceId = workspaceId,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        Apply(assignment, request);
+
+        context.Assignments.Add(assignment);
+        await context.SaveChangesAsync();
+
+        return ToDetails(assignment);
+    }
+
+    public async Task<AssignmentDetails?> UpdateAssignmentAsync(
+        ClaimsPrincipal user,
+        int id,
+        SaveAssignmentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        Validate(request);
+
+        var assignment = await context.Assignments
+            .FirstOrDefaultAsync(item =>
+                item.Id == id &&
+                item.WorkspaceId == workspaceId &&
+                !item.IsArchived);
+
+        if (assignment is null)
+        {
+            return null;
+        }
+
+        Apply(assignment, request);
+        assignment.UpdatedAtUtc = DateTime.UtcNow;
+
+        await context.SaveChangesAsync();
+
+        return ToDetails(assignment);
+    }
+
+    private static void Validate(SaveAssignmentRequest request)
+    {
+        Validator.ValidateObject(
+            request,
+            new ValidationContext(request),
+            validateAllProperties: true);
+    }
+
+    private static void Apply(
+        Assignment assignment,
+        SaveAssignmentRequest request)
+    {
+        assignment.Title = request.Title.Trim();
+        assignment.Instructions = (request.Instructions ?? string.Empty).Trim();
+
+        // Dates are always stored as UTC.
+        assignment.DueAtUtc =
+            DateTime.SpecifyKind(request.DueAtUtc, DateTimeKind.Utc);
+
+        assignment.MaxScore = request.MaxScore;
+        assignment.AllowLateSubmissions = request.AllowLateSubmissions;
+
+        // A penalty only makes sense when late work is allowed.
+        assignment.LatePenaltyPercent = request.AllowLateSubmissions
+            ? request.LatePenaltyPercent
+            : 0;
+
+        assignment.IsPublished = request.IsPublished;
+    }
+
+    private static AssignmentDetails ToDetails(Assignment assignment)
+    {
+        return new AssignmentDetails
+        {
+            Id = assignment.Id,
+            Title = assignment.Title,
+            Instructions = assignment.Instructions,
+            DueAtUtc = assignment.DueAtUtc,
+            MaxScore = assignment.MaxScore,
+            AllowLateSubmissions = assignment.AllowLateSubmissions,
+            LatePenaltyPercent = assignment.LatePenaltyPercent,
+            IsPublished = assignment.IsPublished
+        };
+    }
+
+    private static async Task<int> GetWorkspaceIdAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal user)
+    {
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            string.IsNullOrWhiteSpace(userId) ||
+            !user.IsInRole(AppRoles.Teacher))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        // Same rule as StudentService: the teacher's first active
+        // owned workspace.
+        var workspaceId = await context.Workspaces
+            .Where(workspace =>
+                workspace.IsActive &&
+                workspace.OwnerUserId == userId &&
+                workspace.Members.Any(member =>
+                    member.UserId == userId &&
+                    member.IsActive))
+            .OrderBy(workspace => workspace.Id)
+            .Select(workspace => (int?)workspace.Id)
+            .FirstOrDefaultAsync();
+
+        return workspaceId
+            ?? throw new UnauthorizedAccessException(
+                "No accessible workspace was found.");
+    }
+}
