@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
+using ClassBridge.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClassBridge.Services;
@@ -105,6 +106,126 @@ public sealed class QuizService
             TotalCount = totalCount,
             Page = page,
             PageSize = pageSize
+        };
+    }
+
+    public async Task<QuizDetails?> GetQuizAsync(
+        ClaimsPrincipal user,
+        int id)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        var quiz = await context.Quizzes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == id &&
+                item.WorkspaceId == workspaceId &&
+                !item.IsArchived);
+
+        return quiz is null ? null : ToDetails(quiz);
+    }
+
+    public async Task<QuizDetails> CreateQuizAsync(
+        ClaimsPrincipal user,
+        SaveQuizRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        Validate(request);
+
+        var quiz = new Quiz
+        {
+            WorkspaceId = workspaceId,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        Apply(quiz, request);
+
+        context.Quizzes.Add(quiz);
+        await context.SaveChangesAsync();
+
+        return ToDetails(quiz);
+    }
+
+    public async Task<QuizDetails?> UpdateQuizAsync(
+        ClaimsPrincipal user,
+        int id,
+        SaveQuizRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        Validate(request);
+
+        var quiz = await context.Quizzes
+            .FirstOrDefaultAsync(item =>
+                item.Id == id &&
+                item.WorkspaceId == workspaceId &&
+                !item.IsArchived);
+
+        if (quiz is null)
+        {
+            return null;
+        }
+
+        Apply(quiz, request);
+        quiz.UpdatedAtUtc = DateTime.UtcNow;
+
+        await context.SaveChangesAsync();
+
+        return ToDetails(quiz);
+    }
+
+    private static void Validate(SaveQuizRequest request)
+    {
+        Validator.ValidateObject(
+            request,
+            new ValidationContext(request),
+            validateAllProperties: true);
+    }
+
+    private static void Apply(Quiz quiz, SaveQuizRequest request)
+    {
+        quiz.Title = request.Title.Trim();
+        quiz.Description = (request.Description ?? string.Empty).Trim();
+
+        // Dates are always stored as UTC.
+        quiz.AvailableFromUtc =
+            DateTime.SpecifyKind(request.AvailableFromUtc, DateTimeKind.Utc);
+        quiz.AvailableUntilUtc =
+            DateTime.SpecifyKind(request.AvailableUntilUtc, DateTimeKind.Utc);
+
+        quiz.DurationMinutes = request.DurationMinutes;
+        quiz.MaxAttempts = request.MaxAttempts;
+        quiz.PassingPercent = request.PassingPercent;
+        quiz.IsPublished = request.IsPublished;
+    }
+
+    private static QuizDetails ToDetails(Quiz quiz)
+    {
+        return new QuizDetails
+        {
+            Id = quiz.Id,
+            Title = quiz.Title,
+            Description = quiz.Description,
+            AvailableFromUtc = quiz.AvailableFromUtc,
+            AvailableUntilUtc = quiz.AvailableUntilUtc,
+            DurationMinutes = quiz.DurationMinutes,
+            MaxAttempts = quiz.MaxAttempts,
+            PassingPercent = quiz.PassingPercent,
+            IsPublished = quiz.IsPublished
         };
     }
 

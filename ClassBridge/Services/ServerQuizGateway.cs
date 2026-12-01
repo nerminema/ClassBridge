@@ -1,4 +1,5 @@
-﻿using ClassBridge.Client.Contracts;
+﻿using System.Security.Claims;
+using ClassBridge.Client.Contracts;
 using ClassBridge.Client.Services;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -22,13 +23,44 @@ public sealed class ServerQuizGateway : IQuizGateway
         QuizStatus? status,
         int page = 1)
     {
-        var state =
-            await _authenticationState.GetAuthenticationStateAsync();
+        var user = await GetUserAsync();
 
         return await _quizService.GetQuizzesAsync(
-            state.User,
+            user,
             search,
             status,
             page);
+    }
+
+    public async Task<QuizDetails?> GetQuizAsync(int id)
+    {
+        var user = await GetUserAsync();
+
+        return await _quizService.GetQuizAsync(user, id);
+    }
+
+    public async Task<QuizDetails> CreateQuizAsync(
+        SaveQuizRequest request)
+    {
+        var user = await GetUserAsync();
+
+        return await _quizService.CreateQuizAsync(user, request);
+    }
+
+    public async Task<QuizDetails?> UpdateQuizAsync(
+        int id,
+        SaveQuizRequest request)
+    {
+        var user = await GetUserAsync();
+
+        return await _quizService.UpdateQuizAsync(user, id, request);
+    }
+
+    private async Task<ClaimsPrincipal> GetUserAsync()
+    {
+        var state =
+            await _authenticationState.GetAuthenticationStateAsync();
+
+        return state.User;
     }
 }

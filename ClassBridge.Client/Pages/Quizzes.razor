@@ -10,7 +10,13 @@
 
 <PageTitle>Quizzes - ClassBridge</PageTitle>
 
-<h1>Quizzes</h1>
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h1 class="mb-0">Quizzes</h1>
+
+    <a href="quizzes/new" class="btn btn-success">
+        New quiz
+    </a>
+</div>
 
 <p class="text-muted">
     View and search the quizzes in your workspace.
@@ -92,6 +98,7 @@ else if (_result is not null)
                         <th scope="col">Attempts</th>
                         <th scope="col">Passing score</th>
                         <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
                     </tr>
                 </thead>
 
@@ -109,6 +116,12 @@ else if (_result is not null)
                                 <span class="badge @BadgeClass(quiz.Status)">
                                     @quiz.Status
                                 </span>
+                            </td>
+                            <td>
+                                <a href="quizzes/@quiz.Id/edit"
+                                   class="btn btn-sm btn-outline-primary">
+                                    Edit
+                                </a>
                             </td>
                         </tr>
                     }

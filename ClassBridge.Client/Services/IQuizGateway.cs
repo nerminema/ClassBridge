@@ -8,4 +8,10 @@ public interface IQuizGateway
         string? search,
         QuizStatus? status,
         int page = 1);
+
+    Task<QuizDetails?> GetQuizAsync(int id);
+
+    Task<QuizDetails> CreateQuizAsync(SaveQuizRequest request);
+
+    Task<QuizDetails?> UpdateQuizAsync(int id, SaveQuizRequest request);
 }

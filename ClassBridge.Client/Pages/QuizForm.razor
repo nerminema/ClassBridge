@@ -1,0 +1,256 @@
+﻿@page "/quizzes/new"
+@page "/quizzes/{Id:int}/edit"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IQuizGateway QuizGateway
+@inject NavigationManager Navigation
+
+<PageTitle>@PageHeading - ClassBridge</PageTitle>
+
+<h1>@PageHeading</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">
+        This quiz was not found.
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+else
+{
+    <EditForm Model="_model" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger" role="alert">
+                @_error
+            </div>
+        }
+
+        <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <InputText id="title"
+                       class="form-control"
+                       maxlength="200"
+                       @bind-Value="_model.Title" />
+            <ValidationMessage For="() => _model.Title" />
+        </div>
+
+        <div class="mb-3">
+            <label for="description" class="form-label">
+                Description
+            </label>
+            <InputTextArea id="description"
+                           class="form-control"
+                           rows="4"
+                           maxlength="4000"
+                           @bind-Value="_model.Description" />
+            <ValidationMessage For="() => _model.Description" />
+        </div>
+
+        <div class="row">
+            <div class="col-12 col-md-6 mb-3">
+                <label for="from" class="form-label">
+                    Available from (UTC)
+                </label>
+                <InputDate id="from"
+                           class="form-control"
+                           Type="InputDateType.DateTimeLocal"
+                           @bind-Value="_model.AvailableFromUtc" />
+                <ValidationMessage For="() => _model.AvailableFromUtc" />
+            </div>
+
+            <div class="col-12 col-md-6 mb-3">
+                <label for="until" class="form-label">
+                    Available until (UTC)
+                </label>
+                <InputDate id="until"
+                           class="form-control"
+                           Type="InputDateType.DateTimeLocal"
+                           @bind-Value="_model.AvailableUntilUtc" />
+                <ValidationMessage For="() => _model.AvailableUntilUtc" />
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-12 col-md-4 mb-3">
+                <label for="duration" class="form-label">
+                    Duration (minutes)
+                </label>
+                <InputNumber id="duration"
+                             class="form-control"
+                             @bind-Value="_model.DurationMinutes" />
+                <ValidationMessage For="() => _model.DurationMinutes" />
+            </div>
+
+            <div class="col-12 col-md-4 mb-3">
+                <label for="attempts" class="form-label">
+                    Maximum attempts
+                </label>
+                <InputNumber id="attempts"
+                             class="form-control"
+                             @bind-Value="_model.MaxAttempts" />
+                <ValidationMessage For="() => _model.MaxAttempts" />
+                <div class="form-text">
+                    Leave it empty for unlimited attempts.
+                </div>
+            </div>
+
+            <div class="col-12 col-md-4 mb-3">
+                <label for="passing" class="form-label">
+                    Passing score (%)
+                </label>
+                <InputNumber id="passing"
+                             class="form-control"
+                             @bind-Value="_model.PassingPercent" />
+                <ValidationMessage For="() => _model.PassingPercent" />
+            </div>
+        </div>
+
+        <div class="form-check mb-4">
+            <InputCheckbox id="published"
+                           class="form-check-input"
+                           @bind-Value="_model.IsPublished" />
+            <label for="published" class="form-check-label">
+                Published (visible to students)
+            </label>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @(_saving ? "Saving..." : "Save")
+            </button>
+
+            <a href="quizzes" class="btn btn-outline-secondary">
+                Cancel
+            </a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    private SaveQuizRequest _model = new();
+    private bool _loading = true;
+    private bool _saving;
+    private bool _notFound;
+    private string? _error;
+
+    private bool IsEdit => Id.HasValue;
+
+    private string PageHeading =>
+        IsEdit ? "Edit quiz" : "New quiz";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!IsEdit)
+        {
+            _loading = false;
+            return;
+        }
+
+        try
+        {
+            var quiz = await QuizGateway.GetQuizAsync(Id!.Value);
+
+            if (quiz is null)
+            {
+                _notFound = true;
+            }
+            else
+            {
+                _model = new SaveQuizRequest
+                {
+                    Title = quiz.Title,
+                    Description = quiz.Description,
+                    AvailableFromUtc = quiz.AvailableFromUtc,
+                    AvailableUntilUtc = quiz.AvailableUntilUtc,
+                    DurationMinutes = quiz.DurationMinutes,
+                    MaxAttempts = quiz.MaxAttempts,
+                    PassingPercent = quiz.PassingPercent,
+                    IsPublished = quiz.IsPublished
+                };
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the quiz. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                var updated = await QuizGateway.UpdateQuizAsync(
+                    Id!.Value,
+                    _model);
+
+                if (updated is null)
+                {
+                    _notFound = true;
+                    return;
+                }
+            }
+            else
+            {
+                await QuizGateway.CreateQuizAsync(_model);
+            }
+
+            Navigation.NavigateTo("/quizzes");
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the quiz. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
