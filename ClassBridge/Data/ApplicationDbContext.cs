@@ -36,6 +36,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Quiz> Quizzes => Set<Quiz>();
 
+    public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+
+    public DbSet<QuizQuestionOption> QuizQuestionOptions => Set<QuizQuestionOption>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -260,6 +264,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         // Quizzes.
         builder.ApplyConfiguration(new QuizConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionOptionConfiguration());
 
         // Assignments.
         builder.Entity<Assignment>(entity =>

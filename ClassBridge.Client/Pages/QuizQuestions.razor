@@ -1,0 +1,733 @@
+﻿@page "/quizzes/{QuizId:int}/questions"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IQuizQuestionGateway QuestionGateway
+
+<PageTitle>Questions - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_loadError
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+else if (_data is null)
+{
+    <div class="alert alert-warning" role="alert">
+        This quiz was not found.
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+else
+{
+    <h1 class="mb-1">@_data.QuizTitle</h1>
+
+    <p class="text-muted">
+        Questions: @_data.Questions.Count
+        &middot; Total points: @_data.TotalPoints.ToString("0.##")
+    </p>
+
+    @if (_pageError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_pageError
+        </div>
+    }
+
+    @if (_data.Questions.Count == 0)
+    {
+        <div class="alert alert-info">
+            This quiz has no questions yet. Add the first one below.
+        </div>
+    }
+    else
+    {
+        <ol class="list-group list-group-numbered mb-4">
+            @foreach (var question in _data.Questions)
+            {
+                <li class="list-group-item" @key="question.Id">
+                    <div class="d-flex justify-content-between align-items-start gap-3">
+                        <div class="flex-grow-1">
+                            <div class="mb-1">
+                                <span class="badge bg-secondary">@TypeName(question.Type)</span>
+                                <span class="badge bg-primary">@question.Points.ToString("0.##") pts</span>
+                            </div>
+
+                            <div style="white-space: pre-wrap;">@question.Text</div>
+
+                            @if (question.Type == QuestionType.Matching)
+                            {
+                                <ul class="mb-0 mt-2">
+                                    @foreach (var option in question.Options)
+                                    {
+                                        <li>@option.Text &rarr; @option.MatchText</li>
+                                    }
+                                </ul>
+                            }
+                            else if (question.Type == QuestionType.Ordering)
+                            {
+                                <ol class="mb-0 mt-2">
+                                    @foreach (var option in question.Options)
+                                    {
+                                        <li>@option.Text</li>
+                                    }
+                                </ol>
+                            }
+                            else if (question.Type == QuestionType.FillBlank)
+                            {
+                                <div class="mt-2 text-success">
+                                    Accepted: @string.Join(" | ", question.Options.Select(option => option.Text))
+                                </div>
+                            }
+                            else if (question.Type == QuestionType.Written)
+                            {
+                                @if (!string.IsNullOrWhiteSpace(question.ModelAnswer))
+                                {
+                                    <div class="mt-2 text-success">
+                                        Model answer: @question.ModelAnswer
+                                    </div>
+                                }
+                            }
+                            else
+                            {
+                                <ul class="mb-0 mt-2 list-unstyled">
+                                    @foreach (var option in question.Options)
+                                    {
+                                        <li class="@(option.IsCorrect ? "text-success fw-bold" : "")">
+                                            @(option.IsCorrect ? "✓" : "•") @option.Text
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+
+                        <div class="btn-group btn-group-sm">
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    title="Move up"
+                                    disabled="@_busy"
+                                    @onclick="() => MoveAsync(question.Id, true)">
+                                &uarr;
+                            </button>
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    title="Move down"
+                                    disabled="@_busy"
+                                    @onclick="() => MoveAsync(question.Id, false)">
+                                &darr;
+                            </button>
+                            <button type="button"
+                                    class="btn btn-outline-primary"
+                                    disabled="@_busy"
+                                    @onclick="() => StartEdit(question)">
+                                Edit
+                            </button>
+                            <button type="button"
+                                    class="btn btn-outline-danger"
+                                    disabled="@_busy"
+                                    @onclick="() => AskDelete(question.Id)">
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (_deleteConfirmId == question.Id)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0 d-flex justify-content-between align-items-center">
+                            <span>Delete this question?</span>
+                            <span class="d-flex gap-2">
+                                <button type="button"
+                                        class="btn btn-sm btn-danger"
+                                        disabled="@_busy"
+                                        @onclick="() => ConfirmDeleteAsync(question.Id)">
+                                    Yes, delete
+                                </button>
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        @onclick="CancelDelete">
+                                    Cancel
+                                </button>
+                            </span>
+                        </div>
+                    }
+                </li>
+            }
+        </ol>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5">
+                @(_editingId is null ? "Add a question" : "Edit the question")
+            </h2>
+
+            <EditForm Model="_form" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+
+                @if (_formError is not null)
+                {
+                    <div class="alert alert-danger" role="alert">
+                        @_formError
+                    </div>
+                }
+
+                <div class="row">
+                    <div class="col-12 col-md-8 mb-3">
+                        <label for="qtype" class="form-label">
+                            Question type
+                        </label>
+                        <select id="qtype"
+                                class="form-select"
+                                value="@_form.Type"
+                                @onchange="OnTypeChanged">
+                            @foreach (var type in Enum.GetValues<QuestionType>())
+                            {
+                                <option value="@type">@TypeName(type)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-4 mb-3">
+                        <label for="points" class="form-label">Points</label>
+                        <InputNumber id="points"
+                                     class="form-control"
+                                     @bind-Value="_form.Points" />
+                        <ValidationMessage For="() => _form.Points" />
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="qtext" class="form-label">Question</label>
+                    <InputTextArea id="qtext"
+                                   class="form-control"
+                                   rows="3"
+                                   maxlength="4000"
+                                   @bind-Value="_form.Text" />
+                    <ValidationMessage For="() => _form.Text" />
+                </div>
+
+                @switch (_form.Type)
+                {
+                    case QuestionType.SingleChoice:
+                    case QuestionType.MultipleChoice:
+                        <p class="form-label">
+                            Choices
+                            (@(_form.Type == QuestionType.SingleChoice
+                                                            ? "tick the one correct choice"
+                                                            : "tick every correct choice"))
+                        </p>
+
+                        @for (var i = 0; i < _form.Options.Count; i++)
+                        {
+                            var option = _form.Options[i];
+                            var index = i;
+
+                            <div class="input-group mb-2" @key="option">
+                                <div class="input-group-text">
+                                    <input type="checkbox"
+                                           class="form-check-input mt-0"
+                                           checked="@option.IsCorrect"
+                                           @onchange="e => SetCorrect(index, (bool)e.Value!)" />
+                                </div>
+                                <input class="form-control"
+                                       placeholder="Choice text"
+                                       maxlength="1000"
+                                       @bind="option.Text"
+                                       @bind:event="oninput" />
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        @onclick="() => RemoveOption(index)">
+                                    Remove
+                                </button>
+                            </div>
+                        }
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary mb-3"
+                                disabled="@(_form.Options.Count >= 6)"
+                                @onclick="AddOption">
+                            Add a choice
+                        </button>
+                        break;
+
+                    case QuestionType.TrueFalse:
+                        <div class="mb-3">
+                            <label for="tf" class="form-label">
+                                Correct answer
+                            </label>
+                            <select id="tf"
+                                    class="form-select"
+                                    value="@(_form.Options.Count > 0 && _form.Options[0].IsCorrect ? "True" : "False")"
+                                    @onchange='e => SetTrueFalse(e.Value?.ToString() == "True")'>
+                                <option value="True">True</option>
+                                <option value="False">False</option>
+                            </select>
+                        </div>
+                        break;
+
+                    case QuestionType.FillBlank:
+                        <p class="form-label">
+                            Accepted answers (case and extra spaces are ignored)
+                        </p>
+
+                        @for (var i = 0; i < _form.Options.Count; i++)
+                        {
+                            var option = _form.Options[i];
+                            var index = i;
+
+                            <div class="input-group mb-2" @key="option">
+                                <input class="form-control"
+                                       placeholder="Accepted answer"
+                                       maxlength="1000"
+                                       @bind="option.Text"
+                                       @bind:event="oninput" />
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        @onclick="() => RemoveOption(index)">
+                                    Remove
+                                </button>
+                            </div>
+                        }
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary mb-3"
+                                disabled="@(_form.Options.Count >= 10)"
+                                @onclick="AddOption">
+                            Add an answer
+                        </button>
+                        break;
+
+                    case QuestionType.Matching:
+                        <p class="form-label">Pairs (left side and right side)</p>
+
+                        @for (var i = 0; i < _form.Options.Count; i++)
+                        {
+                            var option = _form.Options[i];
+                            var index = i;
+
+                            <div class="input-group mb-2" @key="option">
+                                <input class="form-control"
+                                       placeholder="Left side"
+                                       maxlength="1000"
+                                       @bind="option.Text"
+                                       @bind:event="oninput" />
+                                <input class="form-control"
+                                       placeholder="Right side"
+                                       maxlength="1000"
+                                       @bind="option.MatchText"
+                                       @bind:event="oninput" />
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        @onclick="() => RemoveOption(index)">
+                                    Remove
+                                </button>
+                            </div>
+                        }
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary mb-3"
+                                disabled="@(_form.Options.Count >= 10)"
+                                @onclick="AddOption">
+                            Add a pair
+                        </button>
+                        break;
+
+                    case QuestionType.Ordering:
+                        <p class="form-label">
+                            Items in the correct order (they will be shuffled for the student)
+                        </p>
+
+                        @for (var i = 0; i < _form.Options.Count; i++)
+                        {
+                            var option = _form.Options[i];
+                            var index = i;
+
+                            <div class="input-group mb-2" @key="option">
+                                <span class="input-group-text">@(index + 1)</span>
+                                <input class="form-control"
+                                       placeholder="Item"
+                                       maxlength="1000"
+                                       @bind="option.Text"
+                                       @bind:event="oninput" />
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        @onclick="() => RemoveOption(index)">
+                                    Remove
+                                </button>
+                            </div>
+                        }
+
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary mb-3"
+                                disabled="@(_form.Options.Count >= 10)"
+                                @onclick="AddOption">
+                            Add an item
+                        </button>
+                        break;
+
+                    case QuestionType.Written:
+                        <div class="mb-3">
+                            <label for="model" class="form-label">
+                                Model answer (optional, visible to you only)
+                            </label>
+                            <InputTextArea id="model"
+                                           class="form-control"
+                                           rows="3"
+                                           maxlength="4000"
+                                           @bind-Value="_form.ModelAnswer" />
+                            <ValidationMessage For="() => _form.ModelAnswer" />
+                        </div>
+                        break;
+                }
+
+                <ValidationMessage For="() => _form.Options" />
+
+                <div class="d-flex gap-2">
+                    <button type="submit"
+                            class="btn btn-primary"
+                            disabled="@_busy">
+                        @(_busy ? "Saving..." : (_editingId is null ? "Add question" : "Save changes"))
+                    </button>
+
+                    @if (_editingId is not null)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                disabled="@_busy"
+                                @onclick="CancelEdit">
+                            Cancel edit
+                        </button>
+                    }
+                </div>
+            </EditForm>
+        </div>
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+
+@code {
+    [Parameter]
+    public int QuizId { get; set; }
+
+    private QuizQuestionsResponse? _data;
+    private SaveQuestionRequest _form = NewForm(QuestionType.SingleChoice);
+    private int? _editingId;
+    private int? _deleteConfirmId;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _loadError;
+    private string? _pageError;
+    private string? _formError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _pageError = null;
+        _data = null;
+        _editingId = null;
+        _deleteConfirmId = null;
+        _form = NewForm(QuestionType.SingleChoice);
+
+        try
+        {
+            _data = await QuestionGateway.GetQuestionsAsync(QuizId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the questions. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static SaveQuestionRequest NewForm(QuestionType type)
+    {
+        var form = new SaveQuestionRequest
+        {
+            Type = type,
+            Points = 1
+        };
+
+        ResetOptions(form);
+
+        return form;
+    }
+
+    private static void ResetOptions(SaveQuestionRequest form)
+    {
+        form.Options = form.Type switch
+        {
+            QuestionType.SingleChoice or QuestionType.MultipleChoice =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto { IsCorrect = true },
+                    new QuestionOptionDto()
+                },
+            QuestionType.TrueFalse =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto { Text = "True", IsCorrect = true },
+                    new QuestionOptionDto { Text = "False" }
+                },
+            QuestionType.FillBlank =>
+                new List<QuestionOptionDto> { new QuestionOptionDto() },
+            QuestionType.Matching or QuestionType.Ordering =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto(),
+                    new QuestionOptionDto()
+                },
+            _ => new List<QuestionOptionDto>()
+        };
+    }
+
+    private void OnTypeChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<QuestionType>(e.Value?.ToString(), out var type))
+        {
+            _form.Type = type;
+            ResetOptions(_form);
+            _formError = null;
+        }
+    }
+
+    private void AddOption()
+    {
+        _form.Options.Add(new QuestionOptionDto());
+    }
+
+    private void RemoveOption(int index)
+    {
+        if (index >= 0 && index < _form.Options.Count)
+        {
+            _form.Options.RemoveAt(index);
+        }
+    }
+
+    private void SetCorrect(int index, bool isChecked)
+    {
+        if (_form.Type == QuestionType.SingleChoice)
+        {
+            for (var i = 0; i < _form.Options.Count; i++)
+            {
+                _form.Options[i].IsCorrect = isChecked && i == index;
+            }
+        }
+        else
+        {
+            _form.Options[index].IsCorrect = isChecked;
+        }
+    }
+
+    private void SetTrueFalse(bool trueIsCorrect)
+    {
+        _form.Options = new List<QuestionOptionDto>
+        {
+            new QuestionOptionDto { Text = "True", IsCorrect = trueIsCorrect },
+            new QuestionOptionDto { Text = "False", IsCorrect = !trueIsCorrect }
+        };
+    }
+
+    private void StartEdit(QuestionDetails question)
+    {
+        _editingId = question.Id;
+        _deleteConfirmId = null;
+        _formError = null;
+        _form = new SaveQuestionRequest
+        {
+            Type = question.Type,
+            Text = question.Text,
+            Points = question.Points,
+            ModelAnswer = question.ModelAnswer,
+            Options = question.Options
+                .Select(option => new QuestionOptionDto
+                {
+                    Text = option.Text,
+                    MatchText = option.MatchText,
+                    IsCorrect = option.IsCorrect
+                })
+                .ToList()
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        _formError = null;
+        _form = NewForm(QuestionType.SingleChoice);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _formError = null;
+        _pageError = null;
+
+        try
+        {
+            QuestionDetails? saved;
+
+            if (_editingId is { } id)
+            {
+                saved = await QuestionGateway.UpdateQuestionAsync(
+                    QuizId,
+                    id,
+                    _form);
+            }
+            else
+            {
+                saved = await QuestionGateway.CreateQuestionAsync(
+                    QuizId,
+                    _form);
+            }
+
+            if (saved is null)
+            {
+                _pageError = "The quiz or the question was not found.";
+                return;
+            }
+
+            _data = await QuestionGateway.GetQuestionsAsync(QuizId);
+            _editingId = null;
+            _form = NewForm(QuestionType.SingleChoice);
+        }
+        catch (ValidationException exception)
+        {
+            _formError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _formError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _formError = "Unable to save the question. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task MoveAsync(int questionId, bool up)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _pageError = null;
+
+        try
+        {
+            var updated = await QuestionGateway.MoveQuestionAsync(
+                QuizId,
+                questionId,
+                up);
+
+            if (updated is not null)
+            {
+                _data = updated;
+            }
+        }
+        catch (Exception)
+        {
+            _pageError = "Unable to move the question. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void AskDelete(int questionId)
+    {
+        _deleteConfirmId = questionId;
+    }
+
+    private void CancelDelete()
+    {
+        _deleteConfirmId = null;
+    }
+
+    private async Task ConfirmDeleteAsync(int questionId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _pageError = null;
+
+        try
+        {
+            await QuestionGateway.DeleteQuestionAsync(QuizId, questionId);
+
+            if (_editingId == questionId)
+            {
+                CancelEdit();
+            }
+
+            _deleteConfirmId = null;
+            _data = await QuestionGateway.GetQuestionsAsync(QuizId);
+        }
+        catch (Exception)
+        {
+            _pageError = "Unable to delete the question. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string TypeName(QuestionType type)
+    {
+        return type switch
+        {
+            QuestionType.SingleChoice => "Single choice",
+            QuestionType.MultipleChoice => "Multiple choice",
+            QuestionType.TrueFalse => "True or false",
+            QuestionType.FillBlank => "Fill in the blank",
+            QuestionType.Matching => "Matching",
+            QuestionType.Ordering => "Ordering",
+            QuestionType.Written => "Written (manual marking)",
+            _ => type.ToString()
+        };
+    }
+}
