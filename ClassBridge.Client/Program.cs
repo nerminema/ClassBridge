@@ -17,5 +17,8 @@ builder.Services.AddScoped<ISessionGateway, HttpSessionGateway>();
 builder.Services.AddScoped<ILessonGateway, HttpLessonGateway>();
 builder.Services.AddScoped<IMaterialGateway, HttpMaterialGateway>();
 builder.Services.AddScoped<IAnnouncementGateway, HttpAnnouncementGateway>();
+builder.Services.AddScoped<INotificationGateway, HttpNotificationGateway>();
+builder.Services.AddScoped<INotificationPreferenceGateway, HttpNotificationPreferenceGateway>();
+builder.Services.AddScoped<INotificationDeliveryGateway, HttpNotificationDeliveryGateway>();
 
 await builder.Build().RunAsync();

@@ -4,6 +4,7 @@ using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ClassBridge.Services;
 
@@ -12,11 +13,17 @@ public sealed class AnnouncementService
     private const int PageSize = 20;
 
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
+    private readonly NotificationService _notifications;
+    private readonly ILogger<AnnouncementService> _logger;
 
     public AnnouncementService(
-        IDbContextFactory<ApplicationDbContext> contextFactory)
+        IDbContextFactory<ApplicationDbContext> contextFactory,
+        NotificationService notifications,
+        ILogger<AnnouncementService> logger)
     {
         _contextFactory = contextFactory;
+        _notifications = notifications;
+        _logger = logger;
     }
 
     // When a group is given, the list shows that group's announcements
@@ -194,6 +201,11 @@ public sealed class AnnouncementService
             announcement.UpdatedAtUtc = now;
 
             await context.SaveChangesAsync();
+
+            if (isPublished)
+            {
+                await NotifyPublishedAsync(workspaceId, user, announcement);
+            }
         }
 
         return await FindItemAsync(context, workspaceId, announcement.Id);
@@ -222,6 +234,42 @@ public sealed class AnnouncementService
         await context.SaveChangesAsync();
 
         return true;
+    }
+
+    // For now the notification goes to the teacher who published it.
+    // Students and parents will be added once their accounts are linked
+    // to groups.
+    private async Task NotifyPublishedAsync(
+        int workspaceId,
+        ClaimsPrincipal user,
+        Announcement announcement)
+    {
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+
+        try
+        {
+            await _notifications.CreateAsync(
+                workspaceId,
+                userId,
+                NotificationType.Announcement,
+                "Announcement published",
+                $"\"{announcement.Title}\" was published.",
+                "/announcements");
+        }
+        catch (Exception exception)
+        {
+            // A notification problem must never block publishing, but it
+            // must not disappear silently either.
+            _logger.LogError(
+                exception,
+                "Could not create the notification for announcement {AnnouncementId}.",
+                announcement.Id);
+        }
     }
 
     private static Task<Announcement?> FindEntityAsync(
