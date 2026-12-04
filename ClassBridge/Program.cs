@@ -86,6 +86,8 @@ builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<IQuizGateway, ServerQuizGateway>();
 builder.Services.AddScoped<QuizQuestionService>();
 builder.Services.AddScoped<IQuizQuestionGateway, ServerQuizQuestionGateway>();
+builder.Services.AddScoped<QuizPublishService>();
+builder.Services.AddScoped<IQuizPublishGateway, ServerQuizPublishGateway>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
 builder.Services.AddScoped<LessonService>();

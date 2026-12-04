@@ -1,0 +1,260 @@
+@page "/quizzes/{Id:int}/preview"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IQuizPublishGateway QuizGateway
+
+<PageTitle>Quiz preview - ClassBridge</PageTitle>
+
+<h1>Quiz preview</h1>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a href="quizzes" class="btn btn-sm btn-outline-secondary">Back to quizzes</a>
+    <a href="quizzes/@Id/edit" class="btn btn-sm btn-outline-primary">Settings</a>
+    <a href="quizzes/@Id/questions" class="btn btn-sm btn-outline-primary">Questions</a>
+</div>
+
+@if (_loading)
+{
+    <p role="status">Loading preview...</p>
+}
+else if (_preview is null)
+{
+    <div class="alert alert-warning" role="alert">
+        @(_error ?? "This quiz was not found.")
+    </div>
+}
+else
+{
+    var quiz = _preview.Quiz;
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h4" dir="auto">@quiz.Title</h2>
+            <p dir="auto" style="white-space: pre-wrap;">@quiz.Description</p>
+            <p class="mb-1">
+                Available (UTC): @quiz.AvailableFromUtc.ToString("yyyy-MM-dd HH:mm")
+                to @quiz.AvailableUntilUtc.ToString("yyyy-MM-dd HH:mm")
+            </p>
+            <p class="mb-0">
+                Duration: @quiz.DurationMinutes min
+                &middot; Attempts: @(quiz.MaxAttempts?.ToString() ?? "Unlimited")
+                &middot; Passing score: @quiz.PassingPercent.ToString("0.##")%
+                &middot; Questions: @_preview.Questions.Count
+                &middot; Total points: @_preview.TotalPoints.ToString("0.##")
+            </p>
+        </div>
+    </div>
+
+    <div class="form-check mb-3">
+        <input id="show-key" type="checkbox" class="form-check-input" @bind="_showKey" />
+        <label for="show-key" class="form-check-label">Show answer key</label>
+    </div>
+
+    @for (var i = 0; i < _preview.Questions.Count; i++)
+    {
+        var question = _preview.Questions[i];
+
+        <div class="card mb-3" @key="question.Id">
+            <div class="card-body">
+                <p class="fw-bold mb-2" dir="auto" style="white-space: pre-wrap;">@(i + 1). @question.Text</p>
+                <p class="text-muted small">@question.Points.ToString("0.##") pts</p>
+
+                @switch (question.Type)
+                {
+                    case QuestionType.SingleChoice:
+                    case QuestionType.MultipleChoice:
+                    case QuestionType.TrueFalse:
+                        @foreach (var option in question.Options)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" disabled
+                                       type="@(question.Type == QuestionType.MultipleChoice ? "checkbox" : "radio")"
+                                       checked="@(_showKey && option.IsCorrect)" />
+                                <span dir="auto">@option.Text</span>
+                            </div>
+                        }
+                        break;
+
+                    case QuestionType.Matching:
+                        @foreach (var option in question.Options)
+                        {
+                            <div class="row g-2 mb-2">
+                                <div class="col-6" dir="auto">@option.Text</div>
+                                <div class="col-6">
+                                    @if (_showKey)
+                                    {
+                                        <span class="text-success" dir="auto">@option.MatchText</span>
+                                    }
+                                    else
+                                    {
+                                        <select class="form-select" aria-label="Match">
+                                            <option>Choose...</option>
+                                            @foreach (var choice in question.Options.Select(item => item.MatchText).Order())
+                                            {
+                                                <option>@choice</option>
+                                            }
+                                        </select>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        break;
+
+                    case QuestionType.Ordering:
+                        <ul>
+                            @foreach (var option in _showKey ? question.Options : question.Options.OrderBy(item => item.Text).ToList())
+                            {
+                                <li dir="auto">@option.Text</li>
+                            }
+                        </ul>
+                        break;
+
+                    case QuestionType.FillBlank:
+                        <input class="form-control" disabled placeholder="Student answer" />
+                        @if (_showKey)
+                        {
+                            <p class="text-success mt-2 mb-0">
+                                Accepted: @string.Join(" | ", question.Options.Select(item => item.Text))
+                            </p>
+                        }
+                        break;
+
+                    case QuestionType.Written:
+                        <textarea class="form-control" rows="3" disabled placeholder="Student answer"></textarea>
+                        @if (_showKey && !string.IsNullOrWhiteSpace(question.ModelAnswer))
+                        {
+                            <p class="text-success mt-2 mb-0" dir="auto">Model answer: @question.ModelAnswer</p>
+                        }
+                        break;
+                }
+            </div>
+        </div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    @if (_preview.Issues.Count > 0)
+    {
+        <div class="alert alert-warning">
+            <strong>Fix these before publishing:</strong>
+            <ul class="mb-0">
+                @foreach (var issue in _preview.Issues)
+                {
+                    <li>@issue</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (quiz.IsPublished)
+    {
+        <div class="alert alert-success">This quiz is published.</div>
+    }
+
+    @if (_preview.CanPublish || _preview.CanUnpublish)
+    {
+        <div class="mb-4">
+            @if (!_confirming)
+            {
+                <button type="button" class="btn btn-primary" @onclick="() => _confirming = true">
+                    @(quiz.IsPublished ? "Unpublish" : "Publish")
+                </button>
+            }
+            else
+            {
+                <p>
+                    @(quiz.IsPublished
+                        ? "Students will no longer see this quiz. Continue?"
+                        : "Students will see this quiz and its questions will be locked. Continue?")
+                </p>
+                <button type="button" class="btn btn-danger me-2" disabled="@_saving"
+                        @onclick="TogglePublishAsync">
+                    @(_saving ? "Saving..." : "Yes, continue")
+                </button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@_saving"
+                        @onclick="() => _confirming = false">
+                    Cancel
+                </button>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private QuizPreview? _preview;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _confirming;
+    private bool _showKey;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _preview = null;
+        _error = null;
+        _confirming = false;
+
+        try
+        {
+            _preview = await QuizGateway.GetPreviewAsync(Id);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the preview. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task TogglePublishAsync()
+    {
+        if (_saving || _preview is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            _preview = await QuizGateway.SetPublishedAsync(Id, !_preview.Quiz.IsPublished);
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to change the publication status. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+            _confirming = false;
+        }
+    }
+}
