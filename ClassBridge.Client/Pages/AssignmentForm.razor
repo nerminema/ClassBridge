@@ -1,0 +1,240 @@
+﻿@page "/assignments/new"
+@page "/assignments/{Id:int}/edit"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IAssignmentGateway AssignmentGateway
+@inject NavigationManager Navigation
+
+<PageTitle>@PageHeading - ClassBridge</PageTitle>
+
+<h1>@PageHeading</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_notFound)
+{
+    <div class="alert alert-warning" role="alert">
+        This assignment was not found.
+    </div>
+
+    <a href="assignments" class="btn btn-outline-secondary">
+        Back to assignments
+    </a>
+}
+else
+{
+    <EditForm Model="_model" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger" role="alert">
+                @_error
+            </div>
+        }
+
+        <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <InputText id="title"
+                       class="form-control"
+                       maxlength="200"
+                       @bind-Value="_model.Title" />
+            <ValidationMessage For="() => _model.Title" />
+        </div>
+
+        <div class="mb-3">
+            <label for="instructions" class="form-label">
+                Instructions
+            </label>
+            <InputTextArea id="instructions"
+                           class="form-control"
+                           rows="6"
+                           maxlength="4000"
+                           @bind-Value="_model.Instructions" />
+            <ValidationMessage For="() => _model.Instructions" />
+        </div>
+
+        <div class="row">
+            <div class="col-12 col-md-6 mb-3">
+                <label for="due" class="form-label">
+                    Due date (UTC)
+                </label>
+                <InputDate id="due"
+                           class="form-control"
+                           Type="InputDateType.DateTimeLocal"
+                           @bind-Value="_model.DueAtUtc" />
+                <ValidationMessage For="() => _model.DueAtUtc" />
+            </div>
+
+            <div class="col-12 col-md-6 mb-3">
+                <label for="max" class="form-label">Max score</label>
+                <InputNumber id="max"
+                             class="form-control"
+                             @bind-Value="_model.MaxScore" />
+                <ValidationMessage For="() => _model.MaxScore" />
+            </div>
+        </div>
+
+        <div class="form-check mb-3">
+            <InputCheckbox id="late"
+                           class="form-check-input"
+                           @bind-Value="_model.AllowLateSubmissions" />
+            <label for="late" class="form-check-label">
+                Allow late submissions
+            </label>
+        </div>
+
+        @if (_model.AllowLateSubmissions)
+        {
+            <div class="mb-3">
+                <label for="penalty" class="form-label">
+                    Late penalty (% deducted from the score)
+                </label>
+                <InputNumber id="penalty"
+                             class="form-control"
+                             @bind-Value="_model.LatePenaltyPercent" />
+                <ValidationMessage For="() => _model.LatePenaltyPercent" />
+            </div>
+        }
+
+        <div class="form-check mb-4">
+            <InputCheckbox id="published"
+                           class="form-check-input"
+                           @bind-Value="_model.IsPublished" />
+            <label for="published" class="form-check-label">
+                Published (visible to students)
+            </label>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @(_saving ? "Saving..." : "Save")
+            </button>
+
+            <a href="assignments" class="btn btn-outline-secondary">
+                Cancel
+            </a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    private SaveAssignmentRequest _model = new();
+    private bool _loading = true;
+    private bool _saving;
+    private bool _notFound;
+    private string? _error;
+
+    private bool IsEdit => Id.HasValue;
+
+    private string PageHeading =>
+        IsEdit ? "Edit assignment" : "New assignment";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!IsEdit)
+        {
+            _loading = false;
+            return;
+        }
+
+        try
+        {
+            var assignment =
+                await AssignmentGateway.GetAssignmentAsync(Id!.Value);
+
+            if (assignment is null)
+            {
+                _notFound = true;
+            }
+            else
+            {
+                _model = new SaveAssignmentRequest
+                {
+                    Title = assignment.Title,
+                    Instructions = assignment.Instructions,
+                    DueAtUtc = assignment.DueAtUtc,
+                    MaxScore = assignment.MaxScore,
+                    AllowLateSubmissions = assignment.AllowLateSubmissions,
+                    LatePenaltyPercent = assignment.LatePenaltyPercent,
+                    IsPublished = assignment.IsPublished
+                };
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the assignment. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                var updated = await AssignmentGateway.UpdateAssignmentAsync(
+                    Id!.Value,
+                    _model);
+
+                if (updated is null)
+                {
+                    _notFound = true;
+                    return;
+                }
+            }
+            else
+            {
+                await AssignmentGateway.CreateAssignmentAsync(_model);
+            }
+
+            Navigation.NavigateTo("/assignments");
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the assignment. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

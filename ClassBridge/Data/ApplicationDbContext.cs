@@ -32,10 +32,21 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Notification> Notifications => Set<Notification>();
 
     public DbSet<NotificationPreference> NotificationPreferences =>
-    Set<NotificationPreference>();
+        Set<NotificationPreference>();
 
     public DbSet<NotificationDelivery> NotificationDeliveries =>
-    Set<NotificationDelivery>();
+        Set<NotificationDelivery>();
+
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+
+    public DbSet<HomeworkSubmission> HomeworkSubmissions =>
+        Set<HomeworkSubmission>();
+
+    public DbSet<Quiz> Quizzes => Set<Quiz>();
+
+    public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+
+    public DbSet<QuizQuestionOption> QuizQuestionOptions => Set<QuizQuestionOption>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -259,16 +270,87 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         // Announcements.
         builder.ApplyConfiguration(new AnnouncementConfiguration());
 
-
         // Notifications.
         builder.ApplyConfiguration(new NotificationConfiguration());
-
 
         // Notification preferences.
         builder.ApplyConfiguration(new NotificationPreferenceConfiguration());
 
-
         // Notification deliveries.
         builder.ApplyConfiguration(new NotificationDeliveryConfiguration());
+
+        // Quizzes.
+        builder.ApplyConfiguration(new QuizConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionOptionConfiguration());
+
+        // Assignments.
+        builder.Entity<Assignment>(entity =>
+        {
+            entity.ToTable("Assignments");
+
+            entity.HasKey(assignment => assignment.Id);
+
+            entity.Property(assignment => assignment.Title)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(assignment => assignment.Instructions)
+                .HasMaxLength(4000);
+
+            entity.Property(assignment => assignment.MaxScore)
+                .HasPrecision(6, 2);
+
+            entity.HasIndex(assignment => new
+            {
+                assignment.WorkspaceId,
+                assignment.DueAtUtc
+            });
+
+            entity.HasOne(assignment => assignment.Workspace)
+                .WithMany()
+                .HasForeignKey(assignment => assignment.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Homework submissions.
+        builder.Entity<HomeworkSubmission>(entity =>
+        {
+            entity.ToTable("HomeworkSubmissions");
+
+            entity.HasKey(submission => submission.Id);
+
+            entity.Property(submission => submission.ResponseText)
+                .HasMaxLength(8000);
+
+            entity.Property(submission => submission.TeacherFeedback)
+                .HasMaxLength(4000);
+
+            entity.Property(submission => submission.Score)
+                .HasPrecision(6, 2);
+
+            // One submission row per student per assignment.
+            entity.HasIndex(submission => new
+            {
+                submission.AssignmentId,
+                submission.StudentId
+            })
+            .IsUnique();
+
+            entity.HasOne(submission => submission.Workspace)
+                .WithMany()
+                .HasForeignKey(submission => submission.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(submission => submission.Assignment)
+                .WithMany()
+                .HasForeignKey(submission => submission.AssignmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(submission => submission.Student)
+                .WithMany()
+                .HasForeignKey(submission => submission.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }

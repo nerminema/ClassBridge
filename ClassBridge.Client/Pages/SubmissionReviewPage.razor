@@ -1,0 +1,288 @@
+﻿@page "/assignments/{AssignmentId:int}/submissions/{StudentId:int}"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject ISubmissionGateway SubmissionGateway
+
+<PageTitle>Review submission - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_loadError
+    </div>
+
+    <a href="assignments/@AssignmentId/submissions"
+       class="btn btn-outline-secondary">
+        Back to submissions
+    </a>
+}
+else if (_details is null)
+{
+    <div class="alert alert-warning" role="alert">
+        This submission was not found.
+    </div>
+
+    <a href="assignments" class="btn btn-outline-secondary">
+        Back to assignments
+    </a>
+}
+else
+{
+    <h1 class="mb-1">@_details.StudentName</h1>
+
+    <p class="text-muted">
+        @_details.StudentCode &middot; @_details.AssignmentTitle
+    </p>
+
+    <dl class="row">
+        <dt class="col-sm-3">Status</dt>
+        <dd class="col-sm-9">
+            <span class="badge @BadgeClass(_details.Status)">
+                @_details.Status
+            </span>
+        </dd>
+
+        <dt class="col-sm-3">Due date (UTC)</dt>
+        <dd class="col-sm-9">
+            @_details.DueAtUtc.ToString("yyyy-MM-dd HH:mm")
+        </dd>
+
+        <dt class="col-sm-3">Submitted at (UTC)</dt>
+        <dd class="col-sm-9">
+            @(_details.SubmittedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")
+        </dd>
+
+        <dt class="col-sm-3">Max score</dt>
+        <dd class="col-sm-9">@_details.MaxScore.ToString("0.##")</dd>
+    </dl>
+
+    @if (_details.SubmittedAtUtc is null)
+    {
+        <div class="alert alert-info" role="alert">
+            This student has not submitted this assignment yet, so
+            there is nothing to grade.
+        </div>
+    }
+    else
+    {
+        <h2 class="h5">Student's answer</h2>
+
+        <div class="border rounded p-3 mb-4"
+             style="white-space: pre-wrap;">
+            @_details.ResponseText
+        </div>
+
+        @if (_details.Status == SubmissionStatus.Late)
+        {
+            <div class="alert alert-warning" role="alert">
+                This submission is late.
+                @if (_details.AllowLateSubmissions
+                    && _details.LatePenaltyPercent > 0)
+                {
+                    <span>
+                        The assignment's late penalty is
+                        @_details.LatePenaltyPercent%, so the highest
+                        score after the penalty would be
+                        <strong>@SuggestedMax.ToString("0.##")</strong>.
+                        The penalty is not applied automatically: enter
+                        the final score yourself.
+                    </span>
+                }
+                else if (!_details.AllowLateSubmissions)
+                {
+                    <span>
+                        This assignment does not allow late submissions.
+                    </span>
+                }
+            </div>
+        }
+
+        <EditForm Model="_form" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+
+            @if (_saveError is not null)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_saveError
+                </div>
+            }
+
+            @if (_saved)
+            {
+                <div class="alert alert-success" role="status">
+                    The grade was saved.
+                </div>
+            }
+
+            <div class="mb-3">
+                <label for="score" class="form-label">
+                    Score (out of @_details.MaxScore.ToString("0.##"))
+                </label>
+                <InputNumber id="score"
+                             class="form-control"
+                             @bind-Value="_form.Score" />
+                <ValidationMessage For="() => _form.Score" />
+                <div class="form-text">
+                    Leave it empty to keep the submission ungraded.
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="feedback" class="form-label">Feedback</label>
+                <InputTextArea id="feedback"
+                               class="form-control"
+                               rows="5"
+                               maxlength="4000"
+                               @bind-Value="_form.Feedback" />
+                <ValidationMessage For="() => _form.Feedback" />
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit"
+                        class="btn btn-primary"
+                        disabled="@_saving">
+                    @(_saving ? "Saving..." : "Save grade")
+                </button>
+
+                <a href="assignments/@AssignmentId/submissions"
+                   class="btn btn-outline-secondary">
+                    Back to submissions
+                </a>
+            </div>
+        </EditForm>
+    }
+
+    @if (_details.SubmittedAtUtc is null)
+    {
+        <a href="assignments/@AssignmentId/submissions"
+           class="btn btn-outline-secondary">
+            Back to submissions
+        </a>
+    }
+}
+
+@code {
+    [Parameter]
+    public int AssignmentId { get; set; }
+
+    [Parameter]
+    public int StudentId { get; set; }
+
+    private SubmissionDetails? _details;
+    private GradeSubmissionRequest _form = new();
+    private bool _loading = true;
+    private bool _saving;
+    private bool _saved;
+    private string? _loadError;
+    private string? _saveError;
+
+    private decimal SuggestedMax =>
+        _details is null
+            ? 0
+            : _details.MaxScore
+                * (100 - _details.LatePenaltyPercent) / 100;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _saveError = null;
+        _saved = false;
+        _details = null;
+
+        try
+        {
+            _details = await SubmissionGateway.GetSubmissionAsync(
+                AssignmentId,
+                StudentId);
+
+            if (_details is not null)
+            {
+                _form = new GradeSubmissionRequest
+                {
+                    Score = _details.Score,
+                    Feedback = _details.TeacherFeedback
+                };
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load the submission. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _saveError = null;
+        _saved = false;
+
+        try
+        {
+            var updated = await SubmissionGateway.GradeSubmissionAsync(
+                AssignmentId,
+                StudentId,
+                _form);
+
+            if (updated is null)
+            {
+                _details = null;
+                return;
+            }
+
+            _details = updated;
+            _saved = true;
+        }
+        catch (ValidationException exception)
+        {
+            _saveError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _saveError = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _saveError = "Unable to save the grade. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string BadgeClass(SubmissionStatus status)
+    {
+        return status switch
+        {
+            SubmissionStatus.Submitted => "bg-success",
+            SubmissionStatus.Late => "bg-warning text-dark",
+            SubmissionStatus.Missing => "bg-danger",
+            _ => "bg-secondary"
+        };
+    }
+}

@@ -1,0 +1,133 @@
+﻿@page "/assignments/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IAssignmentGateway AssignmentGateway
+
+<PageTitle>Assignment details - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+
+    <a href="assignments" class="btn btn-outline-secondary">
+        Back to assignments
+    </a>
+}
+else if (_assignment is null)
+{
+    <div class="alert alert-warning" role="alert">
+        This assignment was not found.
+    </div>
+
+    <a href="assignments" class="btn btn-outline-secondary">
+        Back to assignments
+    </a>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-start mb-3">
+        <div>
+            <h1 class="mb-1">@_assignment.Title</h1>
+
+            @if (_assignment.IsPublished)
+            {
+                <span class="badge bg-success">Published</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary">Draft</span>
+            }
+        </div>
+
+        <a href="assignments/@_assignment.Id/edit"
+           class="btn btn-primary">
+            Edit
+        </a>
+    </div>
+
+    <dl class="row">
+        <dt class="col-sm-3">Due date (UTC)</dt>
+        <dd class="col-sm-9">
+            @_assignment.DueAtUtc.ToString("yyyy-MM-dd HH:mm")
+        </dd>
+
+        <dt class="col-sm-3">Max score</dt>
+        <dd class="col-sm-9">@_assignment.MaxScore.ToString("0.##")</dd>
+
+        <dt class="col-sm-3">Late submissions</dt>
+        <dd class="col-sm-9">
+            @if (_assignment.AllowLateSubmissions)
+            {
+                <span>
+                    Allowed, with a @_assignment.LatePenaltyPercent% penalty
+                </span>
+            }
+            else
+            {
+                <span>Not allowed</span>
+            }
+        </dd>
+    </dl>
+
+    <h2 class="h5">Instructions</h2>
+
+    @if (string.IsNullOrWhiteSpace(_assignment.Instructions))
+    {
+        <p class="text-muted">No instructions were provided.</p>
+    }
+    else
+    {
+        <div class="border rounded p-3 mb-4"
+             style="white-space: pre-wrap;">
+            @_assignment.Instructions
+        </div>
+    }
+
+    <a href="assignments" class="btn btn-outline-secondary">
+        Back to assignments
+    </a>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private AssignmentDetails? _assignment;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _assignment = null;
+
+        try
+        {
+            _assignment = await AssignmentGateway.GetAssignmentAsync(Id);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the assignment. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}
