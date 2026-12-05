@@ -89,6 +89,10 @@ else
                                 <span class="badge @(row.IsGraded ? "bg-success" : "bg-warning text-dark")">
                                     @(row.IsGraded ? "Graded" : "Pending")
                                 </span>
+                                @if (row.IsPublished)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">Published</span>
+                                }
                             </td>
                             <td><a href="@row.Link" class="btn btn-sm btn-outline-primary">Open</a></td>
                         </tr>

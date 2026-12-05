@@ -20,6 +20,7 @@ builder.Services.AddScoped<IQuizQuestionGateway, HttpQuizQuestionGateway>();
 builder.Services.AddScoped<IQuizAttemptGateway, HttpQuizAttemptGateway>();
 builder.Services.AddScoped<IAttemptReviewGateway, HttpAttemptReviewGateway>();
 builder.Services.AddScoped<IGradebookGateway, HttpGradebookGateway>();
+builder.Services.AddScoped<IGradePublishGateway, HttpGradePublishGateway>();
 builder.Services.AddScoped<IQuizPublishGateway, HttpQuizPublishGateway>();
 builder.Services.AddScoped<ISessionGateway, HttpSessionGateway>();
 builder.Services.AddScoped<ILessonGateway, HttpLessonGateway>();

@@ -289,6 +289,9 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime?>("GradedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("ResponseText")
                         .IsRequired()
                         .HasMaxLength(8000)
@@ -663,6 +666,9 @@ namespace ClassBridge.Migrations
                     b.Property<decimal>("PassingPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<int>("QuizId")
                         .HasColumnType("int");

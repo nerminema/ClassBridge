@@ -27,6 +27,8 @@ public class HomeworkSubmission
 
     public DateTime? GradedAtUtc { get; set; }
 
+    public DateTime? PublishedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }

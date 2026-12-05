@@ -38,6 +38,8 @@ public class QuizAttempt
 
     public DateTime? GradedAtUtc { get; set; }
 
+    public DateTime? PublishedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }

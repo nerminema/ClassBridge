@@ -92,6 +92,8 @@ builder.Services.AddScoped<AttemptReviewService>();
 builder.Services.AddScoped<IAttemptReviewGateway, ServerAttemptReviewGateway>();
 builder.Services.AddScoped<GradebookService>();
 builder.Services.AddScoped<IGradebookGateway, ServerGradebookGateway>();
+builder.Services.AddScoped<GradePublishService>();
+builder.Services.AddScoped<IGradePublishGateway, ServerGradePublishGateway>();
 builder.Services.AddScoped<QuizPublishService>();
 builder.Services.AddScoped<IQuizPublishGateway, ServerQuizPublishGateway>();
 builder.Services.AddScoped<SessionService>();
