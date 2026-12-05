@@ -295,7 +295,7 @@ public class ConversationService
         };
     }
 
-    private static async Task<List<ConversationRecipient>> LoadRecipientsAsync(
+    internal static async Task<List<ConversationRecipient>> LoadRecipientsAsync(
         ApplicationDbContext context,
         int workspaceId,
         CancellationToken cancellationToken)

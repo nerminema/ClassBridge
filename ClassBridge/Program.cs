@@ -103,6 +103,8 @@ builder.Services.AddScoped<NotificationDeliveryService>();
 builder.Services.AddScoped<INotificationDeliveryGateway, ServerNotificationDeliveryGateway>();
 builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<IConversationGateway, ServerConversationGateway>();
+builder.Services.AddScoped<ComplaintService>();
+builder.Services.AddScoped<IComplaintGateway, ServerComplaintGateway>();
 
 // Email sending.
 builder.Services.AddClassBridgeEmail(builder.Configuration);

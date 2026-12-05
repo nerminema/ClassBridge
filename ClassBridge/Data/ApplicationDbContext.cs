@@ -53,6 +53,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ConversationMessage> ConversationMessages =>
         Set<ConversationMessage>();
 
+    public DbSet<Complaint> Complaints => Set<Complaint>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -359,5 +361,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         });
 
         builder.ApplyConfiguration(new ConversationConfiguration());
+
+        builder.ApplyConfiguration(new ComplaintConfiguration());
     }
 }

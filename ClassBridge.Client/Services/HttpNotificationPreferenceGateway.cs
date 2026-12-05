@@ -50,7 +50,7 @@ public sealed class HttpNotificationPreferenceGateway
     {
         var result = await _httpClient
             .GetFromJsonAsync<AntiforgeryResponse>(
-                "api/students/antiforgery-token");
+                "api/antiforgery-token");
 
         return result?.Token
             ?? throw new InvalidOperationException(

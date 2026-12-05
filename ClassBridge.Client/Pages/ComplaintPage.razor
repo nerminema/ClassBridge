@@ -1,0 +1,247 @@
+﻿@page "/complaints/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IComplaintGateway ComplaintGateway
+
+<PageTitle>Complaint - ClassBridge</PageTitle>
+
+<p>
+    <a href="/complaints">&larr; Back to complaints</a>
+</p>
+
+@if (_loading)
+{
+    <p role="status">Loading complaint...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_complaint is not null)
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">@_complaint.Subject</h1>
+
+        <span class="badge @StatusClass(_complaint.Status)">
+            @StatusLabel(_complaint.Status)
+        </span>
+    </div>
+
+    <dl class="row">
+        <dt class="col-sm-3">From</dt>
+        <dd class="col-sm-9">
+            @_complaint.SubmittedByName (@_complaint.SubmittedByRole)
+        </dd>
+
+        <dt class="col-sm-3">To</dt>
+        <dd class="col-sm-9">@_complaint.RecipientName</dd>
+
+        @if (_complaint.AboutStudentName is not null)
+        {
+            <dt class="col-sm-3">About student</dt>
+            <dd class="col-sm-9">@_complaint.AboutStudentName</dd>
+        }
+
+        <dt class="col-sm-3">Sent</dt>
+        <dd class="col-sm-9">
+            @WorkspaceTime.ToLocal(_complaint.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
+        </dd>
+    </dl>
+
+    <div class="card mb-3">
+        <div class="card-body" style="white-space: pre-wrap;">@_complaint.Description</div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_complaint.ResolutionNote))
+    {
+        <div class="alert alert-secondary">
+            <div class="fw-bold mb-1">Teacher's note</div>
+
+            <div style="white-space: pre-wrap;">@_complaint.ResolutionNote</div>
+
+            @if (_complaint.ResolvedAtUtc is not null)
+            {
+                <div class="small text-muted mt-2">
+                    @(_complaint.ResolvedByName ?? "Teacher") &middot;
+                    @WorkspaceTime.ToLocal(_complaint.ResolvedAtUtc.Value).ToString("dd MMM yyyy HH:mm")
+                </div>
+            }
+        </div>
+    }
+
+    @if (_complaint.CanManage)
+    {
+        <h2 class="h5">Update status</h2>
+
+        @if (_saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">
+                @_saveError
+            </div>
+        }
+
+        @if (_saved)
+        {
+            <div class="alert alert-success" role="status">
+                Complaint updated.
+            </div>
+        }
+
+        <EditForm Model="_update" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label for="status" class="form-label">Status</label>
+
+                <InputSelect id="status"
+                             class="form-select"
+                             @bind-Value="_update.Status">
+                    <option value="@ComplaintStatus.Open">Open</option>
+                    <option value="@ComplaintStatus.InReview">In review</option>
+                    <option value="@ComplaintStatus.Resolved">Resolved</option>
+                    <option value="@ComplaintStatus.Rejected">Rejected</option>
+                </InputSelect>
+            </div>
+
+            <div class="mb-3">
+                <label for="note" class="form-label">
+                    Resolution note
+                    @if (_update.Status is ComplaintStatus.Resolved or ComplaintStatus.Rejected)
+                    {
+                        <span class="text-danger">(required)</span>
+                    }
+                </label>
+
+                <InputTextArea id="note"
+                               class="form-control"
+                               rows="4"
+                               maxlength="@ComplaintLimits.MaxResolutionLength"
+                               @bind-Value="_update.ResolutionNote" />
+
+                <ValidationMessage For="() => _update.ResolutionNote" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@_saving">
+                @(_saving ? "Saving..." : "Save")
+            </button>
+        </EditForm>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ComplaintDetails? _complaint;
+    private UpdateComplaintStatusRequest _update = new();
+
+    private bool _loading = true;
+    private bool _saving;
+    private bool _saved;
+    private string? _error;
+    private string? _saveError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _saveError = null;
+        _saved = false;
+
+        try
+        {
+            _complaint = await ComplaintGateway.GetComplaintAsync(Id);
+            ResetForm();
+        }
+        catch (KeyNotFoundException)
+        {
+            _error = "Complaint not found.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You do not have access to this complaint.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the complaint. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ResetForm()
+    {
+        _update = new UpdateComplaintStatusRequest
+        {
+            Status = _complaint!.Status,
+            ResolutionNote = _complaint.ResolutionNote
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _saveError = null;
+        _saved = false;
+
+        try
+        {
+            _complaint = await ComplaintGateway.UpdateStatusAsync(Id, _update);
+            ResetForm();
+            _saved = true;
+        }
+        catch (ValidationException exception)
+        {
+            _saveError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _saveError = "You are not allowed to update this complaint.";
+        }
+        catch (KeyNotFoundException)
+        {
+            _saveError = "Complaint not found.";
+        }
+        catch (Exception)
+        {
+            _saveError = "Unable to save. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string StatusLabel(ComplaintStatus status) => status switch
+    {
+        ComplaintStatus.Open => "Open",
+        ComplaintStatus.InReview => "In review",
+        ComplaintStatus.Resolved => "Resolved",
+        ComplaintStatus.Rejected => "Rejected",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(ComplaintStatus status) => status switch
+    {
+        ComplaintStatus.Open => "bg-danger",
+        ComplaintStatus.InReview => "bg-warning text-dark",
+        ComplaintStatus.Resolved => "bg-success",
+        ComplaintStatus.Rejected => "bg-secondary",
+        _ => "bg-secondary"
+    };
+}
