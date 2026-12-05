@@ -1,0 +1,182 @@
+﻿@page "/teacher/grade-revisions"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IGradebookGateway Gradebook
+@inject IGradeRevisionGateway Revisions
+
+<PageTitle>Grade revisions - ClassBridge</PageTitle>
+
+<h1>Grade revision history</h1>
+
+<a href="teacher/gradebook" class="btn btn-sm btn-outline-secondary mb-3">Gradebook</a>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_selected is null)
+{
+    @if (_rows.Count == 0)
+    {
+        <div class="alert alert-info">There are no published grades.</div>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var row in _rows)
+            {
+                <button type="button" class="list-group-item list-group-item-action" dir="auto"
+                        @onclick="() => OpenAsync(row)">
+                    @row.StudentName - @row.Title (@row.Type):
+                    @row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")
+                </button>
+            }
+        </div>
+    }
+}
+else
+{
+    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" @onclick="Close">
+        Back to list
+    </button>
+
+    <p dir="auto">
+        <strong>@_selected.StudentName - @_selected.Title</strong><br />
+        Current score: @_selected.Score?.ToString("0.##") / @_selected.MaxScore.ToString("0.##")
+    </p>
+
+    <label class="form-label">New score</label>
+    <input type="number" step="any" min="0" class="form-control mb-2" @bind="_newScore" />
+
+    <label class="form-label">Reason</label>
+    <textarea class="form-control mb-2" maxlength="1000" dir="auto" @bind="_reason"></textarea>
+
+    <button type="button" class="btn btn-primary mb-3" disabled="@_saving" @onclick="SaveAsync">
+        @(_saving ? "Saving..." : "Save revision")
+    </button>
+
+    <h2 class="h5">History</h2>
+
+    @if (_history.Count == 0)
+    {
+        <p>No changes yet.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead>
+                <tr><th>Date (UTC)</th><th>Old</th><th>New</th><th>Reason</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _history)
+                {
+                    <tr>
+                        <td>@item.ChangedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@item.OldScore.ToString("0.##")</td>
+                        <td>@item.NewScore.ToString("0.##")</td>
+                        <td dir="auto">@item.Reason</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private List<GradebookRow> _rows = [];
+    private List<GradeRevisionItem> _history = [];
+    private GradebookRow? _selected;
+    private decimal _newScore;
+    private string _reason = string.Empty;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _rows = (await Gradebook.GetAsync()).Where(r => r.IsPublished).ToList();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the grades.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenAsync(GradebookRow row)
+    {
+        _error = null;
+
+        try
+        {
+            _history = await Revisions.GetAsync(row.Type, row.RecordId);
+            _selected = row;
+            _newScore = row.Score ?? 0;
+            _reason = string.Empty;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the history.";
+        }
+    }
+
+    private void Close()
+    {
+        _selected = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _selected is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            var current = _selected;
+
+            await Revisions.ReviseAsync(current.Type, current.RecordId,
+                new ReviseGradeRequest { NewScore = _newScore, Reason = _reason });
+
+            current.Score = _newScore;
+            await OpenAsync(current);
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the revision.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

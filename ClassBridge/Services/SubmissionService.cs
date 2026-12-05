@@ -198,6 +198,12 @@ public sealed class SubmissionService
                 $"({assignment.MaxScore:0.##}).");
         }
 
+        if (submission.PublishedAtUtc != null && submission.Score != request.Score)
+        {
+            throw new ValidationException(
+                "This grade is published. Change it from Grade revisions.");
+        }
+
         submission.Score = request.Score;
         submission.TeacherFeedback =
             string.IsNullOrWhiteSpace(request.Feedback)

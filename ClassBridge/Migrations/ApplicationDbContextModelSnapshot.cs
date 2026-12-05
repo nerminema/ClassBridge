@@ -272,6 +272,55 @@ namespace ClassBridge.Migrations
                     b.ToTable("ClassSessions", (string)null);
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.GradeRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ChangedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int?>("HomeworkSubmissionId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("NewScore")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<decimal>("OldScore")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<int?>("QuizAttemptId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HomeworkSubmissionId");
+
+                    b.HasIndex("QuizAttemptId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("GradeRevisions", (string)null);
+                });
+
             modelBuilder.Entity("ClassBridge.Models.HomeworkSubmission", b =>
                 {
                     b.Property<int>("Id")
@@ -1096,6 +1145,25 @@ namespace ClassBridge.Migrations
                         .IsRequired();
 
                     b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.GradeRevision", b =>
+                {
+                    b.HasOne("ClassBridge.Models.HomeworkSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("HomeworkSubmissionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ClassBridge.Models.QuizAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("QuizAttemptId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ClassBridge.Models.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ClassBridge.Models.HomeworkSubmission", b =>
