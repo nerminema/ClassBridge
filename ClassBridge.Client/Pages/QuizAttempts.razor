@@ -1,0 +1,293 @@
+﻿@page "/quizzes/{QuizId:int}/attempts"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IQuizAttemptGateway AttemptGateway
+
+<PageTitle>Quiz attempts - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+else if (_data is null)
+{
+    <div class="alert alert-warning" role="alert">
+        This quiz was not found.
+    </div>
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+else
+{
+    <h1 class="mb-1">@_data.QuizTitle</h1>
+
+    <p class="text-muted">
+        Passing score: @_data.PassingPercent.ToString("0.##")%
+        &middot; Maximum attempts:
+        @(_data.MaxAttempts?.ToString() ?? "Unlimited")
+    </p>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <span class="badge bg-success">Passed: @_data.PassedCount</span>
+        <span class="badge bg-info text-dark">Retake available: @_data.RetakeAvailableCount</span>
+        <span class="badge bg-warning text-dark">Awaiting marking: @_data.AwaitingMarkingCount</span>
+        <span class="badge bg-primary">In progress: @_data.InProgressCount</span>
+        <span class="badge bg-secondary">Not started: @_data.NotStartedCount</span>
+        <span class="badge bg-danger">Failed: @_data.FailedCount</span>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-12 col-md-4">
+            <label for="state-filter" class="form-label">
+                Show students
+            </label>
+
+            <select id="state-filter"
+                    class="form-select"
+                    @bind="_filter">
+                <option value="">All</option>
+                @foreach (var state in Enum.GetValues<AttemptSummaryState>())
+                {
+                    <option value="@state">@StateName(state)</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (_data.Students.Count == 0)
+    {
+        <div class="alert alert-info">
+            There are no students in your workspace yet.
+        </div>
+    }
+    else if (!VisibleRows.Any())
+    {
+        <div class="alert alert-info">
+            No students match this filter.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Code</th>
+                        <th scope="col">Student</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Official score</th>
+                        <th scope="col">Attempts</th>
+                        <th scope="col"></th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var row in VisibleRows)
+                    {
+                        <tr @key="row.StudentId">
+                            <td>@row.StudentCode</td>
+                            <td>@row.StudentName</td>
+                            <td>
+                                <span class="badge @BadgeClass(row.State)">
+                                    @StateName(row.State)
+                                </span>
+                            </td>
+                            <td>
+                                @if (row.BestScore is { } best && row.BestPercent is { } percent)
+                                {
+                                    <span>
+                                        @best.ToString("0.##") / @(row.Attempts.Where(a => a.Score == best).Select(a => a.MaxScore).FirstOrDefault().ToString("0.##"))
+                                        (@percent.ToString("0.#")%)
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span>-</span>
+                                }
+                            </td>
+                            <td>@row.Attempts.Count</td>
+                            <td>
+                                @if (row.Attempts.Count > 0)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            @onclick="() => Toggle(row.StudentId)">
+                                        @(_expanded.Contains(row.StudentId) ? "Hide attempts" : "Show attempts")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+
+                        @if (_expanded.Contains(row.StudentId))
+                        {
+                            <tr @key="@($"details-{row.StudentId}")">
+                                <td></td>
+                                <td colspan="5">
+                                    <table class="table table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Attempt</th>
+                                                <th scope="col">Status</th>
+                                                <th scope="col">Started (UTC)</th>
+                                                <th scope="col">Submitted (UTC)</th>
+                                                <th scope="col">Score</th>
+                                                <th scope="col">Result</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var attempt in row.Attempts)
+                                            {
+                                                <tr @key="attempt.AttemptId">
+                                                    <td>
+                                                        @attempt.AttemptNumber
+                                                        @if (attempt.Status != AttemptStatus.InProgress)
+                                                        {
+                                                            <a href="attempts/@attempt.AttemptId/review" class="btn btn-sm btn-outline-primary ms-2">Review</a>
+                                                        }
+                                                    </td>
+                                                    <td>@AttemptStatusName(attempt.Status)</td>
+                                                    <td>@attempt.StartedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                                                    <td>@(attempt.SubmittedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+                                                    <td>
+                                                        @(attempt.Score is { } s
+                                                            ? $"{s:0.##} / {attempt.MaxScore:0.##} ({attempt.Percent:0.#}%)"
+                                                            : "-")
+                                                    </td>
+                                                    <td>
+                                                        @if (attempt.Passed == true)
+                                                        {
+                                                            <span class="badge bg-success">Passed</span>
+                                                        }
+                                                        else if (attempt.Passed == false)
+                                                        {
+                                                            <span class="badge bg-danger">Failed</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>-</span>
+                                                        }
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <a href="quizzes" class="btn btn-outline-secondary">
+        Back to quizzes
+    </a>
+}
+
+@code {
+    [Parameter]
+    public int QuizId { get; set; }
+
+    private QuizAttemptsResponse? _data;
+    private readonly HashSet<int> _expanded = new();
+    private string _filter = string.Empty;
+    private bool _loading = true;
+    private string? _error;
+
+    private IEnumerable<StudentAttemptsRow> VisibleRows =>
+        _data is null
+            ? Array.Empty<StudentAttemptsRow>()
+            : _data.Students.Where(row =>
+                _filter.Length == 0 || row.State.ToString() == _filter);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _data = null;
+        _expanded.Clear();
+
+        try
+        {
+            _data = await AttemptGateway.GetAttemptsAsync(QuizId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the attempts. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Toggle(int studentId)
+    {
+        if (!_expanded.Add(studentId))
+        {
+            _expanded.Remove(studentId);
+        }
+    }
+
+    private static string StateName(AttemptSummaryState state)
+    {
+        return state switch
+        {
+            AttemptSummaryState.NotStarted => "Not started",
+            AttemptSummaryState.InProgress => "In progress",
+            AttemptSummaryState.AwaitingMarking => "Awaiting marking",
+            AttemptSummaryState.Passed => "Passed",
+            AttemptSummaryState.RetakeAvailable => "Retake available",
+            AttemptSummaryState.NoAttemptsLeft => "Failed (no attempts left)",
+            AttemptSummaryState.QuizClosed => "Failed (quiz closed)",
+            _ => state.ToString()
+        };
+    }
+
+    private static string BadgeClass(AttemptSummaryState state)
+    {
+        return state switch
+        {
+            AttemptSummaryState.Passed => "bg-success",
+            AttemptSummaryState.RetakeAvailable => "bg-info text-dark",
+            AttemptSummaryState.AwaitingMarking => "bg-warning text-dark",
+            AttemptSummaryState.InProgress => "bg-primary",
+            AttemptSummaryState.NoAttemptsLeft => "bg-danger",
+            AttemptSummaryState.QuizClosed => "bg-danger",
+            _ => "bg-secondary"
+        };
+    }
+
+    private static string AttemptStatusName(AttemptStatus status)
+    {
+        return status switch
+        {
+            AttemptStatus.InProgress => "In progress",
+            AttemptStatus.AwaitingMarking => "Awaiting marking",
+            AttemptStatus.Graded => "Graded",
+            _ => status.ToString()
+        };
+    }
+}

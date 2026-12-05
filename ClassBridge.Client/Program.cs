@@ -17,6 +17,8 @@ builder.Services.AddScoped<IAssignmentGateway, HttpAssignmentGateway>();
 builder.Services.AddScoped<ISubmissionGateway, HttpSubmissionGateway>();
 builder.Services.AddScoped<IQuizGateway, HttpQuizGateway>();
 builder.Services.AddScoped<IQuizQuestionGateway, HttpQuizQuestionGateway>();
+builder.Services.AddScoped<IQuizAttemptGateway, HttpQuizAttemptGateway>();
+builder.Services.AddScoped<IAttemptReviewGateway, HttpAttemptReviewGateway>();
 builder.Services.AddScoped<IQuizPublishGateway, HttpQuizPublishGateway>();
 builder.Services.AddScoped<ISessionGateway, HttpSessionGateway>();
 builder.Services.AddScoped<ILessonGateway, HttpLessonGateway>();

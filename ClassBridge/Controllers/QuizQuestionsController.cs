@@ -135,6 +135,12 @@ public class QuizQuestionsController : ControllerBase
         {
             return Forbid();
         }
+        catch (ValidationException exception)
+        {
+            return Problem(
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
     }
 
     [HttpPost("{questionId:int}/move")]
@@ -157,6 +163,12 @@ public class QuizQuestionsController : ControllerBase
         catch (UnauthorizedAccessException)
         {
             return Forbid();
+        }
+        catch (ValidationException exception)
+        {
+            return Problem(
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
         }
     }
 }

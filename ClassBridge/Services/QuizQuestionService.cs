@@ -70,6 +70,8 @@ public sealed class QuizQuestionService
             return null;
         }
 
+        await EnsureUnlockedAsync(context, quizId);
+
         var lastOrder = await context.QuizQuestions
             .Where(question => question.QuizId == quizId)
             .Select(question => (int?)question.SortOrder)
@@ -127,6 +129,8 @@ public sealed class QuizQuestionService
             return null;
         }
 
+        await EnsureUnlockedAsync(context, quizId);
+
         Apply(existing, request);
         existing.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -170,6 +174,8 @@ public sealed class QuizQuestionService
             return false;
         }
 
+        await EnsureUnlockedAsync(context, quizId);
+
         context.QuizQuestionOptions.RemoveRange(existing.Options.ToList());
         context.QuizQuestions.Remove(existing);
 
@@ -204,6 +210,8 @@ public sealed class QuizQuestionService
             return null;
         }
 
+        await EnsureUnlockedAsync(context, quizId);
+
         var target = up ? index - 1 : index + 1;
 
         if (target >= 0 && target < questions.Count)
@@ -220,6 +228,23 @@ public sealed class QuizQuestionService
         await context.SaveChangesAsync();
 
         return await BuildResponseAsync(context, workspaceId, quizId);
+    }
+
+    // Once a student has attempted the quiz, its questions are locked,
+    // so the marks of the students never change after they are calculated.
+    private static async Task EnsureUnlockedAsync(
+        ApplicationDbContext context,
+        int quizId)
+    {
+        var hasAttempts = await context.QuizAttempts
+            .AnyAsync(attempt => attempt.QuizId == quizId);
+
+        if (hasAttempts)
+        {
+            throw new ValidationException(
+                "This quiz already has student attempts, " +
+                "so its questions can no longer be changed.");
+        }
     }
 
     private static async Task<QuizQuestionsResponse?> BuildResponseAsync(
