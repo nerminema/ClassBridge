@@ -1,0 +1,164 @@
+﻿@page "/teacher/gradebook"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IGradebookGateway Gateway
+
+<PageTitle>Gradebook - ClassBridge</PageTitle>
+
+<h1>Gradebook</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else
+{
+    <div class="row g-2 mb-3">
+        <div class="col-12 col-md-4">
+            <input class="form-control" placeholder="Student name or code" aria-label="Student"
+                   @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        </div>
+        <div class="col-12 col-md-3">
+            <select class="form-select" aria-label="Type" @bind="_type" @bind:after="ResetPage">
+                <option value="">All types</option>
+                <option value="Quiz">Quizzes</option>
+                <option value="Homework">Homework</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-3">
+            <select class="form-select" aria-label="Status" @bind="_status" @bind:after="ResetPage">
+                <option value="">All statuses</option>
+                <option value="Graded">Graded</option>
+                <option value="Pending">Pending</option>
+            </select>
+        </div>
+    </div>
+
+    var rows = Filtered();
+    var pages = Math.Max(1, (rows.Count + PageSize - 1) / PageSize);
+
+    <p>
+        Results: <strong>@rows.Count</strong>
+        &middot; Pending: <strong>@rows.Count(r => !r.IsGraded)</strong>
+    </p>
+
+    @if (rows.Count == 0)
+    {
+        <div class="alert alert-info">No results found.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Type</th>
+                        <th>Title</th>
+                        <th>Submitted (UTC)</th>
+                        <th>Score</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows.Skip((_page - 1) * PageSize).Take(PageSize))
+                    {
+                        <tr @key="@($"{row.Type}-{row.AssessmentId}-{row.StudentId}")">
+                            <td dir="auto">@row.StudentName (@row.StudentCode)</td>
+                            <td>@row.Type</td>
+                            <td dir="auto">@row.Title</td>
+                            <td>
+                                @row.SubmittedAtUtc.ToString("yyyy-MM-dd HH:mm")
+                                @if (row.IsLate)
+                                {
+                                    <span class="badge bg-danger ms-1">Late</span>
+                                }
+                            </td>
+                            <td>@(row.Score?.ToString("0.##") ?? "-") / @row.MaxScore.ToString("0.##")</td>
+                            <td>
+                                <span class="badge @(row.IsGraded ? "bg-success" : "bg-warning text-dark")">
+                                    @(row.IsGraded ? "Graded" : "Pending")
+                                </span>
+                                @if (row.IsPublished)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">Published</span>
+                                }
+                            </td>
+                            <td><a href="@row.Link" class="btn btn-sm btn-outline-primary">Open</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex align-items-center gap-3">
+            <button type="button" class="btn btn-outline-secondary"
+                    disabled="@(_page <= 1)" @onclick="() => _page--">
+                Previous
+            </button>
+            <span>Page @_page of @pages</span>
+            <button type="button" class="btn btn-outline-secondary"
+                    disabled="@(_page >= pages)" @onclick="() => _page++">
+                Next
+            </button>
+        </div>
+    }
+}
+
+@code {
+    private const int PageSize = 20;
+
+    private List<GradebookRow> _rows = [];
+    private string _search = string.Empty;
+    private string _type = string.Empty;
+    private string _status = string.Empty;
+    private int _page = 1;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _rows = await Gateway.GetAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the gradebook.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ResetPage() => _page = 1;
+
+    private List<GradebookRow> Filtered()
+    {
+        var text = _search.Trim();
+
+        return _rows
+            .Where(r =>
+                (text.Length == 0 ||
+                 r.StudentName.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                 r.StudentCode.Contains(text, StringComparison.OrdinalIgnoreCase)) &&
+                (_type.Length == 0 || r.Type == _type) &&
+                (_status.Length == 0 || (r.IsGraded ? "Graded" : "Pending") == _status))
+            .ToList();
+    }
+}

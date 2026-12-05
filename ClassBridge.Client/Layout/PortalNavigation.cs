@@ -25,7 +25,7 @@ public static class PortalNavigation
         new("Teaching", "Homework", "homework", "/teacher/homework", false, "Teacher,Assistant"),
         new("Teaching", "Quizzes", "quiz", "/teacher/quizzes", false, "Teacher,Assistant"),
         new("Teaching", "Attendance", "attendance", "/teacher/attendance", false, "Teacher,Assistant"),
-        new("Teaching", "Gradebook", "grades", "/teacher/gradebook", false, "Teacher"),
+        new("Teaching", "Gradebook", "grades", "/teacher/gradebook", true, "Teacher"),
         new("My learning", "Groups and materials", "materials", "/student/groups", false, "Student"),
         new("My learning", "My homework", "homework", "/student/homework", false, "Student"),
         new("My learning", "My quizzes", "quiz", "/student/quizzes", false, "Student"),

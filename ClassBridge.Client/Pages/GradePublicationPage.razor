@@ -1,0 +1,172 @@
+﻿@page "/teacher/grade-publication"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IGradebookGateway Gradebook
+@inject IGradePublishGateway Publisher
+
+<PageTitle>Grade publication - ClassBridge</PageTitle>
+
+<h1>Grade review and publication</h1>
+
+<a href="teacher/gradebook" class="btn btn-sm btn-outline-secondary mb-3">Gradebook</a>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_rows.Count == 0)
+{
+    <div class="alert alert-info">There are no unpublished grades.</div>
+}
+else
+{
+    <button type="button" class="btn btn-sm btn-outline-primary mb-2" @onclick="SelectAll">Select all</button>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Student</th>
+                    <th>Type</th>
+                    <th>Title</th>
+                    <th>Score</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _rows)
+                {
+                    <tr @key="row">
+                        <td>
+                            <input type="checkbox" class="form-check-input" aria-label="Select"
+                                   checked="@_selected.Contains(row)"
+                                   @onchange="() => Toggle(row)" />
+                        </td>
+                        <td dir="auto">@row.StudentName (@row.StudentCode)</td>
+                        <td>@row.Type</td>
+                        <td dir="auto">@row.Title</td>
+                        <td>@row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")</td>
+                        <td><a href="@row.Link" class="btn btn-sm btn-outline-secondary">Review</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (!_confirming)
+    {
+        <button type="button" class="btn btn-primary" disabled="@(_selected.Count == 0)"
+                @onclick="() => _confirming = true">
+            Publish selected (@_selected.Count)
+        </button>
+    }
+    else
+    {
+        <p>Students will be able to see these grades. Continue?</p>
+        <button type="button" class="btn btn-danger me-2" disabled="@_saving" @onclick="PublishAsync">
+            Yes, publish
+        </button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@_saving"
+                @onclick="() => _confirming = false">
+            Cancel
+        </button>
+    }
+}
+
+@code {
+    private List<GradebookRow> _rows = [];
+    private readonly HashSet<GradebookRow> _selected = [];
+    private bool _loading = true;
+    private bool _saving;
+    private bool _confirming;
+    private string? _error;
+    private string? _message;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _selected.Clear();
+
+        try
+        {
+            _rows = (await Gradebook.GetAsync())
+                .Where(r => r.IsGraded && !r.IsPublished)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the grades.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Toggle(GradebookRow row)
+    {
+        _confirming = false;
+
+        if (!_selected.Add(row))
+        {
+            _selected.Remove(row);
+        }
+    }
+
+    private void SelectAll()
+    {
+        _confirming = false;
+        _selected.UnionWith(_rows);
+    }
+
+    private async Task PublishAsync()
+    {
+        _saving = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await Publisher.PublishAsync(new PublishGradesRequest
+            {
+                AttemptIds = _selected.Where(r => r.Type == "Quiz").Select(r => r.RecordId).ToList(),
+                SubmissionIds = _selected.Where(r => r.Type == "Homework").Select(r => r.RecordId).ToList()
+            });
+
+            _message = $"Published {_selected.Count} grade(s).";
+            await LoadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to publish the grades.";
+        }
+        finally
+        {
+            _saving = false;
+            _confirming = false;
+        }
+    }
+}
