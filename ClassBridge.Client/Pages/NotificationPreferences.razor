@@ -1,0 +1,212 @@
+﻿@page "/notification-preferences"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject INotificationPreferenceGateway PreferenceGateway
+
+<PageTitle>Notification preferences - ClassBridge</PageTitle>
+
+<h1>Notification Preferences</h1>
+
+<p class="text-muted">
+    Choose how you want to receive each kind of notification.
+    <a href="/notifications">Back to notifications</a>
+</p>
+
+@if (_loading)
+{
+    <p role="status">Loading preferences...</p>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_loadError
+    </div>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    @if (_saved)
+    {
+        <div class="alert alert-success" role="status">
+            Your preferences were saved.
+        </div>
+    }
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Notification type</th>
+                    <th class="text-center">In the app</th>
+                    <th class="text-center">By email</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _items)
+                {
+                    <tr @key="item.Type">
+                        <td>
+                            <strong>@Label(item.Type)</strong>
+                            <div class="small text-muted">
+                                @Description(item.Type)
+                            </div>
+                        </td>
+
+                        <td class="text-center">
+                            <input type="checkbox"
+                                   class="form-check-input"
+                                   aria-label="@Label(item.Type) in the app"
+                                   disabled="@(item.Type == NotificationType.System || _saving)"
+                                   checked="@item.InAppEnabled"
+                                   @onchange="e => OnInAppChanged(item, e)" />
+                        </td>
+
+                        <td class="text-center">
+                            <input type="checkbox"
+                                   class="form-check-input"
+                                   aria-label="@Label(item.Type) by email"
+                                   disabled="@_saving"
+                                   checked="@item.EmailEnabled"
+                                   @onchange="e => OnEmailChanged(item, e)" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <p class="small text-muted">
+        System notifications are always shown in the app.
+    </p>
+
+    <button type="button"
+            class="btn btn-primary"
+            disabled="@_saving"
+            @onclick="SaveAsync">
+        @(_saving ? "Saving..." : "Save preferences")
+    </button>
+}
+
+@code {
+    private List<NotificationPreferenceItem> _items = [];
+    private bool _loading = true;
+    private bool _saving;
+    private bool _saved;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = await PreferenceGateway.GetPreferencesAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "Sign in to manage your preferences.";
+        }
+        catch (Exception)
+        {
+            _loadError = "Unable to load your preferences. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnInAppChanged(
+        NotificationPreferenceItem item,
+        ChangeEventArgs e)
+    {
+        item.InAppEnabled = e.Value is true;
+        _saved = false;
+    }
+
+    private void OnEmailChanged(
+        NotificationPreferenceItem item,
+        ChangeEventArgs e)
+    {
+        item.EmailEnabled = e.Value is true;
+        _saved = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _error = null;
+        _saved = false;
+        _saving = true;
+
+        try
+        {
+            _items = await PreferenceGateway.SavePreferencesAsync(
+                new SaveNotificationPreferencesRequest
+                {
+                    Items = _items
+                });
+
+            _saved = true;
+        }
+        catch (Exception exception)
+        {
+            _error = exception switch
+            {
+                ValidationException => exception.Message,
+                UnauthorizedAccessException => "Sign in to continue.",
+                _ => "Unable to save your preferences. Please try again."
+            };
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string Label(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Announcement => "Announcements",
+            NotificationType.Attendance => "Attendance",
+            NotificationType.Message => "Messages",
+            NotificationType.Complaint => "Complaints",
+            NotificationType.System => "System",
+            _ => "General"
+        };
+    }
+
+    private static string Description(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Announcement =>
+                "Published announcements.",
+            NotificationType.Attendance =>
+                "Attendance alerts, such as low attendance.",
+            NotificationType.Message =>
+                "New conversations and replies.",
+            NotificationType.Complaint =>
+                "Complaint updates and resolutions.",
+            NotificationType.System =>
+                "Important account and system notices.",
+            _ => "Other updates."
+        };
+    }
+}

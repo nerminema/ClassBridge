@@ -29,6 +29,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Announcement> Announcements => Set<Announcement>();
 
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    public DbSet<NotificationPreference> NotificationPreferences =>
+        Set<NotificationPreference>();
+
+    public DbSet<NotificationDelivery> NotificationDeliveries =>
+        Set<NotificationDelivery>();
+
     public DbSet<Assignment> Assignments => Set<Assignment>();
 
     public DbSet<HomeworkSubmission> HomeworkSubmissions =>
@@ -261,6 +269,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         // Announcements.
         builder.ApplyConfiguration(new AnnouncementConfiguration());
+
+        // Notifications.
+        builder.ApplyConfiguration(new NotificationConfiguration());
+
+        // Notification preferences.
+        builder.ApplyConfiguration(new NotificationPreferenceConfiguration());
+
+        // Notification deliveries.
+        builder.ApplyConfiguration(new NotificationDeliveryConfiguration());
 
         // Quizzes.
         builder.ApplyConfiguration(new QuizConfiguration());
