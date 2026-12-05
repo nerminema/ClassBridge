@@ -48,6 +48,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<QuizQuestionOption> QuizQuestionOptions => Set<QuizQuestionOption>();
 
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+
+    public DbSet<ConversationMessage> ConversationMessages =>
+        Set<ConversationMessage>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -352,5 +357,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(submission => submission.StudentId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        builder.ApplyConfiguration(new ConversationConfiguration());
     }
 }

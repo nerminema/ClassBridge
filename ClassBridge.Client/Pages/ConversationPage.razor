@@ -1,0 +1,190 @@
+﻿@page "/conversations/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IConversationGateway ConversationGateway
+
+<PageTitle>Conversation - ClassBridge</PageTitle>
+
+<p>
+    <a href="/conversations">&larr; Back to messages</a>
+</p>
+
+@if (_loading)
+{
+    <p role="status">Loading conversation...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_conversation is not null)
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">@_conversation.OtherName</h1>
+        <span class="badge bg-secondary">@_conversation.OtherRole</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary btn-sm ms-md-auto"
+                disabled="@(_sending || _refreshing)"
+                @onclick="RefreshAsync">
+            Refresh
+        </button>
+    </div>
+
+    @if (_conversation.Messages.Count == 0)
+    {
+        <div class="alert alert-info">No messages yet.</div>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-2 mb-3">
+            @foreach (var message in _conversation.Messages)
+            {
+                <div class="d-flex @(message.IsMine ? "justify-content-end" : "justify-content-start")"
+                     @key="message.Id">
+                    <div class="p-2 rounded border @(message.IsMine ? "bg-primary-subtle" : "bg-body-secondary")"
+                         style="max-width: 80%;">
+                        <div class="small fw-bold">@(message.IsMine ? "You" : message.SenderName)</div>
+                        <div style="white-space: pre-wrap;">@message.Body</div>
+                        <div class="small text-muted text-end">
+                            @WorkspaceTime.ToLocal(message.SentAtUtc).ToString("dd MMM yyyy HH:mm")
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (_sendError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_sendError
+        </div>
+    }
+
+    <EditForm Model="_request" OnValidSubmit="SendAsync">
+        <DataAnnotationsValidator />
+
+        <div class="mb-2">
+            <label for="message-body" class="form-label">New message</label>
+
+            <InputTextArea id="message-body"
+                           class="form-control"
+                           rows="3"
+                           maxlength="@ConversationLimits.MaxMessageLength"
+                           @bind-Value="_request.Body" />
+
+            <ValidationMessage For="() => _request.Body" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_sending">
+            @(_sending ? "Sending..." : "Send")
+        </button>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ConversationDetails? _conversation;
+    private SendMessageRequest _request = new();
+
+    private bool _loading = true;
+    private bool _refreshing;
+    private bool _sending;
+    private string? _error;
+    private string? _sendError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _sendError = null;
+
+        try
+        {
+            _conversation = await ConversationGateway.GetConversationAsync(Id);
+        }
+        catch (KeyNotFoundException)
+        {
+            _error = "Conversation not found.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You do not have access to this conversation.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the conversation. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _refreshing = true;
+        _sendError = null;
+
+        try
+        {
+            _conversation = await ConversationGateway.GetConversationAsync(Id);
+        }
+        catch (Exception)
+        {
+            _sendError = "Unable to refresh the conversation.";
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (_conversation is null || _sending)
+        {
+            return;
+        }
+
+        _sending = true;
+        _sendError = null;
+
+        try
+        {
+            var message = await ConversationGateway.SendMessageAsync(
+                Id,
+                new SendMessageRequest { Body = _request.Body });
+
+            _conversation.Messages.Add(message);
+            _request = new SendMessageRequest();
+        }
+        catch (ValidationException exception)
+        {
+            _sendError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _sendError = "You are not allowed to send messages here.";
+        }
+        catch (Exception)
+        {
+            _sendError = "Unable to send the message. Please try again.";
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+}

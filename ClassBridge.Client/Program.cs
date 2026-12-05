@@ -24,5 +24,6 @@ builder.Services.AddScoped<IAnnouncementGateway, HttpAnnouncementGateway>();
 builder.Services.AddScoped<INotificationGateway, HttpNotificationGateway>();
 builder.Services.AddScoped<INotificationPreferenceGateway, HttpNotificationPreferenceGateway>();
 builder.Services.AddScoped<INotificationDeliveryGateway, HttpNotificationDeliveryGateway>();
+builder.Services.AddScoped<IConversationGateway, HttpConversationGateway>();
 
 await builder.Build().RunAsync();

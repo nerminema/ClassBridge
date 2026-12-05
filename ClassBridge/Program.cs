@@ -101,6 +101,8 @@ builder.Services.AddScoped<INotificationPreferenceGateway, ServerNotificationPre
 builder.Services.AddScoped<NotificationEmailSender>();
 builder.Services.AddScoped<NotificationDeliveryService>();
 builder.Services.AddScoped<INotificationDeliveryGateway, ServerNotificationDeliveryGateway>();
+builder.Services.AddScoped<ConversationService>();
+builder.Services.AddScoped<IConversationGateway, ServerConversationGateway>();
 
 // Email sending.
 builder.Services.AddClassBridgeEmail(builder.Configuration);
