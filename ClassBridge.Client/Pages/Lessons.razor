@@ -33,15 +33,15 @@
 
     <div class="col-12 col-md-auto">
         <label for="lesson-group" class="form-label">
-            Group ID (optional)
+            Group
         </label>
 
-        <input id="lesson-group"
-               type="number"
-               min="1"
-               class="form-control"
-               @bind="_groupFilter"
-               disabled="@_loading" />
+        <GroupPicker InputId="lesson-group"
+                     EmptyLabel="All groups"
+                     ShowCreateHint="false"
+                     Value="_groupFilter"
+                     ValueChanged="ChangeGroupAsync"
+                     Disabled="_loading" />
     </div>
 
     <div class="col-12 col-md-auto">
@@ -54,7 +54,8 @@
     </div>
 
     <div class="col-12 col-md-auto ms-md-auto">
-        <a class="btn btn-success" href="/lessons/new">
+        <a class="btn btn-success"
+           href="@NewLessonUrl">
             Add lesson
         </a>
     </div>
@@ -93,7 +94,7 @@ else if (_result is not null)
                             <h2 class="h5 mb-1">@lesson.Title</h2>
 
                             <div class="small text-muted">
-                                Group @lesson.GroupId
+                                @GroupLabel(lesson.GroupId, lesson.GroupName)
                                 @if (lesson.SessionStartsAtUtc is { } startsAt)
                                 {
                                     <span>
@@ -201,10 +202,31 @@ else if (_result is not null)
                     result.TotalCount / (double)result.PageSize))
             : 1;
 
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
         await LoadAsync();
     }
+
+    private async Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private string NewLessonUrl =>
+        _groupFilter is > 0
+            ? $"/lessons/new?groupId={_groupFilter}"
+            : "/lessons/new";
+
+    private static string GroupLabel(int? groupId, string? groupName) =>
+        groupName ?? (groupId is > 0 ? $"Group #{groupId}" : "No group");
 
     private async Task LoadAsync()
     {

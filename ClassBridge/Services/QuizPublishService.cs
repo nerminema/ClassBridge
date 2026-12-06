@@ -212,6 +212,7 @@ public sealed class QuizPublishService
         return new QuizDetails
         {
             Id = quiz.Id,
+            GroupId = quiz.GroupId,
             Title = quiz.Title,
             Description = quiz.Description,
             AvailableFromUtc = quiz.AvailableFromUtc,

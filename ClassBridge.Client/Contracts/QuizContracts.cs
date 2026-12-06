@@ -12,6 +12,11 @@ public sealed class QuizListItem
 {
     public int Id { get; set; }
 
+    // Null means every student in the workspace may take the quiz.
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public DateTime AvailableFromUtc { get; set; }

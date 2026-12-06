@@ -4,5 +4,6 @@ namespace ClassBridge.Client.Services;
 
 public interface IGradebookGateway
 {
-    Task<List<GradebookRow>> GetAsync();
+    // Null: the whole workspace.
+    Task<List<GradebookRow>> GetAsync(int? groupId = null);
 }

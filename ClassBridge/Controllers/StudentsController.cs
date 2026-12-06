@@ -18,8 +18,8 @@ public sealed class StudentsController(StudentService students) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<StudentListResponse>> GetStudents(
         [FromQuery] string? search, [FromQuery] int page = 1,
-        [FromQuery] bool includeArchived = false) =>
-        Ok(await students.GetStudentsAsync(User, search, page, includeArchived));
+        [FromQuery] bool includeArchived = false, [FromQuery] int? groupId = null) =>
+        Ok(await students.GetStudentsAsync(User, search, page, includeArchived, groupId));
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<StudentDetailsResponse>> GetStudent(int id) =>

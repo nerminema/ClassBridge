@@ -21,6 +21,11 @@ public class AnnouncementConfiguration : IEntityTypeConfiguration<Announcement>
             .HasForeignKey(item => item.WorkspaceId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(item => item.Group)
+            .WithMany()
+            .HasForeignKey(item => item.GroupId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(item => new
         {
             item.WorkspaceId,

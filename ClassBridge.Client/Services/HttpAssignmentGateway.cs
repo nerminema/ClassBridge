@@ -19,13 +19,19 @@ public sealed class HttpAssignmentGateway : IAssignmentGateway
 
     public async Task<AssignmentListResponse> GetAssignmentsAsync(
         string? search,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         var url = $"api/assignments?page={page}";
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             url += $"&search={Uri.EscapeDataString(search.Trim())}";
+        }
+
+        if (groupId is > 0)
+        {
+            url += $"&groupId={groupId}";
         }
 
         using var response = await _httpClient.GetAsync(url);

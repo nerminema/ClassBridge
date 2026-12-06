@@ -21,7 +21,8 @@ public sealed class QuizService
         ClaimsPrincipal user,
         string? search,
         QuizStatus? status,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         const int pageSize = 20;
 
@@ -50,6 +51,12 @@ public sealed class QuizService
             .Where(quiz =>
                 quiz.WorkspaceId == workspaceId &&
                 !quiz.IsArchived);
+
+        if (groupId is > 0)
+        {
+            var id = groupId.Value;
+            query = query.Where(quiz => quiz.GroupId == id);
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -81,6 +88,8 @@ public sealed class QuizService
             .Select(quiz => new QuizListItem
             {
                 Id = quiz.Id,
+                GroupId = quiz.GroupId,
+                GroupName = quiz.Group != null ? quiz.Group.Name : null,
                 Title = quiz.Title,
                 AvailableFromUtc = quiz.AvailableFromUtc,
                 AvailableUntilUtc = quiz.AvailableUntilUtc,
@@ -120,6 +129,7 @@ public sealed class QuizService
 
         var quiz = await context.Quizzes
             .AsNoTracking()
+            .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == workspaceId &&
@@ -140,6 +150,11 @@ public sealed class QuizService
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
         Validate(request);
+
+        await GroupAccess.EnsureGroupAsync(
+            context,
+            workspaceId,
+            NormalizeGroupId(request.GroupId));
 
         var quiz = new Quiz
         {
@@ -180,6 +195,15 @@ public sealed class QuizService
             return null;
         }
 
+        // An unchanged group may stay even if it was archived since.
+        if (quiz.GroupId != NormalizeGroupId(request.GroupId))
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                NormalizeGroupId(request.GroupId));
+        }
+
         Apply(quiz, request);
         quiz.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -198,6 +222,7 @@ public sealed class QuizService
 
     private static void Apply(Quiz quiz, SaveQuizRequest request)
     {
+        quiz.GroupId = NormalizeGroupId(request.GroupId);
         quiz.Title = request.Title.Trim();
         quiz.Description = (request.Description ?? string.Empty).Trim();
 
@@ -213,11 +238,17 @@ public sealed class QuizService
         quiz.IsPublished = request.IsPublished;
     }
 
+    // Zero or less means "all students in the workspace".
+    private static int? NormalizeGroupId(int? groupId) =>
+        groupId is > 0 ? groupId : null;
+
     private static QuizDetails ToDetails(Quiz quiz)
     {
         return new QuizDetails
         {
             Id = quiz.Id,
+            GroupId = quiz.GroupId,
+            GroupName = quiz.Group?.Name,
             Title = quiz.Title,
             Description = quiz.Description,
             AvailableFromUtc = quiz.AvailableFromUtc,

@@ -1,0 +1,91 @@
+@page "/groups/new"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IGroupGateway GroupGateway
+@inject NavigationManager Navigation
+
+<PageTitle>Create group - ClassBridge</PageTitle>
+
+<h1>Create group</h1>
+
+<p class="text-muted">
+    A group is a class, a subject course or a cohort. You become its
+    teacher; add students and assistants from the Members tab.
+</p>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<EditForm Model="_form" OnValidSubmit="CreateAsync" style="max-width: 640px">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" />
+
+    <div class="mb-3">
+        <label for="name" class="form-label">Group name</label>
+        <InputText id="name"
+                   class="form-control"
+                   maxlength="100"
+                   placeholder="e.g. Math - Grade 3 - Saturday"
+                   @bind-Value="_form.Name" />
+    </div>
+
+    <div class="mb-3">
+        <label for="description" class="form-label">Description (optional)</label>
+        <InputTextArea id="description"
+                       class="form-control"
+                       rows="3"
+                       maxlength="500"
+                       @bind-Value="_form.Description" />
+    </div>
+
+    <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary" disabled="@_saving">
+            @(_saving ? "Creating..." : "Create group")
+        </button>
+
+        <a class="btn btn-outline-secondary" href="/groups">Cancel</a>
+    </div>
+</EditForm>
+
+@code {
+    private readonly SaveGroupRequest _form = new();
+    private bool _saving;
+    private string? _error;
+
+    private async Task CreateAsync()
+    {
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            var group = await GroupGateway.CreateGroupAsync(_form);
+
+            Navigation.NavigateTo($"/groups/{group.Id}/members");
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Only a teacher with a workspace can create groups.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to create the group. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

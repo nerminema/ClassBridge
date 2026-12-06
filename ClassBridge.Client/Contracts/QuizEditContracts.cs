@@ -6,6 +6,10 @@ public sealed class QuizDetails
 {
     public int Id { get; set; }
 
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string Description { get; set; } = string.Empty;
@@ -25,6 +29,9 @@ public sealed class QuizDetails
 
 public sealed class SaveQuizRequest : IValidatableObject
 {
+    // Leave empty to open the quiz to every student in the workspace.
+    public int? GroupId { get; set; }
+
     [Required(ErrorMessage = "Title is required.")]
     [StringLength(200, ErrorMessage = "Title cannot exceed 200 characters.")]
     public string Title { get; set; } = string.Empty;

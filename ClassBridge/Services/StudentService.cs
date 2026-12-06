@@ -13,7 +13,7 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
     private const int PageSize = 20;
 
     public async Task<StudentListResponse> GetStudentsAsync(ClaimsPrincipal user,
-        string? search, int page = 1, bool includeArchived = false)
+        string? search, int page = 1, bool includeArchived = false, int? groupId = null)
     {
         if (page < 1 || page > int.MaxValue / PageSize)
             throw Error(400, "The page number is invalid.");
@@ -23,6 +23,11 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         int workspaceId = await GetWorkspaceIdAsync(db, user);
         var query = db.Students.AsNoTracking().Where(s => s.WorkspaceId == workspaceId);
         if (!includeArchived) query = query.Where(s => !s.IsArchived);
+        // Group filter: profiles whose login is an active Student member of the group.
+        if (groupId is > 0)
+            query = query.Where(s => s.UserId != null && db.GroupMembers.Any(m =>
+                m.GroupId == groupId && m.UserId == s.UserId &&
+                m.Role == GroupRole.Student && m.Status == GroupMemberStatus.Active));
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(s => s.FullName.Contains(search) || s.StudentCode.Contains(search));
         int count = await query.CountAsync();

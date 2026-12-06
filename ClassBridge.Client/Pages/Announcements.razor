@@ -33,15 +33,15 @@
 
     <div class="col-12 col-md-auto">
         <label for="announcement-group" class="form-label">
-            Group ID (optional)
+            Group
         </label>
 
-        <input id="announcement-group"
-               type="number"
-               min="1"
-               class="form-control"
-               @bind="_groupFilter"
-               disabled="@_loading" />
+        <GroupPicker InputId="announcement-group"
+                     EmptyLabel="All groups"
+                     ShowCreateHint="false"
+                     Value="_groupFilter"
+                     ValueChanged="@((int? value) => _groupFilter = value)"
+                     Disabled="_loading" />
     </div>
 
     <div class="col-12 col-md-auto">
@@ -67,7 +67,7 @@
     </div>
 
     <div class="col-12 col-md-auto ms-md-auto">
-        <a class="btn btn-success" href="/announcements/new">
+        <a class="btn btn-success" href="@NewAnnouncementUrl">
             New announcement
         </a>
     </div>
@@ -128,9 +128,7 @@ else if (_result is not null)
                             </h2>
 
                             <div class="small text-muted">
-                                @(item.GroupId is { } groupId
-                                    ? $"Group {groupId}"
-                                    : "All groups")
+                                @GroupLabel(item.GroupId, item.GroupName)
                                 - Created
                                 @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
 
@@ -233,10 +231,25 @@ else if (_result is not null)
                     result.TotalCount / (double)result.PageSize))
             : 1;
 
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
         await LoadAsync();
     }
+
+    private string NewAnnouncementUrl =>
+        _groupFilter is > 0
+            ? $"/announcements/new?groupId={_groupFilter}"
+            : "/announcements/new";
+
+    // Null group: the announcement went to every group.
+    private static string GroupLabel(int? groupId, string? groupName) =>
+        groupId is null ? "All groups" : groupName ?? $"Group #{groupId}";
 
     private async Task LoadAsync(bool showLoading = true)
     {

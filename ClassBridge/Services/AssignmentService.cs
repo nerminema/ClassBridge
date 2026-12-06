@@ -20,7 +20,8 @@ public sealed class AssignmentService
     public async Task<AssignmentListResponse> GetAssignmentsAsync(
         ClaimsPrincipal user,
         string? search,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         const int pageSize = 20;
 
@@ -48,6 +49,12 @@ public sealed class AssignmentService
                 assignment.WorkspaceId == workspaceId &&
                 !assignment.IsArchived);
 
+        if (groupId is > 0)
+        {
+            var id = groupId.Value;
+            query = query.Where(assignment => assignment.GroupId == id);
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             query = query.Where(assignment =>
@@ -64,6 +71,10 @@ public sealed class AssignmentService
             .Select(assignment => new AssignmentListItem
             {
                 Id = assignment.Id,
+                GroupId = assignment.GroupId,
+                GroupName = assignment.Group != null
+                    ? assignment.Group.Name
+                    : null,
                 Title = assignment.Title,
                 DueAtUtc = assignment.DueAtUtc,
                 MaxScore = assignment.MaxScore,
@@ -91,6 +102,7 @@ public sealed class AssignmentService
 
         var assignment = await context.Assignments
             .AsNoTracking()
+            .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == workspaceId &&
@@ -111,6 +123,11 @@ public sealed class AssignmentService
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
         Validate(request);
+
+        await GroupAccess.EnsureGroupAsync(
+            context,
+            workspaceId,
+            NormalizeGroupId(request.GroupId));
 
         var assignment = new Assignment
         {
@@ -151,6 +168,15 @@ public sealed class AssignmentService
             return null;
         }
 
+        // An unchanged group may stay even if it was archived since.
+        if (assignment.GroupId != NormalizeGroupId(request.GroupId))
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                NormalizeGroupId(request.GroupId));
+        }
+
         Apply(assignment, request);
         assignment.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -171,6 +197,7 @@ public sealed class AssignmentService
         Assignment assignment,
         SaveAssignmentRequest request)
     {
+        assignment.GroupId = NormalizeGroupId(request.GroupId);
         assignment.Title = request.Title.Trim();
         assignment.Instructions = (request.Instructions ?? string.Empty).Trim();
 
@@ -189,11 +216,17 @@ public sealed class AssignmentService
         assignment.IsPublished = request.IsPublished;
     }
 
+    // Zero or less means "all students in the workspace".
+    private static int? NormalizeGroupId(int? groupId) =>
+        groupId is > 0 ? groupId : null;
+
     private static AssignmentDetails ToDetails(Assignment assignment)
     {
         return new AssignmentDetails
         {
             Id = assignment.Id,
+            GroupId = assignment.GroupId,
+            GroupName = assignment.Group?.Name,
             Title = assignment.Title,
             Instructions = assignment.Instructions,
             DueAtUtc = assignment.DueAtUtc,

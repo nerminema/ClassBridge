@@ -6,7 +6,8 @@ public interface IAssignmentGateway
 {
     Task<AssignmentListResponse> GetAssignmentsAsync(
         string? search,
-        int page = 1);
+        int page = 1,
+        int? groupId = null);
 
     Task<AssignmentDetails?> GetAssignmentAsync(int id);
 

@@ -59,10 +59,10 @@ else
             </div>
 
             <div class="col-12 col-md-4">
-                <label for="group" class="form-label">Group ID</label>
-                <InputNumber id="group"
-                             class="form-control"
-                             @bind-Value="_form.GroupId" />
+                <label for="group" class="form-label">Group</label>
+                <GroupPicker InputId="group"
+                             Value="@(_form.GroupId > 0 ? (int?)_form.GroupId : null)"
+                             ValueChanged="@((int? value) => _form.GroupId = value ?? 0)" />
             </div>
 
             <div class="col-12 col-md-4">
@@ -157,6 +157,9 @@ else
 
     private bool IsEdit => Id > 0;
 
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private readonly SessionForm _form = new();
     private readonly CancelSessionRequest _cancelForm = new();
 
@@ -187,7 +190,7 @@ else
                 var start = WorkspaceTime.ToLocal(session.StartsAtUtc);
                 var end = WorkspaceTime.ToLocal(session.EndsAtUtc);
 
-                _form.GroupId = session.GroupId;
+                _form.GroupId = session.GroupId ?? 0;
                 _form.Title = session.Title;
                 _form.Date = DateOnly.FromDateTime(start);
                 _form.StartTime = TimeOnly.FromDateTime(start);
@@ -197,6 +200,9 @@ else
             }
             else
             {
+                // Opened from a group's classroom: preselect that group.
+                _form.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery.Value : 0;
+
                 _form.Date = DateOnly.FromDateTime(
                     WorkspaceTime.ToLocal(DateTime.UtcNow));
                 _form.StartTime = new TimeOnly(9, 0);
@@ -310,7 +316,7 @@ else
 
     private sealed class SessionForm
     {
-        [Range(1, int.MaxValue, ErrorMessage = "Enter a valid group ID.")]
+        [Range(1, int.MaxValue, ErrorMessage = "Select a group.")]
         public int GroupId { get; set; }
 
         [Required]

@@ -19,15 +19,15 @@
 <div class="row g-2 mb-3 align-items-end">
     <div class="col-12 col-md-auto">
         <label for="group-filter" class="form-label">
-            Group ID (optional)
+            Group
         </label>
 
-        <input id="group-filter"
-               type="number"
-               min="1"
-               class="form-control"
-               @bind="_groupFilter"
-               disabled="@_loading" />
+        <GroupPicker InputId="group-filter"
+                     EmptyLabel="All groups"
+                     ShowCreateHint="false"
+                     Value="_groupFilter"
+                     ValueChanged="ChangeGroupAsync"
+                     Disabled="_loading" />
     </div>
 
     <div class="col-12 col-md-auto">
@@ -40,7 +40,8 @@
     </div>
 
     <div class="col-12 col-md-auto ms-md-auto">
-        <a class="btn btn-success" href="/sessions/new">
+        <a class="btn btn-success"
+           href="@NewSessionUrl">
             Add session
         </a>
     </div>
@@ -130,7 +131,7 @@ else
                                 </div>
 
                                 <div class="small">
-                                    Group @session.GroupId
+                                    @GroupLabel(session.GroupId, session.GroupName)
                                     @if (!string.IsNullOrWhiteSpace(session.Location))
                                     {
                                         <span> - @session.Location</span>
@@ -164,6 +165,10 @@ else
     private DateTime _weekStart =
         StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow).Date);
 
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private int? _groupFilter;
     private bool _loading = true;
     private string? _error;
@@ -171,8 +176,24 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
         await LoadAsync();
     }
+
+    private async Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        await LoadAsync();
+    }
+
+    private string NewSessionUrl =>
+        _groupFilter is > 0
+            ? $"/sessions/new?groupId={_groupFilter}"
+            : "/sessions/new";
+
+    private static string GroupLabel(int? groupId, string? groupName) =>
+        groupName ?? (groupId is > 0 ? $"Group #{groupId}" : "No group");
 
     // The week starts on Saturday.
     private static DateTime StartOfWeek(DateTime date)

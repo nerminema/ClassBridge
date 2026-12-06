@@ -125,6 +125,8 @@ public sealed class AnnouncementService
 
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
+        await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
+
         var announcement = new Announcement
         {
             WorkspaceId = workspaceId,
@@ -162,6 +164,15 @@ public sealed class AnnouncementService
         if (announcement is null)
         {
             return null;
+        }
+
+        // An unchanged group may stay even if it was archived since.
+        if (announcement.GroupId != input.GroupId)
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                input.GroupId);
         }
 
         announcement.GroupId = input.GroupId;
@@ -236,9 +247,9 @@ public sealed class AnnouncementService
         return true;
     }
 
-    // For now the notification goes to the teacher who published it.
-    // Students and parents will be added once their accounts are linked
-    // to groups.
+    // The teacher who published it gets a confirmation. The group's
+    // active members (or every group member in the workspace, for an
+    // announcement sent to all groups) get the announcement itself.
     private async Task NotifyPublishedAsync(
         int workspaceId,
         ClaimsPrincipal user,
@@ -251,24 +262,93 @@ public sealed class AnnouncementService
             return;
         }
 
+        await TryNotifyAsync(
+            workspaceId,
+            userId,
+            "Announcement published",
+            $"\"{announcement.Title}\" was published.",
+            "/announcements",
+            announcement.Id);
+
+        List<(string UserId, int GroupId)> recipients;
+
+        try
+        {
+            await using var context =
+                await _contextFactory.CreateDbContextAsync();
+
+            var groupId = announcement.GroupId;
+
+            var rows = await context.GroupMembers
+                .AsNoTracking()
+                .Where(member =>
+                    member.Status == GroupMemberStatus.Active &&
+                    member.UserId != userId &&
+                    member.Group.WorkspaceId == workspaceId &&
+                    !member.Group.IsArchived &&
+                    (groupId == null || member.GroupId == groupId))
+                .OrderBy(member => member.GroupId)
+                .Select(member => new { member.UserId, member.GroupId })
+                .ToListAsync();
+
+            // One notification per person, linking to one of their groups.
+            recipients = rows
+                .GroupBy(row => row.UserId)
+                .Select(row => (row.Key, row.First().GroupId))
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Could not load the recipients of announcement {AnnouncementId}.",
+                announcement.Id);
+
+            return;
+        }
+
+        var body = announcement.Body.Length > 1000
+            ? announcement.Body[..997] + "..."
+            : announcement.Body;
+
+        foreach (var recipient in recipients)
+        {
+            await TryNotifyAsync(
+                workspaceId,
+                recipient.UserId,
+                announcement.Title,
+                body,
+                $"/groups/{recipient.GroupId}/classroom",
+                announcement.Id);
+        }
+    }
+
+    // A notification problem must never block publishing, but it must
+    // not disappear silently either.
+    private async Task TryNotifyAsync(
+        int workspaceId,
+        string recipientUserId,
+        string title,
+        string message,
+        string link,
+        int announcementId)
+    {
         try
         {
             await _notifications.CreateAsync(
                 workspaceId,
-                userId,
+                recipientUserId,
                 NotificationType.Announcement,
-                "Announcement published",
-                $"\"{announcement.Title}\" was published.",
-                "/announcements");
+                title,
+                message,
+                link);
         }
         catch (Exception exception)
         {
-            // A notification problem must never block publishing, but it
-            // must not disappear silently either.
             _logger.LogError(
                 exception,
                 "Could not create the notification for announcement {AnnouncementId}.",
-                announcement.Id);
+                announcementId);
         }
     }
 
@@ -306,6 +386,7 @@ public sealed class AnnouncementService
         {
             Id = item.Id,
             GroupId = item.GroupId,
+            GroupName = item.Group != null ? item.Group.Name : null,
             Title = item.Title,
             Body = item.Body,
             IsPublished = item.IsPublished,

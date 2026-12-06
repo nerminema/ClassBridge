@@ -10,9 +10,13 @@ public sealed class HttpGradebookGateway : IGradebookGateway
 
     public HttpGradebookGateway(HttpClient http) => _http = http;
 
-    public async Task<List<GradebookRow>> GetAsync()
+    public async Task<List<GradebookRow>> GetAsync(int? groupId = null)
     {
-        using var response = await _http.GetAsync("api/gradebook");
+        var url = groupId is > 0
+            ? $"api/gradebook?groupId={groupId}"
+            : "api/gradebook";
+
+        using var response = await _http.GetAsync(url);
 
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {

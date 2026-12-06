@@ -15,6 +15,8 @@ public sealed class ServerGradebookGateway : IGradebookGateway
         _auth = auth;
     }
 
-    public async Task<List<GradebookRow>> GetAsync() =>
-        await _service.GetAsync((await _auth.GetAuthenticationStateAsync()).User);
+    public async Task<List<GradebookRow>> GetAsync(int? groupId = null) =>
+        await _service.GetAsync(
+            (await _auth.GetAuthenticationStateAsync()).User,
+            groupId);
 }

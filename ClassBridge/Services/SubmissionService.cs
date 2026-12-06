@@ -38,14 +38,11 @@ public sealed class SubmissionService
             return null;
         }
 
-        // For now, every active student in the workspace is expected
-        // to do every assignment. This will be narrowed to the
-        // assignment's group once groups exist.
-        var students = await context.Students
+        // Homework for a group is expected from the group's students;
+        // homework without a group from every student in the workspace.
+        var students = await GroupAccess
+            .ExpectedStudents(context, workspaceId, assignment.GroupId)
             .AsNoTracking()
-            .Where(student =>
-                student.WorkspaceId == workspaceId &&
-                !student.IsArchived)
             .OrderBy(student => student.FullName)
             .Select(student => new
             {

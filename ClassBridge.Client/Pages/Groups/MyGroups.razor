@@ -1,0 +1,109 @@
+@page "/groups"
+@page "/student/groups"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject IGroupGateway GroupGateway
+
+<PageTitle>My groups - ClassBridge</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h1 class="mb-0">My groups</h1>
+
+    <AuthorizeView Roles="Teacher">
+        <a class="btn btn-success" href="/groups/new">Create group</a>
+    </AuthorizeView>
+</div>
+
+<p class="text-muted">
+    The teaching groups you belong to. Open a group to see its classroom
+    and members.
+</p>
+
+@if (_loading)
+{
+    <p role="status">Loading groups...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_groups.Count == 0)
+{
+    <div class="alert alert-info">
+        You are not in any group yet.
+        <AuthorizeView Roles="Teacher">
+            <a href="/groups/new">Create your first group</a>.
+        </AuthorizeView>
+    </div>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var group in _groups)
+        {
+            <div class="col-12 col-md-6 col-lg-4" @key="group.Id">
+                <a class="card h-100 text-decoration-none text-reset @(group.IsArchived ? "opacity-75" : "")"
+                   href="@($"/groups/{group.Id}/classroom")">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <h2 class="h5 mb-1">@group.Name</h2>
+
+                            <span class="badge @(group.Role == GroupRole.Student ? "bg-secondary" : "bg-primary")">
+                                @group.Role
+                            </span>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(group.Description))
+                        {
+                            <p class="text-muted small mb-2">@Shorten(group.Description)</p>
+                        }
+
+                        <div class="small text-muted">
+                            @group.MemberCount @(group.MemberCount == 1 ? "member" : "members")
+
+                            @if (group.IsArchived)
+                            {
+                                <span class="badge bg-warning text-dark ms-1">Archived</span>
+                            }
+                        </div>
+                    </div>
+                </a>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<GroupCard> _groups = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _groups = await GroupGateway.GetMyGroupsAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in to see your groups.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load your groups. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Shorten(string text) =>
+        text.Length <= 120 ? text : text[..120] + "...";
+}

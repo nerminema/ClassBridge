@@ -13,7 +13,7 @@
 <div class="d-flex justify-content-between align-items-center mb-2">
     <h1 class="mb-0">Quizzes</h1>
 
-    <a href="quizzes/new" class="btn btn-success">
+    <a href="@NewQuizUrl" class="btn btn-success">
         New quiz
     </a>
 </div>
@@ -51,6 +51,17 @@
             <option value="Available">Available</option>
             <option value="Closed">Closed</option>
         </select>
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <label for="quiz-group" class="form-label">Group</label>
+
+        <GroupPicker InputId="quiz-group"
+                     EmptyLabel="All groups"
+                     ShowCreateHint="false"
+                     Value="_groupFilter"
+                     ValueChanged="ChangeGroupAsync"
+                     Disabled="_loading" />
     </div>
 
     <div class="col-12 col-md-auto align-self-end">
@@ -92,6 +103,7 @@ else if (_result is not null)
                 <thead>
                     <tr>
                         <th scope="col">Title</th>
+                        <th scope="col">Group</th>
                         <th scope="col">Available from (UTC)</th>
                         <th scope="col">Available until (UTC)</th>
                         <th scope="col">Duration</th>
@@ -107,6 +119,7 @@ else if (_result is not null)
                     {
                         <tr @key="quiz.Id">
                             <td>@quiz.Title</td>
+                            <td>@GroupLabel(quiz.GroupId, quiz.GroupName)</td>
                             <td>@quiz.AvailableFromUtc.ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@quiz.AvailableUntilUtc.ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@quiz.DurationMinutes min</td>
@@ -158,7 +171,12 @@ else if (_result is not null)
 @code {
     private string _search = string.Empty;
     private string _statusFilter = string.Empty;
+    private int? _groupFilter;
     private int _page = 1;
+
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
     private bool _loading = true;
     private string? _error;
     private QuizListResponse? _result;
@@ -173,8 +191,26 @@ else if (_result is not null)
 
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
         await LoadAsync();
     }
+
+    private async Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private string NewQuizUrl =>
+        _groupFilter is > 0
+            ? $"quizzes/new?groupId={_groupFilter}"
+            : "quizzes/new";
+
+    // A quiz without a group is open to every student in the workspace.
+    private static string GroupLabel(int? groupId, string? groupName) =>
+        groupId is null ? "All students" : groupName ?? $"Group #{groupId}";
 
     private async Task LoadAsync()
     {
@@ -191,7 +227,8 @@ else if (_result is not null)
             _result = await QuizGateway.GetQuizzesAsync(
                 _search,
                 status,
-                _page);
+                _page,
+                _groupFilter);
         }
         catch (UnauthorizedAccessException)
         {

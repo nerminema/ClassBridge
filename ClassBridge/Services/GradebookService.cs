@@ -12,7 +12,11 @@ public sealed class GradebookService
     public GradebookService(IDbContextFactory<ApplicationDbContext> factory) =>
         _factory = factory;
 
-    public async Task<List<GradebookRow>> GetAsync(ClaimsPrincipal user)
+    // With a group: only that group's students, and only work given to
+    // the group or to every student in the workspace.
+    public async Task<List<GradebookRow>> GetAsync(
+        ClaimsPrincipal user,
+        int? groupId = null)
     {
         await using var context = await _factory.CreateDbContextAsync();
 
@@ -31,15 +35,39 @@ public sealed class GradebookService
             .FirstOrDefaultAsync()
             ?? throw new UnauthorizedAccessException();
 
-        var attempts = await context.QuizAttempts
+        var attemptQuery = context.QuizAttempts
             .AsNoTracking()
             .Include(a => a.Quiz)
             .Include(a => a.Student)
             .Where(a => a.WorkspaceId == workspaceId &&
                         !a.Quiz.IsArchived &&
                         !a.Student.IsArchived &&
-                        a.Status != AttemptStatus.InProgress)
-            .ToListAsync();
+                        a.Status != AttemptStatus.InProgress);
+
+        var homeworkQuery = context.HomeworkSubmissions
+            .AsNoTracking()
+            .Where(s => s.WorkspaceId == workspaceId &&
+                        !s.Assignment.IsArchived &&
+                        !s.Student.IsArchived);
+
+        if (groupId is > 0)
+        {
+            var id = groupId.Value;
+
+            var groupStudentIds = GroupAccess
+                .StudentsInGroup(context, workspaceId, id)
+                .Select(student => student.Id);
+
+            attemptQuery = attemptQuery.Where(a =>
+                (a.Quiz.GroupId == id || a.Quiz.GroupId == null) &&
+                groupStudentIds.Contains(a.StudentId));
+
+            homeworkQuery = homeworkQuery.Where(s =>
+                (s.Assignment.GroupId == id || s.Assignment.GroupId == null) &&
+                groupStudentIds.Contains(s.StudentId));
+        }
+
+        var attempts = await attemptQuery.ToListAsync();
 
         // One row per student and quiz. A waiting attempt shows as pending,
         // otherwise the best graded attempt counts (same rule as SCR-52).
@@ -73,11 +101,7 @@ public sealed class GradebookService
                 };
             });
 
-        var homeworkRows = await context.HomeworkSubmissions
-            .AsNoTracking()
-            .Where(s => s.WorkspaceId == workspaceId &&
-                        !s.Assignment.IsArchived &&
-                        !s.Student.IsArchived)
+        var homeworkRows = await homeworkQuery
             .Select(s => new GradebookRow
             {
                 StudentId = s.StudentId,

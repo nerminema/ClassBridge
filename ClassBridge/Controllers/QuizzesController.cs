@@ -25,7 +25,8 @@ public class QuizzesController : ControllerBase
     public async Task<ActionResult<QuizListResponse>> GetQuizzes(
         [FromQuery] string? search,
         [FromQuery] QuizStatus? status,
-        [FromQuery] int page = 1)
+        [FromQuery] int page = 1,
+        [FromQuery] int? groupId = null)
     {
         try
         {
@@ -33,7 +34,8 @@ public class QuizzesController : ControllerBase
                 User,
                 search,
                 status,
-                page);
+                page,
+                groupId);
 
             return Ok(result);
         }

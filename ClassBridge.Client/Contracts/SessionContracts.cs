@@ -6,7 +6,10 @@ public sealed class SessionItem
 {
     public int Id { get; set; }
 
-    public int GroupId { get; set; }
+    // Null only for sessions created before groups existed.
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
 
     public string Title { get; set; } = string.Empty;
 

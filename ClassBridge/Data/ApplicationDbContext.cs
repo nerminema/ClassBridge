@@ -19,6 +19,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Student> Students => Set<Student>();
 
+    public DbSet<Group> Groups => Set<Group>();
+
+    public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
 
@@ -169,6 +173,71 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // Teaching groups.
+        builder.Entity<Group>(entity =>
+        {
+            entity.ToTable("Groups");
+
+            entity.HasKey(group => group.Id);
+
+            entity.Property(group => group.Name)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(group => group.Description)
+                .HasMaxLength(500);
+
+            entity.Property(group => group.OwnerUserId)
+                .IsRequired();
+
+            entity.HasOne(group => group.Workspace)
+                .WithMany()
+                .HasForeignKey(group => group.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(group => group.OwnerUser)
+                .WithMany()
+                .HasForeignKey(group => group.OwnerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(group => new
+            {
+                group.WorkspaceId,
+                group.Name
+            });
+        });
+
+        // Group memberships: one row per person and group.
+        builder.Entity<GroupMember>(entity =>
+        {
+            entity.ToTable("GroupMembers");
+
+            entity.HasKey(member => member.Id);
+
+            entity.HasIndex(member => new
+            {
+                member.GroupId,
+                member.UserId
+            })
+            .IsUnique();
+
+            entity.HasIndex(member => new
+            {
+                member.UserId,
+                member.Status
+            });
+
+            entity.HasOne(member => member.Group)
+                .WithMany(group => group.Members)
+                .HasForeignKey(member => member.GroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(member => member.User)
+                .WithMany()
+                .HasForeignKey(member => member.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Class sessions.
         builder.Entity<ClassSession>(entity =>
         {
@@ -192,6 +261,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(session => session.Workspace)
                 .WithMany()
                 .HasForeignKey(session => session.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(session => session.Group)
+                .WithMany()
+                .HasForeignKey(session => session.GroupId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             // Calendar queries filter by workspace, group and date.
@@ -225,6 +299,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(lesson => lesson.Session)
                 .WithMany()
                 .HasForeignKey(lesson => lesson.SessionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(lesson => lesson.Group)
+                .WithMany()
+                .HasForeignKey(lesson => lesson.GroupId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasIndex(lesson => new
@@ -326,6 +405,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(assignment => assignment.Workspace)
                 .WithMany()
                 .HasForeignKey(assignment => assignment.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(assignment => assignment.Group)
+                .WithMany()
+                .HasForeignKey(assignment => assignment.GroupId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

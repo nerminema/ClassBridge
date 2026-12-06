@@ -13,7 +13,7 @@
 <div class="d-flex justify-content-between align-items-center mb-2">
     <h1 class="mb-0">Assignments</h1>
 
-    <a href="assignments/new" class="btn btn-success">
+    <a href="@NewAssignmentUrl" class="btn btn-success">
         New assignment
     </a>
 </div>
@@ -35,6 +35,19 @@
                @bind="_search"
                @bind:event="oninput"
                disabled="@_loading" />
+    </div>
+
+    <div class="col-12 col-md-auto">
+        <label for="assignment-group" class="form-label">
+            Group
+        </label>
+
+        <GroupPicker InputId="assignment-group"
+                     EmptyLabel="All groups"
+                     ShowCreateHint="false"
+                     Value="_groupFilter"
+                     ValueChanged="ChangeGroupAsync"
+                     Disabled="_loading" />
     </div>
 
     <div class="col-12 col-md-auto align-self-end">
@@ -76,6 +89,7 @@ else if (_result is not null)
                 <thead>
                     <tr>
                         <th scope="col">Title</th>
+                        <th scope="col">Group</th>
                         <th scope="col">Due date (UTC)</th>
                         <th scope="col">Max score</th>
                         <th scope="col">Status</th>
@@ -90,6 +104,7 @@ else if (_result is not null)
                             <td>
                                 <a href="assignments/@assignment.Id">@assignment.Title</a>
                             </td>
+                            <td>@GroupLabel(assignment.GroupId, assignment.GroupName)</td>
                             <td>@assignment.DueAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@assignment.MaxScore.ToString("0.##")</td>
                             <td>
@@ -136,7 +151,12 @@ else if (_result is not null)
 }
 
 @code {
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private string _search = string.Empty;
+    private int? _groupFilter;
     private int _page = 1;
     private bool _loading = true;
     private string? _error;
@@ -152,8 +172,26 @@ else if (_result is not null)
 
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
         await LoadAsync();
     }
+
+    private async Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private string NewAssignmentUrl =>
+        _groupFilter is > 0
+            ? $"assignments/new?groupId={_groupFilter}"
+            : "assignments/new";
+
+    // Homework without a group goes to every student in the workspace.
+    private static string GroupLabel(int? groupId, string? groupName) =>
+        groupId is null ? "All students" : groupName ?? $"Group #{groupId}";
 
     private async Task LoadAsync()
     {
@@ -164,7 +202,8 @@ else if (_result is not null)
         {
             _result = await AssignmentGateway.GetAssignmentsAsync(
                 _search,
-                _page);
+                _page,
+                _groupFilter);
         }
         catch (UnauthorizedAccessException)
         {

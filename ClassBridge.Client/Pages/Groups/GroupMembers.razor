@@ -1,0 +1,424 @@
+@page "/groups/{Id:int}/members"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inherits GroupPageBase
+
+@inject IJSRuntime JS
+
+<PageTitle>@(Group?.Name ?? "Group") - Members - ClassBridge</PageTitle>
+
+@if (Loading)
+{
+    <p role="status">Loading group...</p>
+}
+else if (LoadError is not null || Group is null)
+{
+    <div class="alert alert-warning" role="alert">@LoadError</div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <GroupHeader Group="Group" Active="members" />
+
+    @if (_message is not null)
+    {
+        <div class="alert alert-success" role="status">@_message</div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    @if (IsStaff && !Group.IsArchived)
+    {
+        <details class="card card-body mb-3" open="@(_members.Count <= 1)">
+            <summary class="fw-bold">Add members</summary>
+
+            <div class="row g-3 mt-1">
+                <div class="col-12 col-lg-6">
+                    <label for="candidate" class="form-label">Student</label>
+
+                    <div class="d-flex gap-2">
+                        <select id="candidate"
+                                class="form-select"
+                                @bind="_candidateId"
+                                disabled="@_busy">
+                            <option value="">Choose a student</option>
+                            @foreach (var candidate in _candidates)
+                            {
+                                <option value="@candidate.UserId">
+                                    @candidate.Name @(string.IsNullOrEmpty(candidate.StudentCode) ? "" : $"({candidate.StudentCode})")
+                                </option>
+                            }
+                        </select>
+
+                        <button type="button"
+                                class="btn btn-primary"
+                                disabled="@(_busy || string.IsNullOrEmpty(_candidateId))"
+                                @onclick="AddStudentAsync">
+                            Add
+                        </button>
+                    </div>
+
+                    <div class="form-text">
+                        Lists your workspace students who have a login and are
+                        not in the group yet. Students without an account
+                        cannot join a group.
+                    </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                    <label for="member-email" class="form-label">Or add by email</label>
+
+                    <div class="d-flex gap-2">
+                        <input id="member-email"
+                               type="email"
+                               class="form-control"
+                               maxlength="256"
+                               placeholder="name@example.com"
+                               @bind="_email"
+                               disabled="@_busy" />
+
+                        @if (IsTeacher)
+                        {
+                            <select class="form-select w-auto"
+                                    aria-label="Role"
+                                    @bind="_emailRole"
+                                    disabled="@_busy">
+                                <option value="@GroupRole.Student">Student</option>
+                                <option value="@GroupRole.Assistant">Assistant</option>
+                            </select>
+                        }
+
+                        <button type="button"
+                                class="btn btn-outline-primary"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_email))"
+                                @onclick="AddByEmailAsync">
+                            Add
+                        </button>
+                    </div>
+
+                    <div class="form-text">
+                        Students must have a profile in your workspace.
+                        @if (IsTeacher)
+                        {
+                            <span>Assistants must have an Assistant account.</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </details>
+    }
+
+    <div class="row g-2 mb-2 align-items-end">
+        <div class="col-12 col-md-5">
+            <label for="member-search" class="form-label">Search members</label>
+            <input id="member-search"
+                   class="form-control"
+                   maxlength="100"
+                   placeholder="@(IsStaff ? "Name or email" : "Name")"
+                   @bind="_search"
+                   @bind:event="oninput"
+                   @onkeyup="SearchOnEnterAsync" />
+        </div>
+
+        <div class="col-12 col-md-auto">
+            <button type="button" class="btn btn-primary" @onclick="LoadMembersAsync">
+                Search
+            </button>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        @foreach (var filter in Filters)
+        {
+            <button type="button"
+                    class="btn btn-sm @(_filter == filter ? "btn-dark" : "btn-outline-dark")"
+                    @onclick="() => SetFilterAsync(filter)">
+                @FilterLabel(filter)
+            </button>
+        }
+    </div>
+
+    @if (_membersLoading)
+    {
+        <p role="status">Loading members...</p>
+    }
+    else if (_members.Count == 0)
+    {
+        <p class="text-muted">No members found.</p>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var member in _members)
+            {
+                <div class="col-12 col-md-6 col-lg-4" @key="member.UserId">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <h2 class="h6 mb-1">@member.Name</h2>
+                                <span class="badge @RoleBadge(member.Role)">@RoleName(member.Role)</span>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(member.Email))
+                            {
+                                <div class="small text-muted">@member.Email</div>
+                            }
+
+                            <div class="small text-muted">
+                                Joined @WorkspaceTime.ToLocal(member.JoinedAtUtc).ToString("dd MMM yyyy")
+                            </div>
+
+                            @if (member.Status == GroupMemberStatus.Banned)
+                            {
+                                <span class="badge bg-danger mt-1">Banned</span>
+                            }
+                        </div>
+
+                        @if (IsStaff && !Group.IsArchived && HasActions(member))
+                        {
+                            <div class="card-footer d-flex flex-wrap gap-1">
+                                @if (member.Status == GroupMemberStatus.Banned)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-success" disabled="@_busy"
+                                            @onclick="() => ActAsync(member, GroupMemberAction.Unban)">
+                                        Unban
+                                    </button>
+                                }
+                                else
+                                {
+                                    @if (IsTeacher && member.Role == GroupRole.Student)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy"
+                                                @onclick="() => ActAsync(member, GroupMemberAction.MakeAssistant)">
+                                            Make assistant
+                                        </button>
+                                    }
+
+                                    @if (IsTeacher && member.Role == GroupRole.Assistant)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy"
+                                                @onclick="() => ActAsync(member, GroupMemberAction.RemoveAssistant)">
+                                            Remove assistant role
+                                        </button>
+                                    }
+
+                                    @if (member.CanManage)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
+                                                @onclick="() => ActAsync(member, GroupMemberAction.Remove)">
+                                            Remove
+                                        </button>
+
+                                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
+                                                @onclick="() => ActAsync(member, GroupMemberAction.Ban)">
+                                            Ban
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (_members.Count >= 300)
+        {
+            <p class="text-muted small mt-2">Showing the first 300 members. Search to narrow the list.</p>
+        }
+    }
+}
+
+@code {
+    private List<GroupMemberItem> _members = [];
+    private List<GroupCandidate> _candidates = [];
+    private string _filter = "all";
+    private string _search = string.Empty;
+    private string? _candidateId;
+    private string? _email;
+    private GroupRole _emailRole = GroupRole.Student;
+    private bool _membersLoading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _message;
+
+    // Only staff can see banned members.
+    private IEnumerable<string> Filters =>
+        IsStaff
+            ? ["all", "teacher", "assistant", "student", "banned"]
+            : ["all", "teacher", "assistant", "student"];
+
+    protected override async Task OnGroupLoadedAsync()
+    {
+        await LoadMembersAsync();
+        await LoadCandidatesAsync();
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        _membersLoading = true;
+
+        try
+        {
+            _members = await Groups.GetMembersAsync(Id, _filter, _search);
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the members. Please try again.";
+        }
+        finally
+        {
+            _membersLoading = false;
+        }
+    }
+
+    private async Task LoadCandidatesAsync()
+    {
+        if (!IsStaff || Group?.IsArchived != false)
+        {
+            return;
+        }
+
+        try
+        {
+            _candidates = await Groups.GetCandidatesAsync(Id);
+        }
+        catch (Exception)
+        {
+            _candidates = [];
+        }
+    }
+
+    private async Task SetFilterAsync(string filter)
+    {
+        _filter = filter;
+        await LoadMembersAsync();
+    }
+
+    private async Task SearchOnEnterAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            await LoadMembersAsync();
+        }
+    }
+
+    private Task AddStudentAsync() =>
+        AddAsync(new AddGroupMemberRequest
+        {
+            UserId = _candidateId,
+            Role = GroupRole.Student
+        });
+
+    private Task AddByEmailAsync() =>
+        AddAsync(new AddGroupMemberRequest
+        {
+            Email = _email?.Trim(),
+            Role = IsTeacher ? _emailRole : GroupRole.Student
+        });
+
+    private async Task AddAsync(AddGroupMemberRequest request)
+    {
+        _busy = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await Groups.AddMemberAsync(Id, request);
+
+            _message = "Member added.";
+            _candidateId = null;
+            _email = null;
+
+            await ReloadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You are not allowed to add this member.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to add the member. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ActAsync(GroupMemberItem member, GroupMemberAction action)
+    {
+        var question = action switch
+        {
+            GroupMemberAction.Remove => $"Remove {member.Name} from the group?",
+            GroupMemberAction.Ban => $"Ban {member.Name}? They will lose access and cannot be added again until unbanned.",
+            _ => null
+        };
+
+        if (question is not null &&
+            !await JS.InvokeAsync<bool>("confirm", question))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await Groups.ApplyActionAsync(Id, member.UserId, action);
+            await ReloadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to update the member. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadMembersAsync();
+        await LoadCandidatesAsync();
+    }
+
+    private bool HasActions(GroupMemberItem member) =>
+        member.Status == GroupMemberStatus.Banned ||
+        member.CanManage ||
+        (IsTeacher && member.Role != GroupRole.Teacher);
+
+    private static string FilterLabel(string filter) => filter switch
+    {
+        "teacher" => "Teachers",
+        "assistant" => "Assistants",
+        "student" => "Students",
+        "banned" => "Banned",
+        _ => "All"
+    };
+}

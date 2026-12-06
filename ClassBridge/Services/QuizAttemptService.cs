@@ -37,14 +37,11 @@ public sealed class QuizAttemptService
             return null;
         }
 
-        // For now every active student in the workspace is expected
-        // to take every quiz. This will be narrowed to the quiz group
-        // once groups are linked.
-        var students = await context.Students
+        // A group quiz is expected from the group's students; a quiz
+        // without a group from every student in the workspace.
+        var students = await GroupAccess
+            .ExpectedStudents(context, workspaceId, quiz.GroupId)
             .AsNoTracking()
-            .Where(student =>
-                student.WorkspaceId == workspaceId &&
-                !student.IsArchived)
             .OrderBy(student => student.FullName)
             .Select(student => new
             {

@@ -52,6 +52,17 @@ else
         </div>
 
         <div class="mb-3">
+            <label for="group" class="form-label">Group</label>
+            <GroupPicker InputId="group"
+                         EmptyLabel="All students in my workspace"
+                         Value="_model.GroupId"
+                         ValueChanged="@((int? value) => _model.GroupId = value)" />
+            <div class="form-text">
+                Only the group's students are expected to take it.
+            </div>
+        </div>
+
+        <div class="mb-3">
             <label for="description" class="form-label">
                 Description
             </label>
@@ -149,6 +160,10 @@ else
     [Parameter]
     public int? Id { get; set; }
 
+    // Opened from a group's classroom: preselect that group.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private SaveQuizRequest _model = new();
     private bool _loading = true;
     private bool _saving;
@@ -164,6 +179,7 @@ else
     {
         if (!IsEdit)
         {
+            _model.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
             _loading = false;
             return;
         }
@@ -180,6 +196,7 @@ else
             {
                 _model = new SaveQuizRequest
                 {
+                    GroupId = quiz.GroupId,
                     Title = quiz.Title,
                     Description = quiz.Description,
                     AvailableFromUtc = quiz.AvailableFromUtc,

@@ -16,6 +16,8 @@ public class AnnouncementItem
     // Null means the announcement is for all groups.
     public int? GroupId { get; set; }
 
+    public string? GroupName { get; set; }
+
     public string Title { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
     public bool IsPublished { get; set; }
@@ -35,7 +37,7 @@ public class AnnouncementListResponse
 public class SaveAnnouncementRequest
 {
     // Leave empty to send the announcement to all groups.
-    [Range(1, int.MaxValue, ErrorMessage = "Group ID must be 1 or more.")]
+    [Range(1, int.MaxValue, ErrorMessage = "Select a valid group.")]
     public int? GroupId { get; set; }
 
     [Required(ErrorMessage = "Title is required.")]

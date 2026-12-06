@@ -8,8 +8,8 @@ public class Announcement
     public Workspace Workspace { get; set; } = null!;
 
     // Null means the announcement is for all groups.
-    // Plain number for now: no FK until Sherif's Groups table exists.
     public int? GroupId { get; set; }
+    public Group? Group { get; set; }
 
     public string Title { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
