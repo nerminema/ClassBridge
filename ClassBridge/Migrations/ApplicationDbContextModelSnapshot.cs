@@ -161,6 +161,8 @@ namespace ClassBridge.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GroupId");
+
                     b.HasIndex("WorkspaceId", "GroupId", "CreatedAtUtc");
 
                     b.ToTable("Announcements");
@@ -182,6 +184,9 @@ namespace ClassBridge.Migrations
 
                     b.Property<DateTime>("DueAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("GroupId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Instructions")
                         .IsRequired()
@@ -214,6 +219,8 @@ namespace ClassBridge.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GroupId");
+
                     b.HasIndex("WorkspaceId", "DueAtUtc");
 
                     b.ToTable("Assignments", (string)null);
@@ -237,7 +244,7 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime>("EndsAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("GroupId")
+                    b.Property<int?>("GroupId")
                         .HasColumnType("int");
 
                     b.Property<string>("Location")
@@ -266,6 +273,8 @@ namespace ClassBridge.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
 
                     b.HasIndex("WorkspaceId", "GroupId", "StartsAtUtc");
 
@@ -467,6 +476,82 @@ namespace ClassBridge.Migrations
                     b.ToTable("GradeRevisions", (string)null);
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.Group", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("OwnerUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("WorkspaceId", "Name");
+
+                    b.ToTable("Groups", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.GroupMember", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("JoinedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("GroupMembers", (string)null);
+                });
+
             modelBuilder.Entity("ClassBridge.Models.HomeworkSubmission", b =>
                 {
                     b.Property<int>("Id")
@@ -535,7 +620,7 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("GroupId")
+                    b.Property<int?>("GroupId")
                         .HasColumnType("int");
 
                     b.Property<bool>("IsArchived")
@@ -560,6 +645,8 @@ namespace ClassBridge.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
 
                     b.HasIndex("SessionId");
 
@@ -806,6 +893,9 @@ namespace ClassBridge.Migrations
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
 
+                    b.Property<int?>("GroupId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsArchived")
                         .HasColumnType("bit");
 
@@ -831,6 +921,8 @@ namespace ClassBridge.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
 
                     b.HasIndex("WorkspaceId", "AvailableFromUtc");
 
@@ -1262,33 +1354,54 @@ namespace ClassBridge.Migrations
 
             modelBuilder.Entity("ClassBridge.Models.Announcement", b =>
                 {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Models.Workspace", "Workspace")
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Assignment", b =>
                 {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Models.Workspace", "Workspace")
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.ClassSession", b =>
                 {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Models.Workspace", "Workspace")
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Workspace");
                 });
@@ -1363,6 +1476,44 @@ namespace ClassBridge.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.Group", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OwnerUser");
+
+                    b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.GroupMember", b =>
+                {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany("Members")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Group");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ClassBridge.Models.HomeworkSubmission", b =>
                 {
                     b.HasOne("ClassBridge.Models.Assignment", "Assignment")
@@ -1392,6 +1543,11 @@ namespace ClassBridge.Migrations
 
             modelBuilder.Entity("ClassBridge.Models.Lesson", b =>
                 {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Models.ClassSession", "Session")
                         .WithMany()
                         .HasForeignKey("SessionId")
@@ -1402,6 +1558,8 @@ namespace ClassBridge.Migrations
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Session");
 
@@ -1484,11 +1642,18 @@ namespace ClassBridge.Migrations
 
             modelBuilder.Entity("ClassBridge.Models.Quiz", b =>
                 {
+                    b.HasOne("ClassBridge.Models.Group", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Models.Workspace", "Workspace")
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Group");
 
                     b.Navigation("Workspace");
                 });
@@ -1671,6 +1836,11 @@ namespace ClassBridge.Migrations
             modelBuilder.Entity("ClassBridge.Models.Conversation", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.Group", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Lesson", b =>
