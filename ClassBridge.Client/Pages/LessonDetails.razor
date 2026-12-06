@@ -31,7 +31,14 @@ else if (_lesson is not null)
             <h2 class="h4">@_lesson.Title</h2>
 
             <div class="text-muted mb-3">
-                Group @_lesson.GroupId
+                @if (_lesson.GroupId is { } groupId)
+                {
+                    <a href="@($"/groups/{groupId}/classroom")">@(_lesson.GroupName ?? $"Group #{groupId}")</a>
+                }
+                else
+                {
+                    <span>No group</span>
+                }
                 @if (_lesson.SessionStartsAtUtc is { } startsAt)
                 {
                     <span>

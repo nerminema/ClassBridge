@@ -23,7 +23,14 @@ else if (_error is not null)
 else
 {
     <div class="row g-2 mb-3">
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-md-3">
+            <GroupPicker InputId="gradebook-group"
+                         EmptyLabel="All groups"
+                         ShowCreateHint="false"
+                         Value="_groupFilter"
+                         ValueChanged="ChangeGroupAsync" />
+        </div>
+        <div class="col-12 col-md-3">
             <input class="form-control" placeholder="Student name or code" aria-label="Student"
                    @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
         </div>
@@ -123,14 +130,36 @@ else
     private string _type = string.Empty;
     private string _status = string.Empty;
     private int _page = 1;
+    private int? _groupFilter;
     private bool _loading = true;
     private string? _error;
 
+    // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
+        await LoadAsync();
+    }
+
+    private async Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
         try
         {
-            _rows = await Gateway.GetAsync();
+            _rows = await Gateway.GetAsync(_groupFilter);
         }
         catch (UnauthorizedAccessException)
         {

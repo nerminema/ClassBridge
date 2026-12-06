@@ -8,8 +8,11 @@ public class Lesson
 
     public Workspace Workspace { get; set; } = null!;
 
-    // Temporary: no foreign key until the Groups table exists.
-    public int GroupId { get; set; }
+    // The group the lesson is taught to. Null only for lessons created
+    // before groups existed.
+    public int? GroupId { get; set; }
+
+    public Group? Group { get; set; }
 
     // Optional link to the session where the lesson is taught.
     public int? SessionId { get; set; }

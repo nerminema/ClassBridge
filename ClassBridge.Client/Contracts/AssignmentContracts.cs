@@ -6,6 +6,11 @@ public sealed class AssignmentListItem
 {
     public int Id { get; set; }
 
+    // Null means every student in the workspace gets the homework.
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public DateTime DueAtUtc { get; set; }
@@ -30,6 +35,10 @@ public sealed class AssignmentDetails
 {
     public int Id { get; set; }
 
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string Instructions { get; set; } = string.Empty;
@@ -47,6 +56,9 @@ public sealed class AssignmentDetails
 
 public sealed class SaveAssignmentRequest
 {
+    // Leave empty to give the homework to every student in the workspace.
+    public int? GroupId { get; set; }
+
     [Required(ErrorMessage = "Title is required.")]
     [StringLength(200, ErrorMessage = "Title cannot exceed 200 characters.")]
     public string Title { get; set; } = string.Empty;

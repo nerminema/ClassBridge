@@ -51,11 +51,10 @@ else
             </div>
 
             <div class="col-12 col-md-4">
-                <label for="group" class="form-label">Group ID</label>
-                <InputNumber id="group"
-                             class="form-control"
-                             @bind-Value="_form.GroupId"
-                             @bind-Value:after="LoadSessionsAsync" />
+                <label for="group" class="form-label">Group</label>
+                <GroupPicker InputId="group"
+                             Value="@(_form.GroupId > 0 ? (int?)_form.GroupId : null)"
+                             ValueChanged="ChangeGroupAsync" />
             </div>
 
             <div class="col-12">
@@ -114,6 +113,10 @@ else
     [Parameter]
     public int Id { get; set; }
 
+    // Opened from a group's classroom: preselect that group.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private bool IsEdit => Id > 0;
 
     private readonly SaveLessonRequest _form = new();
@@ -140,10 +143,14 @@ else
                     return;
                 }
 
-                _form.GroupId = _original.GroupId;
+                _form.GroupId = _original.GroupId ?? 0;
                 _form.SessionId = _original.SessionId;
                 _form.Title = _original.Title;
                 _form.Summary = _original.Summary;
+            }
+            else if (GroupIdFromQuery is > 0)
+            {
+                _form.GroupId = GroupIdFromQuery.Value;
             }
 
             await LoadSessionOptionsAsync();
@@ -162,7 +169,14 @@ else
         }
     }
 
-    // Runs when the group ID changes.
+    private Task ChangeGroupAsync(int? groupId)
+    {
+        _form.GroupId = groupId ?? 0;
+
+        return LoadSessionsAsync();
+    }
+
+    // Runs when the group changes.
     private async Task LoadSessionsAsync()
     {
         _sessionsLoading = true;

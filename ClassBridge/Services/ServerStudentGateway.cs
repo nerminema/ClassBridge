@@ -10,8 +10,8 @@ public sealed class ServerStudentGateway(
     StudentService students, AuthenticationStateProvider authentication) : IStudentGateway
 {
     public async Task<StudentListResponse> GetStudentsAsync(string? search, int page = 1,
-        bool includeArchived = false) => await students.GetStudentsAsync(
-            (await authentication.GetAuthenticationStateAsync()).User, search, page, includeArchived);
+        bool includeArchived = false, int? groupId = null) => await students.GetStudentsAsync(
+            (await authentication.GetAuthenticationStateAsync()).User, search, page, includeArchived, groupId);
 
     public async Task<StudentDetailsResponse> GetStudentAsync(int id) =>
         await students.GetStudentAsync((await authentication.GetAuthenticationStateAsync()).User, id);

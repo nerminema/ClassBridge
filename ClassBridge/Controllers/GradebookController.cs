@@ -17,11 +17,12 @@ public class GradebookController : ControllerBase
     public GradebookController(GradebookService service) => _service = service;
 
     [HttpGet]
-    public async Task<ActionResult<List<GradebookRow>>> Get()
+    public async Task<ActionResult<List<GradebookRow>>> Get(
+        [FromQuery] int? groupId = null)
     {
         try
         {
-            return Ok(await _service.GetAsync(User));
+            return Ok(await _service.GetAsync(User, groupId));
         }
         catch (UnauthorizedAccessException)
         {

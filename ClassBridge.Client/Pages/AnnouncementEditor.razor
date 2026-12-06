@@ -59,13 +59,14 @@ else
 
             <div class="col-12 col-md-4">
                 <label for="group" class="form-label">
-                    Group ID (optional)
+                    Group
                 </label>
-                <InputNumber id="group"
-                             class="form-control"
-                             @bind-Value="_form.GroupId" />
+                <GroupPicker InputId="group"
+                             EmptyLabel="All groups"
+                             Value="_form.GroupId"
+                             ValueChanged="@((int? value) => _form.GroupId = value)" />
                 <div class="form-text">
-                    Leave empty to send to all groups.
+                    Members of the group are notified when it is published.
                 </div>
             </div>
 
@@ -110,6 +111,9 @@ else
     [Parameter]
     public int Id { get; set; }
 
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
+
     private bool IsEdit => Id > 0;
 
     private readonly SaveAnnouncementRequest _form = new();
@@ -138,6 +142,11 @@ else
                 _form.Title = item.Title;
                 _form.Body = item.Body;
                 _isPublished = item.IsPublished;
+            }
+            else if (GroupIdFromQuery is > 0)
+            {
+                // Opened from a group's classroom: preselect that group.
+                _form.GroupId = GroupIdFromQuery;
             }
         }
         catch (UnauthorizedAccessException)

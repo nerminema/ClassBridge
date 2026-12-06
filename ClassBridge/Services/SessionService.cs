@@ -45,6 +45,7 @@ public sealed class SessionService
 
         var query = context.ClassSessions
             .AsNoTracking()
+            .Include(session => session.Group)
             .Where(session =>
                 session.WorkspaceId == workspaceId &&
                 session.StartsAtUtc >= fromUtc &&
@@ -75,6 +76,7 @@ public sealed class SessionService
 
         var session = await context.ClassSessions
             .AsNoTracking()
+            .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == workspaceId);
@@ -92,6 +94,8 @@ public sealed class SessionService
             await _contextFactory.CreateDbContextAsync();
 
         var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
 
         var session = new ClassSession
         {
@@ -138,6 +142,15 @@ public sealed class SessionService
         {
             throw new ValidationException(
                 "A cancelled session cannot be edited.");
+        }
+
+        // An unchanged group may stay even if it was archived since.
+        if (session.GroupId != input.GroupId)
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                input.GroupId);
         }
 
         session.GroupId = input.GroupId;
@@ -225,6 +238,7 @@ public sealed class SessionService
         {
             Id = session.Id,
             GroupId = session.GroupId,
+            GroupName = session.Group?.Name,
             Title = session.Title,
             StartsAtUtc = session.StartsAtUtc,
             EndsAtUtc = session.EndsAtUtc,

@@ -21,7 +21,8 @@ public sealed class ServerQuizGateway : IQuizGateway
     public async Task<QuizListResponse> GetQuizzesAsync(
         string? search,
         QuizStatus? status,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         var user = await GetUserAsync();
 
@@ -29,7 +30,8 @@ public sealed class ServerQuizGateway : IQuizGateway
             user,
             search,
             status,
-            page);
+            page,
+            groupId);
     }
 
     public async Task<QuizDetails?> GetQuizAsync(int id)

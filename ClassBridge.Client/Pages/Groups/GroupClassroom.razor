@@ -1,0 +1,287 @@
+@page "/groups/{Id:int}"
+@page "/groups/{Id:int}/classroom"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inherits GroupPageBase
+
+<PageTitle>@(Group?.Name ?? "Group") - Classroom - ClassBridge</PageTitle>
+
+@if (Loading)
+{
+    <p role="status">Loading group...</p>
+}
+else if (LoadError is not null || Group is null)
+{
+    <div class="alert alert-warning" role="alert">@LoadError</div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <GroupHeader Group="Group" Active="classroom" />
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    else if (_classroom is not null)
+    {
+        @if (CanEdit && !Group.IsArchived)
+        {
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <a class="btn btn-sm btn-success" href="@($"/lessons/new?groupId={Id}")">Add lesson</a>
+                <a class="btn btn-sm btn-outline-success" href="@($"/sessions/new?groupId={Id}")">Schedule session</a>
+                <a class="btn btn-sm btn-outline-success" href="@($"/assignments/new?groupId={Id}")">New homework</a>
+                <a class="btn btn-sm btn-outline-success" href="@($"/quizzes/new?groupId={Id}")">New quiz</a>
+                <a class="btn btn-sm btn-outline-success" href="@($"/announcements/new?groupId={Id}")">New announcement</a>
+                <a class="btn btn-sm btn-outline-secondary ms-md-auto" href="@($"/teacher/gradebook?groupId={Id}")">Group gradebook</a>
+            </div>
+        }
+
+        <div class="row g-3">
+            <div class="col-12 col-lg-8">
+                <section class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Lessons and materials</h2>
+                        @if (CanEdit)
+                        {
+                            <a class="small" href="@($"/lessons?groupId={Id}")">All lessons</a>
+                        }
+                    </div>
+
+                    @if (_classroom.Lessons.Count == 0)
+                    {
+                        <div class="card-body text-muted">No lessons yet.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var lesson in _classroom.Lessons)
+                            {
+                                <li class="list-group-item" @key="lesson.Id">
+                                    <div class="d-flex justify-content-between gap-2">
+                                        <div>
+                                            @if (CanEdit)
+                                            {
+                                                <a class="fw-semibold" href="@($"/lessons/{lesson.Id}")">@lesson.Title</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="fw-semibold">@lesson.Title</span>
+                                            }
+
+                                            @if (!string.IsNullOrWhiteSpace(lesson.Summary))
+                                            {
+                                                <div class="small text-muted">@Shorten(lesson.Summary)</div>
+                                            }
+                                        </div>
+
+                                        <span class="badge bg-light text-dark align-self-start">
+                                            @lesson.MaterialCount @(lesson.MaterialCount == 1 ? "material" : "materials")
+                                        </span>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Homework</h2>
+                        @if (CanEdit)
+                        {
+                            <a class="small" href="@($"/assignments?groupId={Id}")">All homework</a>
+                        }
+                    </div>
+
+                    @if (_classroom.Assignments.Count == 0)
+                    {
+                        <div class="card-body text-muted">No homework yet.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var assignment in _classroom.Assignments)
+                            {
+                                <li class="list-group-item d-flex justify-content-between gap-2" @key="assignment.Id">
+                                    <div>
+                                        @if (CanEdit)
+                                        {
+                                            <a href="@($"/assignments/{assignment.Id}")">@assignment.Title</a>
+                                        }
+                                        else
+                                        {
+                                            <span>@assignment.Title</span>
+                                        }
+
+                                        <div class="small text-muted">
+                                            Due @Local(assignment.DueAtUtc) - max score @assignment.MaxScore.ToString("0.##")
+                                        </div>
+                                    </div>
+
+                                    @if (!assignment.IsPublished)
+                                    {
+                                        <span class="badge bg-secondary align-self-start">Draft</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Quizzes</h2>
+                        @if (CanEdit)
+                        {
+                            <a class="small" href="@($"/quizzes?groupId={Id}")">All quizzes</a>
+                        }
+                    </div>
+
+                    @if (_classroom.Quizzes.Count == 0)
+                    {
+                        <div class="card-body text-muted">No quizzes yet.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var quiz in _classroom.Quizzes)
+                            {
+                                <li class="list-group-item d-flex justify-content-between gap-2" @key="quiz.Id">
+                                    <div>
+                                        @if (CanEdit)
+                                        {
+                                            <a href="@($"/quizzes/{quiz.Id}/questions")">@quiz.Title</a>
+                                        }
+                                        else
+                                        {
+                                            <span>@quiz.Title</span>
+                                        }
+
+                                        <div class="small text-muted">
+                                            Open @Local(quiz.AvailableFromUtc) to @Local(quiz.AvailableUntilUtc)
+                                        </div>
+                                    </div>
+
+                                    @if (!quiz.IsPublished)
+                                    {
+                                        <span class="badge bg-secondary align-self-start">Draft</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            </div>
+
+            <div class="col-12 col-lg-4">
+                <section class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Upcoming sessions</h2>
+                        @if (CanEdit)
+                        {
+                            <a class="small" href="@($"/sessions?groupId={Id}")">Schedule</a>
+                        }
+                    </div>
+
+                    @if (_classroom.UpcomingSessions.Count == 0)
+                    {
+                        <div class="card-body text-muted">No upcoming sessions.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var session in _classroom.UpcomingSessions)
+                            {
+                                <li class="list-group-item @(session.IsCancelled ? "text-muted" : "")" @key="session.Id">
+                                    <div class="fw-semibold">
+                                        @session.Title
+
+                                        @if (session.IsCancelled)
+                                        {
+                                            <span class="badge bg-danger ms-1">Cancelled</span>
+                                        }
+                                    </div>
+
+                                    <div class="small">
+                                        @Local(session.StartsAtUtc) - @WorkspaceTime.ToLocal(session.EndsAtUtc).ToString("HH:mm")
+                                    </div>
+
+                                    @if (!string.IsNullOrWhiteSpace(session.Location))
+                                    {
+                                        <div class="small text-muted">@session.Location</div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="card mb-3">
+                    <div class="card-header">
+                        <h2 class="h5 mb-0">Announcements</h2>
+                    </div>
+
+                    @if (_classroom.Announcements.Count == 0)
+                    {
+                        <div class="card-body text-muted">No announcements.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var item in _classroom.Announcements)
+                            {
+                                <li class="list-group-item" @key="item.Id">
+                                    <div class="fw-semibold">@item.Title</div>
+                                    <div class="small">@Shorten(item.Body)</div>
+                                    <div class="small text-muted">
+                                        @(item.IsForThisGroup ? "This group" : "All groups")
+                                        @if (item.PublishedAtUtc is { } publishedAt)
+                                        {
+                                            <span> - @Local(publishedAt)</span>
+                                        }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private ClassroomResponse? _classroom;
+    private string? _error;
+
+    protected override async Task OnGroupLoadedAsync()
+    {
+        _error = null;
+
+        try
+        {
+            _classroom = await Groups.GetClassroomAsync(Id);
+
+            if (_classroom is null)
+            {
+                _error = "The classroom could not be found.";
+            }
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the classroom. Please try again.";
+        }
+    }
+
+    private static string Local(DateTime utc) =>
+        WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy HH:mm");
+
+    private static string Shorten(string text) =>
+        text.Length <= 160 ? text : text[..160] + "...";
+}

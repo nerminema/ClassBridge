@@ -1,0 +1,45 @@
+@using ClassBridge.Client.Contracts
+
+<div class="mb-3">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <h1 class="mb-0">@Group.Name</h1>
+
+        @if (Group.IsArchived)
+        {
+            <span class="badge bg-warning text-dark">Archived</span>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Group.Description))
+    {
+        <p class="text-muted mb-2">@Group.Description</p>
+    }
+
+    <ul class="nav nav-tabs">
+        @Tab("classroom", "Classroom")
+        @Tab("members", "Members")
+
+        @if (Group.IsOwner)
+        {
+            @Tab("settings", "Settings")
+        }
+    </ul>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public GroupDetails Group { get; set; } = default!;
+
+    // classroom, members or settings.
+    [Parameter, EditorRequired]
+    public string Active { get; set; } = string.Empty;
+
+    private RenderFragment Tab(string path, string label) =>
+        @<li class="nav-item">
+            <a class="nav-link @(Active == path ? "active" : "")"
+               aria-current="@(Active == path ? "page" : null)"
+               href="@($"/groups/{Group.Id}/{path}")">
+                @label
+            </a>
+        </li>;
+}

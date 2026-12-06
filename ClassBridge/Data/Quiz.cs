@@ -8,6 +8,11 @@ public class Quiz
 
     public Workspace Workspace { get; set; } = null!;
 
+    // Null means every student in the workspace may take the quiz.
+    public int? GroupId { get; set; }
+
+    public Group? Group { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string Description { get; set; } = string.Empty;

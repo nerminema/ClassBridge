@@ -8,6 +8,11 @@ public class Assignment
 
     public Workspace Workspace { get; set; } = null!;
 
+    // Null means every student in the workspace gets the homework.
+    public int? GroupId { get; set; }
+
+    public Group? Group { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public string Instructions { get; set; } = string.Empty;

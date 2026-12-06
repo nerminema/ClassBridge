@@ -1,0 +1,166 @@
+@page "/groups/{Id:int}/settings"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inherits GroupPageBase
+
+@inject IJSRuntime JS
+
+<PageTitle>@(Group?.Name ?? "Group") - Settings - ClassBridge</PageTitle>
+
+@if (Loading)
+{
+    <p role="status">Loading group...</p>
+}
+else if (LoadError is not null || Group is null)
+{
+    <div class="alert alert-warning" role="alert">@LoadError</div>
+    <a href="/groups">Back to my groups</a>
+}
+else if (!Group.IsOwner)
+{
+    <GroupHeader Group="Group" Active="settings" />
+    <div class="alert alert-warning">Only the teacher who owns the group can change its settings.</div>
+}
+else
+{
+    <GroupHeader Group="Group" Active="settings" />
+
+    @if (_saved)
+    {
+        <div class="alert alert-success" role="status">Settings saved.</div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="card card-body mb-4" style="max-width: 640px">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <h2 class="h5">Details</h2>
+
+        <div class="mb-3">
+            <label for="name" class="form-label">Group name</label>
+            <InputText id="name" class="form-control" maxlength="100" @bind-Value="_form.Name" />
+        </div>
+
+        <div class="mb-3">
+            <label for="description" class="form-label">Description (optional)</label>
+            <InputTextArea id="description" class="form-control" rows="3" maxlength="500" @bind-Value="_form.Description" />
+        </div>
+
+        <div>
+            <button type="submit" class="btn btn-primary" disabled="@_busy">
+                @(_busy ? "Saving..." : "Save")
+            </button>
+        </div>
+    </EditForm>
+
+    <div class="card card-body border-warning" style="max-width: 640px">
+        @if (Group.IsArchived)
+        {
+            <h2 class="h5">Restore group</h2>
+            <p class="text-muted">
+                Members can open the group again and it shows up in the group
+                pickers.
+            </p>
+            <div>
+                <button type="button" class="btn btn-success" disabled="@_busy" @onclick="() => SetArchivedAsync(false)">
+                    Restore group
+                </button>
+            </div>
+        }
+        else
+        {
+            <h2 class="h5">Archive group</h2>
+            <p class="text-muted">
+                Members lose access and the group disappears from the group
+                pickers. Lessons, homework, quizzes and grades are kept, and
+                you can restore the group at any time.
+            </p>
+            <div>
+                <button type="button" class="btn btn-outline-danger" disabled="@_busy" @onclick="() => SetArchivedAsync(true)">
+                    Archive group
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private readonly SaveGroupRequest _form = new();
+    private bool _busy;
+    private bool _saved;
+    private string? _error;
+
+    protected override Task OnGroupLoadedAsync()
+    {
+        _form.Name = Group!.Name;
+        _form.Description = Group.Description;
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _saved = false;
+        _error = null;
+
+        try
+        {
+            await Groups.UpdateGroupAsync(Id, _form);
+            _saved = true;
+
+            // Reload so the header shows the new name.
+            await OnParametersSetAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the settings. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SetArchivedAsync(bool archived)
+    {
+        if (archived &&
+            !await JS.InvokeAsync<bool>("confirm", "Archive this group? Members will lose access."))
+        {
+            return;
+        }
+
+        _busy = true;
+        _saved = false;
+        _error = null;
+
+        try
+        {
+            await Groups.SetArchivedAsync(Id, archived);
+            await OnParametersSetAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to update the group. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

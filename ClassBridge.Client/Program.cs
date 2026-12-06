@@ -12,6 +12,7 @@ builder.Services.AddScoped<HttpClient>(_ => new HttpClient
     BaseAddress = new Uri(builder.HostEnvironment.BaseAddress)
 });
 
+builder.Services.AddScoped<IGroupGateway, HttpGroupGateway>();
 builder.Services.AddScoped<IStudentGateway, HttpStudentGateway>();
 builder.Services.AddScoped<IAssignmentGateway, HttpAssignmentGateway>();
 builder.Services.AddScoped<ISubmissionGateway, HttpSubmissionGateway>();

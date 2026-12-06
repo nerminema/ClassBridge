@@ -57,6 +57,18 @@ else
     </div>
 
     <dl class="row">
+        <dt class="col-sm-3">Group</dt>
+        <dd class="col-sm-9">
+            @if (_assignment.GroupId is null)
+            {
+                <span>All students in the workspace</span>
+            }
+            else
+            {
+                <a href="@($"/groups/{_assignment.GroupId}/classroom")">@(_assignment.GroupName ?? $"Group #{_assignment.GroupId}")</a>
+            }
+        </dd>
+
         <dt class="col-sm-3">Due date (UTC)</dt>
         <dd class="col-sm-9">
             @_assignment.DueAtUtc.ToString("yyyy-MM-dd HH:mm")

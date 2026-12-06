@@ -20,7 +20,8 @@ public sealed class HttpQuizGateway : IQuizGateway
     public async Task<QuizListResponse> GetQuizzesAsync(
         string? search,
         QuizStatus? status,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         var url = $"api/quizzes?page={page}";
 
@@ -32,6 +33,11 @@ public sealed class HttpQuizGateway : IQuizGateway
         if (status is { } selected)
         {
             url += $"&status={selected}";
+        }
+
+        if (groupId is > 0)
+        {
+            url += $"&groupId={groupId}";
         }
 
         using var response = await _httpClient.GetAsync(url);

@@ -32,5 +32,10 @@ public sealed class QuizConfiguration : IEntityTypeConfiguration<Quiz>
             .WithMany()
             .HasForeignKey(quiz => quiz.WorkspaceId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        entity.HasOne(quiz => quiz.Group)
+            .WithMany()
+            .HasForeignKey(quiz => quiz.GroupId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

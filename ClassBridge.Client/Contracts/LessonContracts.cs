@@ -19,7 +19,10 @@ public sealed class LessonListItem
 {
     public int Id { get; set; }
 
-    public int GroupId { get; set; }
+    // Null only for lessons created before groups existed.
+    public int? GroupId { get; set; }
+
+    public string? GroupName { get; set; }
 
     public int? SessionId { get; set; }
 

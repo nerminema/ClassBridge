@@ -24,14 +24,16 @@ public class AssignmentsController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<AssignmentListResponse>> GetAssignments(
         [FromQuery] string? search,
-        [FromQuery] int page = 1)
+        [FromQuery] int page = 1,
+        [FromQuery] int? groupId = null)
     {
         try
         {
             var result = await _assignmentService.GetAssignmentsAsync(
                 User,
                 search,
-                page);
+                page,
+                groupId);
 
             return Ok(result);
         }

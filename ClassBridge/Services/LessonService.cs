@@ -102,6 +102,7 @@ public sealed class LessonService
 
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
+        await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
         await ValidateSessionAsync(context, workspaceId, input);
 
         var lesson = new Lesson
@@ -145,6 +146,15 @@ public sealed class LessonService
             return null;
         }
 
+        // An unchanged group may stay even if it was archived since.
+        if (lesson.GroupId != input.GroupId)
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                input.GroupId);
+        }
+
         await ValidateSessionAsync(context, workspaceId, input);
 
         lesson.GroupId = input.GroupId;
@@ -180,6 +190,7 @@ public sealed class LessonService
         {
             Id = lesson.Id,
             GroupId = lesson.GroupId,
+            GroupName = lesson.Group != null ? lesson.Group.Name : null,
             SessionId = lesson.SessionId,
             SessionTitle = lesson.Session != null
                 ? lesson.Session.Title

@@ -20,14 +20,16 @@ public sealed class ServerAssignmentGateway : IAssignmentGateway
 
     public async Task<AssignmentListResponse> GetAssignmentsAsync(
         string? search,
-        int page = 1)
+        int page = 1,
+        int? groupId = null)
     {
         var user = await GetUserAsync();
 
         return await _assignmentService.GetAssignmentsAsync(
             user,
             search,
-            page);
+            page,
+            groupId);
     }
 
     public async Task<AssignmentDetails?> GetAssignmentAsync(int id)
