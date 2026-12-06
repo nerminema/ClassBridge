@@ -177,8 +177,8 @@ public sealed class AttemptReviewService
         }
     }
 
-    // All or nothing.
-    private static decimal AutoScore(QuizQuestion question, QuizAnswerData data)
+    // All or nothing. Also used when a student submits an attempt.
+    internal static decimal AutoScore(QuizQuestion question, QuizAnswerData data)
     {
         var options = question.Options.OrderBy(o => o.SortOrder).ToList();
 
@@ -187,8 +187,12 @@ public sealed class AttemptReviewService
             QuestionType.SingleChoice or QuestionType.MultipleChoice or QuestionType.TrueFalse =>
                 options.Where(o => o.IsCorrect).Select(o => o.Id).ToHashSet()
                     .SetEquals(data.OptionIds ?? []),
+            // An option written "include: word" accepts any answer that
+            // contains the word; any other option must match exactly.
             QuestionType.FillBlank =>
-                options.Any(o => Normalize(o.Text) == Normalize(data.Text)),
+                options.Any(o => IncludeTerm(o.Text) is { } term
+                    ? Contains(data.Text, term)
+                    : Normalize(o.Text) == Normalize(data.Text)),
             QuestionType.Matching =>
                 options.All(o => data.Matches is not null &&
                     data.Matches.TryGetValue(o.Id, out var value) &&
@@ -200,6 +204,49 @@ public sealed class AttemptReviewService
 
         return correct ? question.Points : 0;
     }
+
+    // Written questions: when the model answer has "include: word" lines
+    // and the student's text contains every one of them, the answer gets
+    // full marks without anyone marking it. Null means it needs a person
+    // (no include lines, or one of them is missing).
+    internal static decimal? AutoScoreWritten(
+        QuizQuestion question,
+        QuizAnswerData data)
+    {
+        var terms = IncludeTerms(question.ModelAnswer);
+
+        return terms.Count > 0 && terms.All(term => Contains(data.Text, term))
+            ? question.Points
+            : null;
+    }
+
+    private static List<string> IncludeTerms(string? text) =>
+        (text ?? string.Empty)
+            .Split('\n')
+            .Select(IncludeTerm)
+            .OfType<string>()
+            .ToList();
+
+    // "include: *word*" and "include: word" both mean the word.
+    private static string? IncludeTerm(string? line)
+    {
+        const string prefix = "include:";
+
+        var trimmed = line?.Trim();
+
+        if (trimmed is null ||
+            !trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var term = trimmed[prefix.Length..].Trim().Trim('*').Trim();
+
+        return term.Length == 0 ? null : term;
+    }
+
+    private static bool Contains(string? answer, string term) =>
+        Normalize(answer).Contains(Normalize(term), StringComparison.Ordinal);
 
     private static string Normalize(string? text) =>
         string.Join(' ', (text ?? string.Empty)

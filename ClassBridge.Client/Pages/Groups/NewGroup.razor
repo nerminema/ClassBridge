@@ -16,7 +16,8 @@
 
 <p class="text-muted">
     A group is a class, a subject course or a cohort. You become its
-    teacher; add students and assistants from the Members tab.
+    teacher. Students join by paying through the group link, or you can add
+    students and assistants from the Members tab.
 </p>
 
 @if (_error is not null)
@@ -45,6 +46,49 @@
                        maxlength="500"
                        @bind-Value="_form.Description" />
     </div>
+
+    <fieldset class="card card-body mb-3">
+        <legend class="h5">Joining fee and renewal</legend>
+
+        <p class="text-muted small">
+            Students pay to join through the group link and pay again at every
+            renewal. You get a link as soon as the group is created.
+        </p>
+
+        <div class="mb-3">
+            <label for="fee" class="form-label">Joining fee (EGP)</label>
+            <InputNumber id="fee"
+                         class="form-control"
+                         min="@GroupPricing.MinFeeEgp"
+                         step="1"
+                         @bind-Value="_form.JoinFeeEgp" />
+            <div class="form-text">At least @GroupPricing.MinFeeEgp.ToString("0") EGP. The same fee is charged at each renewal.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="renewalDay" class="form-label">Renewal day of the month</label>
+            <InputSelect id="renewalDay" class="form-select" @bind-Value="_form.RenewalDay">
+                @for (var day = GroupPricing.MinRenewalDay; day <= GroupPricing.MaxRenewalDay; day++)
+                {
+                    <option value="@day">@day</option>
+                }
+            </InputSelect>
+            <div class="form-text">Every student renews on this day, every month.</div>
+        </div>
+
+        <div class="mb-0">
+            <label for="minStudents" class="form-label">Minimum students before you are paid</label>
+            <InputNumber id="minStudents"
+                         class="form-control"
+                         min="1"
+                         max="@GroupPricing.MaxMinStudents"
+                         @bind-Value="_form.MinStudentsForPayout" />
+            <div class="form-text">
+                Payments are collected from the first student, but your earnings
+                are held until this many students have paid.
+            </div>
+        </div>
+    </fieldset>
 
     <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary" disabled="@_saving">

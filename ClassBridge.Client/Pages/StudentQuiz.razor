@@ -1,0 +1,199 @@
+@page "/student/quizzes/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Student")]
+
+@inject IStudentWorkGateway Work
+@inject NavigationManager Navigation
+
+<PageTitle>@(_quiz?.Title ?? "Quiz") - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading quiz...</p>
+}
+else if (_quiz is null)
+{
+    <div class="alert alert-warning" role="alert">
+        @(_loadError ?? "This quiz was not found, or you do not have access to it.")
+    </div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <nav aria-label="Back">
+        <a href="@BackUrl">&larr; Back to the classroom</a>
+    </nav>
+
+    <h1 class="mt-2">@_quiz.Title</h1>
+
+    @if (!string.IsNullOrWhiteSpace(_quiz.Description))
+    {
+        <p>@_quiz.Description</p>
+    }
+
+    <section class="card card-body mb-3" style="max-width: 640px" aria-labelledby="info-heading">
+        <h2 id="info-heading" class="h5">About this quiz</h2>
+
+        <dl class="row mb-0">
+            <dt class="col-6">Open</dt>
+            <dd class="col-6">@Local(_quiz.AvailableFromUtc) to @Local(_quiz.AvailableUntilUtc)</dd>
+
+            <dt class="col-6">Time limit</dt>
+            <dd class="col-6">@(_quiz.DurationMinutes > 0 ? $"{_quiz.DurationMinutes} minutes" : "None")</dd>
+
+            <dt class="col-6">Questions</dt>
+            <dd class="col-6">@_quiz.QuestionCount (@_quiz.TotalPoints.ToString("0.##") points)</dd>
+
+            <dt class="col-6">Pass mark</dt>
+            <dd class="col-6">@_quiz.PassingPercent.ToString("0.##")%</dd>
+
+            <dt class="col-6">Attempts</dt>
+            <dd class="col-6">
+                @_quiz.Attempts.Count of @(_quiz.MaxAttempts is { } max ? max.ToString() : "unlimited") used
+            </dd>
+        </dl>
+    </section>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" style="max-width: 640px" role="alert">@_error</div>
+    }
+
+    @if (_quiz.CanStart)
+    {
+        <button type="button" class="btn btn-primary mb-3" disabled="@_busy" @onclick="StartAsync">
+            @(_busy ? "Opening..." : _quiz.InProgressAttemptId is not null ? "Continue your attempt" : "Start the quiz")
+        </button>
+
+        @if (_quiz.InProgressAttemptId is null && _quiz.DurationMinutes > 0)
+        {
+            <p class="text-muted small">
+                The timer starts as soon as you press the button and does not
+                stop if you close the page.
+            </p>
+        }
+    }
+    else if (_quiz.CannotStartReason is not null)
+    {
+        <div class="alert alert-secondary" style="max-width: 640px" role="status">@_quiz.CannotStartReason</div>
+    }
+
+    @if (_quiz.Attempts.Count > 0)
+    {
+        <section class="card" style="max-width: 640px" aria-labelledby="attempts-heading">
+            <div class="card-header">
+                <h2 id="attempts-heading" class="h5 mb-0">Your attempts</h2>
+            </div>
+
+            <ul class="list-group list-group-flush">
+                @foreach (var attempt in _quiz.Attempts)
+                {
+                    <li class="list-group-item d-flex justify-content-between gap-2" @key="attempt.AttemptId">
+                        <div>
+                            <div class="fw-semibold">Attempt @attempt.AttemptNumber</div>
+                            <div class="small text-muted">Started @Local(attempt.StartedAtUtc)</div>
+                        </div>
+
+                        <div class="text-end">
+                            @if (attempt.Status == AttemptStatus.InProgress)
+                            {
+                                <span class="badge bg-warning text-dark">In progress</span>
+                            }
+                            else if (attempt.ResultPublished)
+                            {
+                                <div class="fw-semibold">
+                                    @(attempt.Score is { } score ? score.ToString("0.##") : "-") / @attempt.MaxScore.ToString("0.##")
+                                </div>
+
+                                @if (attempt.Passed is { } passed)
+                                {
+                                    <span class="badge @(passed ? "bg-success" : "bg-danger")">@(passed ? "Passed" : "Not passed")</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">
+                                    @(attempt.Status == AttemptStatus.AwaitingMarking ? "Submitted - being marked" : "Submitted - result not published yet")
+                                </span>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private StudentQuizView? _quiz;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _loadError;
+
+    private string BackUrl => _quiz is { GroupId: > 0 }
+        ? $"/groups/{_quiz.GroupId}/classroom"
+        : "/groups";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _error = null;
+
+        try
+        {
+            _quiz = await Work.GetQuizAsync(Id);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _quiz = null;
+        }
+        catch (Exception)
+        {
+            _quiz = null;
+            _loadError = "Unable to load the quiz. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Only a click starts an attempt (never page load), so a refresh or
+    // a prerender can not start the timer by accident.
+    private async Task StartAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var attempt = await Work.StartAttemptAsync(Id);
+
+            Navigation.NavigateTo($"/student/attempts/{attempt.AttemptId}");
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to start the quiz. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Local(DateTime utc) =>
+        WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy HH:mm");
+}

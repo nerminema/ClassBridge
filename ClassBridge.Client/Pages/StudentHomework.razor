@@ -1,0 +1,388 @@
+@page "/student/homework/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Student")]
+
+@inject IStudentWorkGateway Work
+
+<PageTitle>@(_homework?.Title ?? "Homework") - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading homework...</p>
+}
+else if (_homework is null)
+{
+    <div class="alert alert-warning" role="alert">
+        @(_loadError ?? "This homework was not found, or you do not have access to it.")
+    </div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <nav aria-label="Back">
+        <a href="@BackUrl">&larr; Back to the classroom</a>
+    </nav>
+
+    <h1 class="mt-2">@_homework.Title</h1>
+
+    <p class="text-muted">
+        Due @Local(_homework.DueAtUtc) - max score @_homework.MaxScore.ToString("0.##")
+    </p>
+
+    @if (!string.IsNullOrWhiteSpace(_homework.Instructions))
+    {
+        <section class="card card-body mb-3" style="max-width: 760px" aria-labelledby="instructions-heading">
+            <h2 id="instructions-heading" class="h5">Instructions</h2>
+            <div style="white-space: pre-wrap">@_homework.Instructions</div>
+        </section>
+    }
+
+    @if (_homework.GradePublished)
+    {
+        <div class="alert alert-success" style="max-width: 760px" role="status">
+            <h2 class="h5">Your grade</h2>
+            <p class="mb-1">
+                @(_homework.Score is { } score ? score.ToString("0.##") : "-") / @_homework.MaxScore.ToString("0.##")
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(_homework.Feedback))
+            {
+                <div style="white-space: pre-wrap">@_homework.Feedback</div>
+            }
+        </div>
+    }
+    else if (_homework.SubmittedAtUtc is not null)
+    {
+        <div class="alert @(_homework.WasLate ? "alert-warning" : "alert-info")" style="max-width: 760px" role="status">
+            You handed this in on @Local(_homework.SubmittedAtUtc.Value)@(_homework.WasLate ? " (late)" : "").
+            Your teacher has not published a grade yet.
+        </div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" style="max-width: 760px" role="alert">@_error</div>
+    }
+
+    @if (_homework.CanSubmit)
+    {
+        @if (_homework.IsPastDue)
+        {
+            <div class="alert alert-warning" style="max-width: 760px" role="status">
+                The deadline has passed. Late work is accepted
+                @(_homework.LatePenaltyPercent > 0
+                    ? $"with a {_homework.LatePenaltyPercent}% penalty."
+                    : "for this homework.")
+            </div>
+        }
+
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync" style="max-width: 760px">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+
+            <div class="mb-3">
+                <label for="response" class="form-label">
+                    @(_homework.SubmittedAtUtc is null ? "Your answer" : "Your answer (you can change it until it is graded)")
+                </label>
+                <InputTextArea id="response"
+                               class="form-control"
+                               rows="10"
+                               maxlength="8000"
+                               @bind-Value="_form.ResponseText" />
+            </div>
+
+            <fieldset class="mb-3">
+                <legend class="form-label fs-6">Attachments (optional)</legend>
+
+                @if (_homework.MyFiles.Count > 0)
+                {
+                    <ul class="list-group mb-2">
+                        @foreach (var file in _homework.MyFiles)
+                        {
+                            var removed = _removedIds.Contains(file.Id);
+
+                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2" @key="file.Id">
+                                <span class="@(removed ? "text-decoration-line-through text-muted" : "")">
+                                    @if (removed)
+                                    {
+                                        @file.FileName
+                                    }
+                                    else
+                                    {
+                                        <a href="@FileUrl(file.Id)">@file.FileName</a>
+                                    }
+                                    <span class="small text-muted">(@Size(file.SizeBytes))</span>
+                                </span>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        @onclick="() => ToggleRemoved(file.Id)">
+                                    @(removed ? "Keep" : "Remove")
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                @if (_newFiles.Count > 0)
+                {
+                    <ul class="list-group mb-2">
+                        @foreach (var file in _newFiles)
+                        {
+                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2" @key="file">
+                                <span>
+                                    @file.Name
+                                    <span class="small text-muted">(@Size(file.Size))</span>
+                                </span>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger"
+                                        aria-label="@($"Remove {file.Name}")"
+                                        @onclick="() => _newFiles.Remove(file)">
+                                    Remove
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                @if (SlotsUsed < HomeworkFileLimits.MaxFiles)
+                {
+                    <InputFile @key="_inputKey"
+                               class="form-control"
+                               multiple
+                               accept="@HomeworkFileLimits.AcceptAttribute"
+                               OnChange="OnFilesSelected" />
+                }
+
+                <div class="form-text">
+                    Up to @HomeworkFileLimits.MaxFiles files, 10 MB each:
+                    PDF, Word, PowerPoint, Excel, text, CSV, images or ZIP.
+                </div>
+
+                @if (_fileError is not null)
+                {
+                    <div class="text-danger small mt-1" role="alert">@_fileError</div>
+                }
+            </fieldset>
+
+            <button type="submit" class="btn btn-primary" disabled="@_busy">
+                @(_busy ? "Submitting..." : _homework.SubmittedAtUtc is null ? "Submit homework" : "Resubmit homework")
+            </button>
+        </EditForm>
+    }
+    else
+    {
+        @if (_homework.CannotSubmitReason is not null && !_homework.GradePublished)
+        {
+            <div class="alert alert-secondary" style="max-width: 760px" role="status">@_homework.CannotSubmitReason</div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_homework.MyResponse) || _homework.MyFiles.Count > 0)
+        {
+            <section class="card card-body" style="max-width: 760px" aria-labelledby="mine-heading">
+                <h2 id="mine-heading" class="h5">Your answer</h2>
+
+                @if (!string.IsNullOrWhiteSpace(_homework.MyResponse))
+                {
+                    <div style="white-space: pre-wrap">@_homework.MyResponse</div>
+                }
+
+                @if (_homework.MyFiles.Count > 0)
+                {
+                    <ul class="mb-0 mt-2">
+                        @foreach (var file in _homework.MyFiles)
+                        {
+                            <li @key="file.Id">
+                                <a href="@FileUrl(file.Id)">@file.FileName</a>
+                                <span class="small text-muted">(@Size(file.SizeBytes))</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private readonly SubmitHomeworkRequest _form = new();
+    private StudentHomeworkView? _homework;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _loadError;
+
+    private string BackUrl => _homework is { GroupId: > 0 }
+        ? $"/groups/{_homework.GroupId}/classroom"
+        : "/groups";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        _error = null;
+
+        try
+        {
+            _homework = await Work.GetHomeworkAsync(Id);
+            _form.ResponseText = _homework?.MyResponse ?? string.Empty;
+            _newFiles.Clear();
+            _removedIds.Clear();
+            _fileError = null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _homework = null;
+        }
+        catch (Exception)
+        {
+            _homework = null;
+            _loadError = "Unable to load the homework. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private readonly List<IBrowserFile> _newFiles = [];
+    private readonly HashSet<int> _removedIds = [];
+    private int _inputKey;
+    private string? _fileError;
+
+    // Files that will be attached after this submit: the kept ones plus
+    // the new ones.
+    private int SlotsUsed =>
+        (_homework?.MyFiles.Count(file => !_removedIds.Contains(file.Id)) ?? 0) +
+        _newFiles.Count;
+
+    private void ToggleRemoved(int fileId)
+    {
+        if (!_removedIds.Add(fileId))
+        {
+            _removedIds.Remove(fileId);
+        }
+    }
+
+    private void OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        _fileError = null;
+
+        foreach (var file in e.GetMultipleFiles(HomeworkFileLimits.MaxFiles))
+        {
+            var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+            if (!HomeworkFileLimits.AllowedExtensions.Contains(extension))
+            {
+                _fileError = $"{file.Name}: this file type is not allowed.";
+                continue;
+            }
+
+            if (file.Size == 0)
+            {
+                _fileError = $"{file.Name} is empty.";
+                continue;
+            }
+
+            if (file.Size > HomeworkFileLimits.MaxFileBytes)
+            {
+                _fileError = $"{file.Name} is larger than 10 MB.";
+                continue;
+            }
+
+            if (SlotsUsed >= HomeworkFileLimits.MaxFiles)
+            {
+                _fileError =
+                    $"You can attach at most {HomeworkFileLimits.MaxFiles} files.";
+                break;
+            }
+
+            _newFiles.Add(file);
+        }
+
+        // A new key empties the file box so the same file can be chosen
+        // again after removing it.
+        _inputKey++;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || _homework is null)
+        {
+            return;
+        }
+
+        _error = null;
+
+        if (string.IsNullOrWhiteSpace(_form.ResponseText) && SlotsUsed == 0)
+        {
+            _error = "Write an answer or attach a file before submitting.";
+            return;
+        }
+
+        _busy = true;
+
+        var uploads = new List<HomeworkUpload>();
+
+        try
+        {
+            foreach (var file in _newFiles)
+            {
+                uploads.Add(new HomeworkUpload
+                {
+                    FileName = file.Name,
+                    Content = file.OpenReadStream(HomeworkFileLimits.MaxFileBytes)
+                });
+            }
+
+            _form.KeepFileIds = _homework.MyFiles
+                .Where(file => !_removedIds.Contains(file.Id))
+                .Select(file => file.Id)
+                .ToList();
+
+            _homework = await Work.SubmitHomeworkAsync(Id, _form, uploads);
+
+            _newFiles.Clear();
+            _removedIds.Clear();
+            _fileError = null;
+            _form.ResponseText = _homework.MyResponse ?? string.Empty;
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to submit your homework. Please try again.";
+        }
+        finally
+        {
+            foreach (var upload in uploads)
+            {
+                await upload.Content.DisposeAsync();
+            }
+
+            _busy = false;
+        }
+    }
+
+    private static string FileUrl(int fileId) =>
+        $"/api/student/homework-files/{fileId}";
+
+    private static string Size(long bytes) =>
+        bytes < 1024 * 1024
+            ? $"{Math.Max(1, bytes / 1024)} KB"
+            : $"{bytes / 1024d / 1024d:0.#} MB";
+
+    private static string Local(DateTime utc) =>
+        WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy HH:mm");
+}

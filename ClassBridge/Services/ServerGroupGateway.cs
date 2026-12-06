@@ -11,14 +11,31 @@ namespace ClassBridge.Services;
 public sealed class ServerGroupGateway : IGroupGateway
 {
     private readonly GroupService _groupService;
+    private readonly GroupJoinService _joinService;
+    private readonly QuizResultsService _resultsService;
     private readonly AuthenticationStateProvider _authenticationState;
 
     public ServerGroupGateway(
         GroupService groupService,
+        GroupJoinService joinService,
+        QuizResultsService resultsService,
         AuthenticationStateProvider authenticationState)
     {
         _groupService = groupService;
+        _joinService = joinService;
+        _resultsService = resultsService;
         _authenticationState = authenticationState;
+    }
+
+    public async Task<PublishQuizResultsResult> PublishQuizResultsAsync(
+        int groupId,
+        int quizId)
+    {
+        return await _resultsService.PublishAsync(
+                   await GetUserAsync(),
+                   groupId,
+                   quizId)
+               ?? throw new KeyNotFoundException("Quiz not found.");
     }
 
     public async Task<List<GroupCard>> GetMyGroupsAsync()
@@ -113,11 +130,74 @@ public sealed class ServerGroupGateway : IGroupGateway
         }
     }
 
+    public async Task<List<GroupOption>> GetTransferTargetsAsync(int groupId)
+    {
+        return await _groupService.GetTransferTargetsAsync(
+                   await GetUserAsync(),
+                   groupId)
+               ?? [];
+    }
+
+    public async Task TransferStudentAsync(
+        int groupId,
+        string studentUserId,
+        TransferMemberRequest request)
+    {
+        if (!await _groupService.TransferStudentAsync(
+                await GetUserAsync(),
+                groupId,
+                studentUserId,
+                request))
+        {
+            throw new KeyNotFoundException("Group not found.");
+        }
+    }
+
     public async Task<ClassroomResponse?> GetClassroomAsync(int groupId)
     {
         return await _groupService.GetClassroomAsync(
             await GetUserAsync(),
             groupId);
+    }
+
+    public async Task<GroupJoinInfo?> GetJoinInfoAsync(string token)
+    {
+        return await _joinService.GetJoinInfoAsync(
+            await GetUserAsync(),
+            token);
+    }
+
+    public async Task<GroupJoinResult> JoinAsync(string token)
+    {
+        return await _joinService.JoinAsync(await GetUserAsync(), token)
+            ?? throw new KeyNotFoundException("Group not found.");
+    }
+
+    public async Task<GroupJoinResult> RenewAsync(int groupId)
+    {
+        return await _joinService.RenewAsync(await GetUserAsync(), groupId)
+            ?? throw new KeyNotFoundException("Group not found.");
+    }
+
+    public async Task<GroupDetails> RegenerateJoinLinkAsync(int groupId)
+    {
+        var user = await GetUserAsync();
+
+        if (!await _joinService.RegenerateLinkAsync(user, groupId))
+        {
+            throw new KeyNotFoundException("Group not found.");
+        }
+
+        return await _groupService.GetGroupAsync(user, groupId)
+            ?? throw new KeyNotFoundException("Group not found.");
+    }
+
+    public async Task<GroupEarnings> GetEarningsAsync(int groupId)
+    {
+        return await _joinService.GetEarningsAsync(
+                await GetUserAsync(),
+                groupId)
+            ?? throw new KeyNotFoundException("Group not found.");
     }
 
     private async Task<ClaimsPrincipal> GetUserAsync()

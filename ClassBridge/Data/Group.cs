@@ -26,6 +26,22 @@ public class Group
     // Archived groups are read-only and hidden from pickers.
     public bool IsArchived { get; set; }
 
+    // What a student pays to join, and again at every renewal (EGP).
+    public decimal JoinFeeEgp { get; set; } = GroupPricing.MinFeeEgp;
+
+    // Day of the month (1-28) when every student's subscription renews.
+    public int RenewalDay { get; set; } = 1;
+
+    // The teacher's earnings stay on hold until this many students have
+    // paid. Once reached, PayoutUnlockedAtUtc is set and stays set.
+    public int MinStudentsForPayout { get; set; } = 1;
+
+    public DateTime? PayoutUnlockedAtUtc { get; set; }
+
+    // The secret in the group link (/join/{token}). Anyone signed in as a
+    // student who has it can pay and join, so the teacher can replace it.
+    public string JoinToken { get; set; } = string.Empty;
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }
@@ -52,4 +68,8 @@ public class GroupMember
     public GroupMemberStatus Status { get; set; } = GroupMemberStatus.Active;
 
     public DateTime JoinedAtUtc { get; set; } = DateTime.UtcNow;
+
+    // Students only: access is paid up to this moment (the next renewal
+    // day). Staff have no subscription, so it stays null for them.
+    public DateTime? PaidUntilUtc { get; set; }
 }

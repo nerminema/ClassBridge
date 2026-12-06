@@ -211,6 +211,14 @@ else
                                         </button>
                                     }
 
+                                    @if (member.Role == GroupRole.Student && _targets.Count > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                                                @onclick="() => StartTransfer(member)">
+                                            Transfer
+                                        </button>
+                                    }
+
                                     @if (member.CanManage)
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy"
@@ -224,6 +232,47 @@ else
                                         </button>
                                     }
                                 }
+                            </div>
+                        }
+
+                        @if (_transferring?.UserId == member.UserId)
+                        {
+                            <div class="card-footer">
+                                <label for="transfer-target" class="form-label small mb-1">
+                                    Move @member.Name to
+                                </label>
+
+                                <div class="d-flex gap-2">
+                                    <select id="transfer-target"
+                                            class="form-select form-select-sm"
+                                            @bind="_targetGroupId"
+                                            disabled="@_busy">
+                                        <option value="0">Choose a group</option>
+                                        @foreach (var target in _targets)
+                                        {
+                                            <option value="@target.Id">@target.Name</option>
+                                        }
+                                    </select>
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-primary"
+                                            disabled="@(_busy || _targetGroupId == 0)"
+                                            @onclick="() => TransferAsync(member)">
+                                        Move
+                                    </button>
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            disabled="@_busy"
+                                            @onclick="() => _transferring = null">
+                                        Cancel
+                                    </button>
+                                </div>
+
+                                <div class="form-text">
+                                    Their paid time moves with them, so they do not
+                                    pay again. They renew in the new group when it ends.
+                                </div>
                             </div>
                         }
                     </div>
@@ -261,6 +310,7 @@ else
     {
         await LoadMembersAsync();
         await LoadCandidatesAsync();
+        await LoadTransferTargetsAsync();
     }
 
     private async Task LoadMembersAsync()
@@ -406,6 +456,83 @@ else
     {
         await LoadMembersAsync();
         await LoadCandidatesAsync();
+    }
+
+    private List<GroupOption> _targets = [];
+    private GroupMemberItem? _transferring;
+    private int _targetGroupId;
+
+    // Groups a student can be moved to (where this user is also staff).
+    private async Task LoadTransferTargetsAsync()
+    {
+        if (!IsStaff || Group?.IsArchived != false)
+        {
+            _targets = [];
+            return;
+        }
+
+        try
+        {
+            _targets = await Groups.GetTransferTargetsAsync(Id);
+        }
+        catch (Exception)
+        {
+            _targets = [];
+        }
+    }
+
+    private void StartTransfer(GroupMemberItem member)
+    {
+        _transferring = member;
+        _targetGroupId = 0;
+        _error = null;
+        _message = null;
+    }
+
+    private async Task TransferAsync(GroupMemberItem member)
+    {
+        var target = _targets.FirstOrDefault(group => group.Id == _targetGroupId);
+
+        if (target is null ||
+            !await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Move {member.Name} to {target.Name}? They leave this group and keep their paid time."))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await Groups.TransferStudentAsync(
+                Id,
+                member.UserId,
+                new TransferMemberRequest { TargetGroupId = target.Id });
+
+            _message = $"{member.Name} was moved to {target.Name}.";
+            _transferring = null;
+
+            await ReloadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You are not allowed to move this student.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to move the student. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private bool HasActions(GroupMemberItem member) =>

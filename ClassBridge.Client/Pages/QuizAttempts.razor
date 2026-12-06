@@ -145,8 +145,8 @@ else
                                             <tr>
                                                 <th scope="col">Attempt</th>
                                                 <th scope="col">Status</th>
-                                                <th scope="col">Started (UTC)</th>
-                                                <th scope="col">Submitted (UTC)</th>
+                                                <th scope="col">Started</th>
+                                                <th scope="col">Submitted</th>
                                                 <th scope="col">Score</th>
                                                 <th scope="col">Result</th>
                                             </tr>
@@ -163,8 +163,8 @@ else
                                                         }
                                                     </td>
                                                     <td>@AttemptStatusName(attempt.Status)</td>
-                                                    <td>@attempt.StartedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
-                                                    <td>@(attempt.SubmittedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+                                                    <td>@WorkspaceTime.ToLocal(attempt.StartedAtUtc).ToString("yyyy-MM-dd HH:mm")</td>
+                                                    <td>@(attempt.SubmittedAtUtc is { } submittedAt ? WorkspaceTime.ToLocal(submittedAt).ToString("yyyy-MM-dd HH:mm") : "-")</td>
                                                     <td>
                                                         @(attempt.Score is { } s
                                                             ? $"{s:0.##} / {attempt.MaxScore:0.##} ({attempt.Percent:0.#}%)"

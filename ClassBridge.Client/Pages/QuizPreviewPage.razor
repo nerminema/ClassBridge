@@ -38,8 +38,8 @@ else
             <h2 class="h4" dir="auto">@quiz.Title</h2>
             <p dir="auto" style="white-space: pre-wrap;">@quiz.Description</p>
             <p class="mb-1">
-                Available (UTC): @quiz.AvailableFromUtc.ToString("yyyy-MM-dd HH:mm")
-                to @quiz.AvailableUntilUtc.ToString("yyyy-MM-dd HH:mm")
+                Available: @WorkspaceTime.ToLocal(quiz.AvailableFromUtc).ToString("yyyy-MM-dd HH:mm")
+                to @WorkspaceTime.ToLocal(quiz.AvailableUntilUtc).ToString("yyyy-MM-dd HH:mm")
             </p>
             <p class="mb-0">
                 Duration: @quiz.DurationMinutes min

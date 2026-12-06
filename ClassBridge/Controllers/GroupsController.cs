@@ -16,10 +16,17 @@ namespace ClassBridge.Controllers;
 public class GroupsController : ControllerBase
 {
     private readonly GroupService _groupService;
+    private readonly GroupJoinService _joinService;
+    private readonly QuizResultsService _resultsService;
 
-    public GroupsController(GroupService groupService)
+    public GroupsController(
+        GroupService groupService,
+        GroupJoinService joinService,
+        QuizResultsService resultsService)
     {
         _groupService = groupService;
+        _joinService = joinService;
+        _resultsService = resultsService;
     }
 
     [HttpGet]
@@ -130,6 +137,30 @@ public class GroupsController : ControllerBase
                 : NotFound());
     }
 
+    [HttpGet("{id:int}/transfer-targets")]
+    public Task<IActionResult> GetTransferTargets(int id)
+    {
+        return RunAsync(async () =>
+        {
+            var groups = await _groupService.GetTransferTargetsAsync(User, id);
+
+            return groups is null ? NotFound() : Ok(groups);
+        });
+    }
+
+    [HttpPost("{id:int}/members/{userId}/transfer")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> TransferStudent(
+        int id,
+        string userId,
+        [FromBody] TransferMemberRequest request)
+    {
+        return RunAsync(async () =>
+            await _groupService.TransferStudentAsync(User, id, userId, request)
+                ? NoContent()
+                : NotFound());
+    }
+
     [HttpPost("{id:int}/members/{userId}/{memberAction}")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> ApplyAction(
@@ -144,6 +175,83 @@ public class GroupsController : ControllerBase
                 : Problem(
                     detail: "That action is not allowed for this member.",
                     statusCode: StatusCodes.Status400BadRequest));
+    }
+
+    // The group link. Anyone signed in may look; the service decides
+    // whether this person can join.
+    [HttpGet("join/{token}")]
+    public Task<IActionResult> GetJoinInfo(string token)
+    {
+        return RunAsync(async () =>
+        {
+            var info = await _joinService.GetJoinInfoAsync(User, token);
+
+            return info is null ? NotFound() : Ok(info);
+        });
+    }
+
+    [HttpPost("join/{token}")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Join(string token)
+    {
+        return RunAsync(async () =>
+        {
+            var result = await _joinService.JoinAsync(User, token);
+
+            return result is null ? NotFound() : Ok(result);
+        });
+    }
+
+    [HttpPost("{id:int}/renew")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Renew(int id)
+    {
+        return RunAsync(async () =>
+        {
+            var result = await _joinService.RenewAsync(User, id);
+
+            return result is null ? NotFound() : Ok(result);
+        });
+    }
+
+    [HttpPost("{id:int}/quizzes/{quizId:int}/publish-results")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> PublishQuizResults(int id, int quizId)
+    {
+        return RunAsync(async () =>
+        {
+            var result = await _resultsService.PublishAsync(User, id, quizId);
+
+            return result is null ? NotFound() : Ok(result);
+        });
+    }
+
+    [HttpPost("{id:int}/join-link/regenerate")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> RegenerateJoinLink(int id)
+    {
+        return RunAsync(async () =>
+        {
+            if (!await _joinService.RegenerateLinkAsync(User, id))
+            {
+                return NotFound();
+            }
+
+            var group = await _groupService.GetGroupAsync(User, id);
+
+            return group is null ? NotFound() : Ok(group);
+        });
+    }
+
+    [HttpGet("{id:int}/earnings")]
+    public Task<IActionResult> GetEarnings(int id)
+    {
+        return RunAsync(async () =>
+        {
+            var earnings = await _joinService.GetEarningsAsync(User, id);
+
+            return earnings is null ? NotFound() : Ok(earnings);
+        });
     }
 
     [HttpGet("{id:int}/classroom")]

@@ -322,6 +322,68 @@ public sealed class MaterialService
             material.ContentType);
     }
 
+    // A student opens a published material of a lesson in a group they
+    // are paid up in. Null when anything does not match.
+    public async Task<MaterialDownload?> OpenForStudentAsync(
+        ClaimsPrincipal user,
+        int id)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var material = await context.LessonMaterials
+            .AsNoTracking()
+            .Where(item =>
+                item.Id == id &&
+                item.IsPublished &&
+                !item.Lesson.IsArchived)
+            .Select(item => new
+            {
+                item.WorkspaceId,
+                item.StoredFileName,
+                item.FileName,
+                item.ContentType,
+                GroupId = item.Lesson.GroupId
+            })
+            .FirstOrDefaultAsync();
+
+        if (material is null)
+        {
+            return null;
+        }
+
+        if (await StudentAccess.ResolveAsync(
+                context,
+                user,
+                material.WorkspaceId,
+                material.GroupId) is null)
+        {
+            return null;
+        }
+
+        var fullPath = GetFullPath(
+            material.WorkspaceId,
+            material.StoredFileName);
+
+        if (!File.Exists(fullPath))
+        {
+            return null;
+        }
+
+        var stream = new FileStream(
+            fullPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 81920,
+            useAsync: true);
+
+        return new MaterialDownload(
+            stream,
+            material.FileName,
+            material.ContentType);
+    }
+
     // Copies the upload to disk and enforces the size limit while
     // copying, so an oversized file is never fully stored.
     private static async Task<long> SaveFileAsync(

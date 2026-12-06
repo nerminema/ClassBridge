@@ -90,7 +90,11 @@ public sealed class GroupService
             WorkspaceId = workspaceId,
             OwnerUserId = userId,
             Name = input.Name,
-            Description = input.Description
+            Description = input.Description,
+            JoinFeeEgp = input.JoinFeeEgp,
+            RenewalDay = input.RenewalDay,
+            MinStudentsForPayout = input.MinStudentsForPayout,
+            JoinToken = GroupBilling.NewJoinToken()
         };
 
         group.Members.Add(new GroupMember
@@ -126,7 +130,7 @@ public sealed class GroupService
             return null;
         }
 
-        return await context.Groups
+        var details = await context.Groups
             .AsNoTracking()
             .Where(group => group.Id == groupId)
             .Select(group => new GroupDetails
@@ -139,9 +143,40 @@ public sealed class GroupService
                 MyRole = viewer.Role,
                 IsOwner = group.OwnerUserId == userId,
                 MemberCount = group.Members.Count(member =>
-                    member.Status == GroupMemberStatus.Active)
+                    member.Status == GroupMemberStatus.Active),
+                JoinFeeEgp = group.JoinFeeEgp,
+                RenewalDay = group.RenewalDay,
+                MinStudentsForPayout = group.MinStudentsForPayout,
+
+                // Only the owner gets the link.
+                JoinPath = group.OwnerUserId == userId
+                    ? "/join/" + group.JoinToken
+                    : null
             })
             .FirstOrDefaultAsync();
+
+        if (details is null)
+        {
+            return null;
+        }
+
+        var now = DateTime.UtcNow;
+
+        details.NextRenewalUtc =
+            GroupBilling.NextRenewalAfter(now, details.RenewalDay);
+
+        if (viewer.Role == GroupRole.Student)
+        {
+            details.PaidUntilUtc = viewer.PaidUntilUtc;
+            details.SubscriptionExpired = GroupBilling.IsLapsed(
+                viewer.Role,
+                viewer.PaidUntilUtc,
+                now);
+            details.CanRenew =
+                GroupBilling.CanRenew(viewer.PaidUntilUtc, now);
+        }
+
+        return details;
     }
 
     // Group settings: only the owner.
@@ -169,9 +204,19 @@ public sealed class GroupService
             throw new UnauthorizedAccessException();
         }
 
+        var now = DateTime.UtcNow;
+
+        // A new fee only applies to future payments; a new renewal day
+        // only moves future renewals. Paid periods that exist stay as is.
         group.Name = input.Name;
         group.Description = input.Description;
-        group.UpdatedAtUtc = DateTime.UtcNow;
+        group.JoinFeeEgp = input.JoinFeeEgp;
+        group.RenewalDay = input.RenewalDay;
+        group.MinStudentsForPayout = input.MinStudentsForPayout;
+        group.UpdatedAtUtc = now;
+
+        // Lowering the minimum can release earnings straight away.
+        await GroupBilling.RefreshPayoutUnlockAsync(context, group, now);
 
         await context.SaveChangesAsync();
 
@@ -414,6 +459,14 @@ public sealed class GroupService
                 member.GroupId == groupId &&
                 member.UserId == targetId);
 
+        // A student the teacher adds by hand is covered until the next
+        // renewal day, then pays like everyone else. Assistants don't pay.
+        var now = DateTime.UtcNow;
+
+        DateTime? paidUntil = request.Role == GroupRole.Student
+            ? GroupBilling.NextRenewalAfter(now, group.RenewalDay)
+            : null;
+
         if (existing is null)
         {
             context.GroupMembers.Add(new GroupMember
@@ -421,7 +474,8 @@ public sealed class GroupService
                 GroupId = groupId,
                 UserId = targetId,
                 Role = request.Role,
-                Status = GroupMemberStatus.Active
+                Status = GroupMemberStatus.Active,
+                PaidUntilUtc = paidUntil
             });
         }
         else
@@ -439,7 +493,8 @@ public sealed class GroupService
                 default:
                     existing.Role = request.Role;
                     existing.Status = GroupMemberStatus.Active;
-                    existing.JoinedAtUtc = DateTime.UtcNow;
+                    existing.JoinedAtUtc = now;
+                    existing.PaidUntilUtc = paidUntil;
                     break;
             }
         }
@@ -447,6 +502,180 @@ public sealed class GroupService
         await context.SaveChangesAsync();
 
         return true;
+    }
+
+    // Groups a student of this group can be moved to: the other open
+    // groups of the same workspace where the viewer is teacher or
+    // assistant. Null when the viewer is not staff of this group.
+    public async Task<List<GroupOption>?> GetTransferTargetsAsync(
+        ClaimsPrincipal user,
+        int groupId)
+    {
+        var userId = GetUserId(user);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var source = await FindStaffGroupAsync(context, groupId, userId);
+
+        if (source is null)
+        {
+            return null;
+        }
+
+        return await context.GroupMembers
+            .AsNoTracking()
+            .Where(member =>
+                member.UserId == userId &&
+                member.Status == GroupMemberStatus.Active &&
+                (member.Role == GroupRole.Teacher ||
+                 member.Role == GroupRole.Assistant) &&
+                member.GroupId != groupId &&
+                member.Group.WorkspaceId == source.WorkspaceId &&
+                !member.Group.IsArchived)
+            .OrderBy(member => member.Group.Name)
+            .Select(member => new GroupOption
+            {
+                Id = member.GroupId,
+                Name = member.Group.Name
+            })
+            .ToListAsync();
+    }
+
+    // Moves an active student from this group to another one. Only a
+    // teacher or assistant of BOTH groups can do it. The student keeps the
+    // period they already paid for and renews in the new group when it
+    // ends. Both changes are saved together.
+    public async Task<bool> TransferStudentAsync(
+        ClaimsPrincipal user,
+        int groupId,
+        string studentUserId,
+        TransferMemberRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var userId = GetUserId(user);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var source = await FindStaffGroupAsync(context, groupId, userId);
+
+        if (source is null)
+        {
+            return false;
+        }
+
+        if (request.TargetGroupId == groupId)
+        {
+            throw new ValidationException(
+                "The student is already in this group.");
+        }
+
+        var target = await FindStaffGroupAsync(
+            context,
+            request.TargetGroupId,
+            userId);
+
+        // Not staff there, a different workspace or an archived group all
+        // look the same: the group is not on the list.
+        if (target is null ||
+            target.WorkspaceId != source.WorkspaceId ||
+            target.IsArchived)
+        {
+            throw new ValidationException(
+                "You can only move students to another open group you teach or assist.");
+        }
+
+        var from = await context.GroupMembers
+            .FirstOrDefaultAsync(member =>
+                member.GroupId == groupId &&
+                member.UserId == studentUserId &&
+                member.Role == GroupRole.Student &&
+                member.Status == GroupMemberStatus.Active);
+
+        if (from is null)
+        {
+            throw new ValidationException(
+                "Only active students can be moved to another group.");
+        }
+
+        var to = await context.GroupMembers
+            .FirstOrDefaultAsync(member =>
+                member.GroupId == request.TargetGroupId &&
+                member.UserId == studentUserId);
+
+        var now = DateTime.UtcNow;
+
+        // The time already paid for, or a later one left over from an
+        // earlier stay in the new group.
+        var paidUntil = Later(from.PaidUntilUtc, to?.PaidUntilUtc);
+
+        if (to is null)
+        {
+            context.GroupMembers.Add(new GroupMember
+            {
+                GroupId = request.TargetGroupId,
+                UserId = studentUserId,
+                Role = GroupRole.Student,
+                Status = GroupMemberStatus.Active,
+                JoinedAtUtc = now,
+                PaidUntilUtc = paidUntil
+            });
+        }
+        else
+        {
+            switch (to.Status)
+            {
+                case GroupMemberStatus.Active:
+                    throw new ValidationException(
+                        "This student is already a member of that group.");
+
+                case GroupMemberStatus.Banned:
+                    throw new ValidationException(
+                        "This student is banned from that group. Unban them there first.");
+
+                default:
+                    to.Role = GroupRole.Student;
+                    to.Status = GroupMemberStatus.Active;
+                    to.JoinedAtUtc = now;
+                    to.PaidUntilUtc = paidUntil;
+                    break;
+            }
+        }
+
+        // Out of the old group. The paid period moved with them, so it is
+        // cleared here and cannot be used twice.
+        from.Status = GroupMemberStatus.Removed;
+        from.PaidUntilUtc = null;
+
+        await context.SaveChangesAsync();
+
+        return true;
+    }
+
+    private static DateTime? Later(DateTime? first, DateTime? second) =>
+        first is null ? second
+        : second is null ? first
+        : first > second ? first : second;
+
+    // The group, when the user is an active teacher or assistant of it
+    // and it is open. Null otherwise.
+    private static async Task<Group?> FindStaffGroupAsync(
+        ApplicationDbContext context,
+        int groupId,
+        string userId)
+    {
+        return await context.Groups
+            .AsNoTracking()
+            .FirstOrDefaultAsync(group =>
+                group.Id == groupId &&
+                !group.IsArchived &&
+                group.Members.Any(member =>
+                    member.UserId == userId &&
+                    member.Status == GroupMemberStatus.Active &&
+                    (member.Role == GroupRole.Teacher ||
+                     member.Role == GroupRole.Assistant)));
     }
 
     // Make or remove an assistant, remove, ban or unban a member.
@@ -560,6 +789,16 @@ public sealed class GroupService
         }
 
         var isStaff = GroupAccess.IsStaff(viewer.Role);
+
+        // A student whose paid period ended sees an empty classroom until
+        // they renew. The page shows the renew button instead.
+        if (GroupBilling.IsLapsed(
+                viewer.Role,
+                viewer.PaidUntilUtc,
+                DateTime.UtcNow))
+        {
+            return new ClassroomResponse();
+        }
 
         var workspaceId = await context.Groups
             .Where(group => group.Id == groupId)
@@ -757,7 +996,15 @@ public sealed class GroupService
             Name = (request.Name ?? string.Empty).Trim(),
             Description = string.IsNullOrWhiteSpace(request.Description)
                 ? null
-                : request.Description.Trim()
+                : request.Description.Trim(),
+
+            // Whole piastres only; the range check below sees the rounded fee.
+            JoinFeeEgp = Math.Round(
+                request.JoinFeeEgp,
+                2,
+                MidpointRounding.AwayFromZero),
+            RenewalDay = request.RenewalDay,
+            MinStudentsForPayout = request.MinStudentsForPayout
         };
 
         Validator.ValidateObject(

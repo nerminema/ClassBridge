@@ -1,0 +1,1202 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Text.Json;
+using ClassBridge.Client.Contracts;
+using ClassBridge.Data;
+using ClassBridge.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClassBridge.Services;
+
+// The student's side of a group: read lessons, hand in homework and take
+// quizzes. Every call checks that the student is a paid-up member of the
+// group the work belongs to, and nothing here returns a correct answer or
+// another student's work.
+public sealed class StudentWorkService
+{
+    // Slack for a slow network when an attempt is sent just at the deadline.
+    internal static readonly TimeSpan Grace = TimeSpan.FromSeconds(15);
+
+    private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
+    private readonly HomeworkFileStorage _files;
+
+    public StudentWorkService(
+        IDbContextFactory<ApplicationDbContext> contextFactory,
+        HomeworkFileStorage files)
+    {
+        _contextFactory = contextFactory;
+        _files = files;
+    }
+
+    // ---------------------------------------------------------------
+    // Lessons
+    // ---------------------------------------------------------------
+
+    // Null when the lesson does not exist or the student may not see it.
+    public async Task<StudentLessonView?> GetLessonAsync(
+        ClaimsPrincipal user,
+        int lessonId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var lesson = await context.Lessons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == lessonId &&
+                !item.IsArchived);
+
+        if (lesson is null ||
+            await StudentAccess.ResolveAsync(
+                context,
+                user,
+                lesson.WorkspaceId,
+                lesson.GroupId) is null)
+        {
+            return null;
+        }
+
+        var materials = await context.LessonMaterials
+            .AsNoTracking()
+            .Where(item =>
+                item.LessonId == lessonId &&
+                item.IsPublished)
+            .OrderBy(item => item.UploadedAtUtc)
+            .ThenBy(item => item.Id)
+            .Select(item => new StudentMaterialItem
+            {
+                Id = item.Id,
+                Title = item.Title,
+                FileName = item.FileName,
+                ContentType = item.ContentType,
+                SizeBytes = item.SizeBytes
+            })
+            .ToListAsync();
+
+        return new StudentLessonView
+        {
+            Id = lesson.Id,
+            GroupId = lesson.GroupId ?? 0,
+            Title = lesson.Title,
+            Summary = lesson.Summary,
+            CreatedAtUtc = lesson.CreatedAtUtc,
+            Materials = materials
+        };
+    }
+
+    // ---------------------------------------------------------------
+    // Homework
+    // ---------------------------------------------------------------
+
+    public async Task<StudentHomeworkView?> GetHomeworkAsync(
+        ClaimsPrincipal user,
+        int assignmentId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var assignment = await FindAssignmentAsync(context, assignmentId);
+
+        if (assignment is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            assignment.WorkspaceId,
+            assignment.GroupId);
+
+        if (access is null)
+        {
+            return null;
+        }
+
+        var submission = await context.HomeworkSubmissions
+            .AsNoTracking()
+            .Include(item => item.Files)
+            .FirstOrDefaultAsync(item =>
+                item.AssignmentId == assignmentId &&
+                item.StudentId == access.StudentId);
+
+        return BuildHomework(assignment, submission, DateTime.UtcNow);
+    }
+
+    // Hands in the homework, or replaces an earlier answer while the
+    // teacher has not graded it yet. The answer is the text, the files, or
+    // both. Earlier files stay only when listed in KeepFileIds.
+    public async Task<StudentHomeworkView?> SubmitHomeworkAsync(
+        ClaimsPrincipal user,
+        int assignmentId,
+        SubmitHomeworkRequest request,
+        IReadOnlyList<HomeworkUpload>? uploads = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        uploads ??= [];
+
+        var input = new SubmitHomeworkRequest
+        {
+            ResponseText = (request.ResponseText ?? string.Empty).Trim(),
+            KeepFileIds = (request.KeepFileIds ?? []).Distinct().ToList()
+        };
+
+        Validator.ValidateObject(
+            input,
+            new ValidationContext(input),
+            validateAllProperties: true);
+
+        // Cheap checks first, before anything touches the disk.
+        var checkedUploads = uploads
+            .Select(upload => (Upload: upload,
+                               Info: HomeworkFileStorage.Check(upload.FileName)))
+            .ToList();
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var assignment = await FindAssignmentAsync(context, assignmentId);
+
+        if (assignment is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            assignment.WorkspaceId,
+            assignment.GroupId);
+
+        if (access is null)
+        {
+            return null;
+        }
+
+        var submission = await context.HomeworkSubmissions
+            .Include(item => item.Files)
+            .FirstOrDefaultAsync(item =>
+                item.AssignmentId == assignmentId &&
+                item.StudentId == access.StudentId,
+                cancellationToken);
+
+        var now = DateTime.UtcNow;
+
+        var reason = CannotSubmitReason(assignment, submission, now);
+
+        if (reason is not null)
+        {
+            throw new ValidationException(reason);
+        }
+
+        // Only files that really belong to this submission can be kept.
+        var existing = submission?.Files ?? [];
+        var kept = existing
+            .Where(file => input.KeepFileIds.Contains(file.Id))
+            .ToList();
+        var removed = existing.Except(kept).ToList();
+
+        if (input.ResponseText.Length == 0 &&
+            kept.Count + checkedUploads.Count == 0)
+        {
+            throw new ValidationException(
+                "Write an answer or attach a file before submitting.");
+        }
+
+        if (kept.Count + checkedUploads.Count > HomeworkFileLimits.MaxFiles)
+        {
+            throw new ValidationException(
+                $"You can attach at most {HomeworkFileLimits.MaxFiles} files.");
+        }
+
+        // Save the new files first. If anything fails they are deleted
+        // again, so a failed submit leaves nothing behind.
+        var saved = new List<HomeworkSubmissionFile>();
+
+        try
+        {
+            foreach (var (upload, info) in checkedUploads)
+            {
+                var (storedName, size) = await _files.SaveAsync(
+                    assignment.WorkspaceId,
+                    info.Extension,
+                    upload.Content,
+                    cancellationToken);
+
+                saved.Add(new HomeworkSubmissionFile
+                {
+                    WorkspaceId = assignment.WorkspaceId,
+                    FileName = info.Name,
+                    ContentType = info.ContentType,
+                    SizeBytes = size,
+                    StoredFileName = storedName,
+                    UploadedAtUtc = now
+                });
+            }
+
+            await ApplySubmissionAsync(
+                context,
+                assignment,
+                access.StudentId,
+                submission,
+                input.ResponseText,
+                saved,
+                removed,
+                now,
+                cancellationToken);
+        }
+        catch
+        {
+            foreach (var file in saved)
+            {
+                _files.TryDelete(assignment.WorkspaceId, file.StoredFileName);
+            }
+
+            throw;
+        }
+
+        // The row is gone; a leftover file is harmless if this fails.
+        foreach (var file in removed)
+        {
+            _files.TryDelete(assignment.WorkspaceId, file.StoredFileName);
+        }
+
+        var result = await context.HomeworkSubmissions
+            .AsNoTracking()
+            .Include(item => item.Files)
+            .FirstAsync(item =>
+                item.AssignmentId == assignmentId &&
+                item.StudentId == access.StudentId,
+                cancellationToken);
+
+        return BuildHomework(assignment, result, now);
+    }
+
+    private static async Task ApplySubmissionAsync(
+        ApplicationDbContext context,
+        Assignment assignment,
+        int studentId,
+        HomeworkSubmission? submission,
+        string responseText,
+        List<HomeworkSubmissionFile> added,
+        List<HomeworkSubmissionFile> removed,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        if (submission is null)
+        {
+            submission = new HomeworkSubmission
+            {
+                WorkspaceId = assignment.WorkspaceId,
+                AssignmentId = assignment.Id,
+                StudentId = studentId,
+                CreatedAtUtc = now
+            };
+
+            context.HomeworkSubmissions.Add(submission);
+        }
+        else
+        {
+            submission.UpdatedAtUtc = now;
+        }
+
+        // A new answer counts as handed in now, so it is late if the
+        // deadline passed in the meantime.
+        submission.ResponseText = responseText;
+        submission.SubmittedAtUtc = now;
+
+        foreach (var file in removed)
+        {
+            submission.Files.Remove(file);
+            context.HomeworkSubmissionFiles.Remove(file);
+        }
+
+        foreach (var file in added)
+        {
+            submission.Files.Add(file);
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two clicks at once: the second one lost the unique index.
+            throw new ValidationException(
+                "Your answer could not be saved. Please try again.");
+        }
+    }
+
+    // A student opens one of their own attached files. Null when the file
+    // is not theirs, the group is not paid up, or the file is gone.
+    public async Task<MaterialDownload?> OpenHomeworkFileAsync(
+        ClaimsPrincipal user,
+        int fileId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var file = await context.HomeworkSubmissionFiles
+            .AsNoTracking()
+            .Where(item => item.Id == fileId)
+            .Select(item => new
+            {
+                item.WorkspaceId,
+                item.StoredFileName,
+                item.FileName,
+                item.ContentType,
+                item.Submission.StudentId,
+                GroupId = item.Submission.Assignment.GroupId
+            })
+            .FirstOrDefaultAsync();
+
+        if (file is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            file.WorkspaceId,
+            file.GroupId);
+
+        if (access is null || access.StudentId != file.StudentId)
+        {
+            return null;
+        }
+
+        var stream = _files.Open(file.WorkspaceId, file.StoredFileName);
+
+        return stream is null
+            ? null
+            : new MaterialDownload(stream, file.FileName, file.ContentType);
+    }
+
+    private static Task<Assignment?> FindAssignmentAsync(
+        ApplicationDbContext context,
+        int assignmentId)
+    {
+        return context.Assignments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == assignmentId &&
+                item.IsPublished &&
+                !item.IsArchived);
+    }
+
+    private static string? CannotSubmitReason(
+        Assignment assignment,
+        HomeworkSubmission? submission,
+        DateTime now)
+    {
+        if (submission?.GradedAtUtc is not null)
+        {
+            return "This homework was already graded, so it can no " +
+                   "longer be changed.";
+        }
+
+        if (now > assignment.DueAtUtc && !assignment.AllowLateSubmissions)
+        {
+            return "The deadline has passed and late work is not accepted.";
+        }
+
+        return null;
+    }
+
+    private static StudentHomeworkView BuildHomework(
+        Assignment assignment,
+        HomeworkSubmission? submission,
+        DateTime now)
+    {
+        var reason = CannotSubmitReason(assignment, submission, now);
+        var published = submission?.PublishedAtUtc is not null;
+
+        return new StudentHomeworkView
+        {
+            Id = assignment.Id,
+            GroupId = assignment.GroupId ?? 0,
+            Title = assignment.Title,
+            Instructions = assignment.Instructions,
+            DueAtUtc = assignment.DueAtUtc,
+            MaxScore = assignment.MaxScore,
+            AllowLateSubmissions = assignment.AllowLateSubmissions,
+            LatePenaltyPercent = assignment.LatePenaltyPercent,
+            IsPastDue = now > assignment.DueAtUtc,
+            CanSubmit = reason is null,
+            CannotSubmitReason = reason,
+            MyResponse = submission?.ResponseText,
+            MyFiles = (submission?.Files ?? [])
+                .OrderBy(file => file.Id)
+                .Select(file => new HomeworkFileInfo
+                {
+                    Id = file.Id,
+                    FileName = file.FileName,
+                    ContentType = file.ContentType,
+                    SizeBytes = file.SizeBytes
+                })
+                .ToList(),
+            SubmittedAtUtc = submission?.SubmittedAtUtc,
+            WasLate = submission is not null &&
+                      submission.SubmittedAtUtc > assignment.DueAtUtc,
+
+            // The grade stays hidden until the teacher publishes it.
+            GradePublished = published,
+            Score = published ? submission!.Score : null,
+            Feedback = published ? submission!.TeacherFeedback : null
+        };
+    }
+
+    // ---------------------------------------------------------------
+    // Quizzes
+    // ---------------------------------------------------------------
+
+    public async Task<StudentQuizView?> GetQuizAsync(
+        ClaimsPrincipal user,
+        int quizId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var quiz = await FindQuizAsync(context, quizId);
+
+        if (quiz is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            quiz.WorkspaceId,
+            quiz.GroupId);
+
+        if (access is null)
+        {
+            return null;
+        }
+
+        var questions = await LoadQuestionsAsync(context, quizId);
+        var attempts = await LoadAttemptsAsync(context, quizId, access.StudentId);
+        var now = DateTime.UtcNow;
+
+        await FinalizeExpiredAsync(context, attempts, quiz, questions, now);
+
+        var inProgress = attempts.FirstOrDefault(attempt =>
+            attempt.Status == AttemptStatus.InProgress);
+
+        var reason = inProgress is null
+            ? CannotStartReason(quiz, questions.Count, attempts, now)
+            : null;
+
+        // Results show up by themselves once the quiz has closed.
+        var closed = now >= quiz.AvailableUntilUtc;
+
+        return new StudentQuizView
+        {
+            Id = quiz.Id,
+            GroupId = quiz.GroupId ?? 0,
+            Title = quiz.Title,
+            Description = quiz.Description,
+            AvailableFromUtc = quiz.AvailableFromUtc,
+            AvailableUntilUtc = quiz.AvailableUntilUtc,
+            DurationMinutes = quiz.DurationMinutes,
+            MaxAttempts = quiz.MaxAttempts,
+            PassingPercent = quiz.PassingPercent,
+            QuestionCount = questions.Count,
+            TotalPoints = questions.Sum(question => question.Points),
+            CanStart = reason is null,
+            CannotStartReason = reason,
+            InProgressAttemptId = inProgress?.Id,
+            Attempts = attempts
+                .OrderByDescending(attempt => attempt.AttemptNumber)
+                .Select(attempt => ToSummary(attempt, closed))
+                .ToList()
+        };
+    }
+
+    // Starts a new attempt, or returns the one that is still open.
+    public async Task<StudentAttemptView?> StartAttemptAsync(
+        ClaimsPrincipal user,
+        int quizId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var quiz = await FindQuizAsync(context, quizId);
+
+        if (quiz is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            quiz.WorkspaceId,
+            quiz.GroupId);
+
+        if (access is null)
+        {
+            return null;
+        }
+
+        var questions = await LoadQuestionsAsync(context, quizId);
+        var attempts = await LoadAttemptsAsync(context, quizId, access.StudentId);
+        var now = DateTime.UtcNow;
+
+        await FinalizeExpiredAsync(context, attempts, quiz, questions, now);
+
+        var attempt = attempts.FirstOrDefault(item =>
+            item.Status == AttemptStatus.InProgress);
+
+        if (attempt is not null)
+        {
+            return BuildAttempt(attempt, quiz, questions, now);
+        }
+
+        var reason = CannotStartReason(quiz, questions.Count, attempts, now);
+
+        if (reason is not null)
+        {
+            throw new ValidationException(reason);
+        }
+
+        attempt = new QuizAttempt
+        {
+            WorkspaceId = quiz.WorkspaceId,
+            QuizId = quiz.Id,
+            StudentId = access.StudentId,
+            AttemptNumber = attempts.Count == 0
+                ? 1
+                : attempts.Max(item => item.AttemptNumber) + 1,
+            Status = AttemptStatus.InProgress,
+            StartedAtUtc = now,
+
+            // Copied now, so later edits to the quiz leave this attempt alone.
+            MaxScore = questions.Sum(question => question.Points),
+            PassingPercent = quiz.PassingPercent,
+            CreatedAtUtc = now
+        };
+
+        context.QuizAttempts.Add(attempt);
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Two clicks at once took the same attempt number.
+            throw new ValidationException(
+                "The quiz could not be started. Please try again.");
+        }
+
+        return BuildAttempt(attempt, quiz, questions, now);
+    }
+
+    public async Task<StudentAttemptView?> GetAttemptAsync(
+        ClaimsPrincipal user,
+        int attemptId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var loaded = await LoadAttemptAsync(context, user, attemptId);
+
+        if (loaded is null)
+        {
+            return null;
+        }
+
+        var (attempt, quiz, questions) = loaded.Value;
+        var now = DateTime.UtcNow;
+
+        await FinalizeExpiredAsync(context, [attempt], quiz, questions, now);
+
+        return BuildAttempt(attempt, quiz, questions, now);
+    }
+
+    // Saves the answers so far. False when the attempt is not found.
+    public async Task<bool> SaveAnswersAsync(
+        ClaimsPrincipal user,
+        int attemptId,
+        SaveAttemptAnswersRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var loaded = await LoadAttemptAsync(context, user, attemptId);
+
+        if (loaded is null)
+        {
+            return false;
+        }
+
+        var (attempt, quiz, questions) = loaded.Value;
+        var now = DateTime.UtcNow;
+
+        if (attempt.Status != AttemptStatus.InProgress)
+        {
+            throw new ValidationException(
+                "This attempt was already submitted.");
+        }
+
+        if (await FinalizeExpiredAsync(context, [attempt], quiz, questions, now))
+        {
+            throw new ValidationException(
+                "Time is up. Your saved answers were submitted.");
+        }
+
+        ApplyAnswers(context, attempt, questions, request);
+
+        attempt.UpdatedAtUtc = now;
+        await context.SaveChangesAsync();
+
+        return true;
+    }
+
+    // Final answers in, attempt closed and marked. Null when not found.
+    public async Task<StudentAttemptSummary?> SubmitAttemptAsync(
+        ClaimsPrincipal user,
+        int attemptId,
+        SaveAttemptAnswersRequest? request)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var loaded = await LoadAttemptAsync(context, user, attemptId);
+
+        if (loaded is null)
+        {
+            return null;
+        }
+
+        var (attempt, quiz, questions) = loaded.Value;
+        var now = DateTime.UtcNow;
+
+        if (attempt.Status != AttemptStatus.InProgress)
+        {
+            throw new ValidationException(
+                "This attempt was already submitted.");
+        }
+
+        var deadline = DeadlineOf(attempt.StartedAtUtc, quiz);
+
+        // Answers that arrive after the deadline (and the grace) are
+        // ignored: only what was saved in time counts.
+        if (request is not null && now <= deadline + Grace)
+        {
+            ApplyAnswers(context, attempt, questions, request);
+        }
+
+        CloseAttempt(attempt, questions, now < deadline ? now : deadline, now);
+
+        await context.SaveChangesAsync();
+
+        return ToSummary(attempt, now >= quiz.AvailableUntilUtc);
+    }
+
+    // ---- quiz rules ----
+
+    private static Task<Quiz?> FindQuizAsync(
+        ApplicationDbContext context,
+        int quizId)
+    {
+        return context.Quizzes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == quizId &&
+                item.IsPublished &&
+                !item.IsArchived);
+    }
+
+    private static Task<List<QuizQuestion>> LoadQuestionsAsync(
+        ApplicationDbContext context,
+        int quizId)
+    {
+        return context.QuizQuestions
+            .AsNoTracking()
+            .Include(question => question.Options)
+            .Where(question => question.QuizId == quizId)
+            .OrderBy(question => question.SortOrder)
+            .ThenBy(question => question.Id)
+            .ToListAsync();
+    }
+
+    private static Task<List<QuizAttempt>> LoadAttemptsAsync(
+        ApplicationDbContext context,
+        int quizId,
+        int studentId)
+    {
+        return context.QuizAttempts
+            .Include(attempt => attempt.Answers)
+            .Where(attempt =>
+                attempt.QuizId == quizId &&
+                attempt.StudentId == studentId)
+            .OrderBy(attempt => attempt.AttemptNumber)
+            .ToListAsync();
+    }
+
+    // The attempt, its quiz and the quiz's questions, only when the
+    // attempt belongs to the signed-in student.
+    private static async Task<(QuizAttempt, Quiz, List<QuizQuestion>)?>
+        LoadAttemptAsync(
+            ApplicationDbContext context,
+            ClaimsPrincipal user,
+            int attemptId)
+    {
+        var attempt = await context.QuizAttempts
+            .Include(item => item.Answers)
+            .FirstOrDefaultAsync(item => item.Id == attemptId);
+
+        if (attempt is null)
+        {
+            return null;
+        }
+
+        var quiz = await context.Quizzes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == attempt.QuizId);
+
+        if (quiz is null)
+        {
+            return null;
+        }
+
+        var access = await StudentAccess.ResolveAsync(
+            context,
+            user,
+            attempt.WorkspaceId,
+            quiz.GroupId);
+
+        if (access is null || access.StudentId != attempt.StudentId)
+        {
+            return null;
+        }
+
+        var questions = await LoadQuestionsAsync(context, quiz.Id);
+
+        return (attempt, quiz, questions);
+    }
+
+    // Why a new attempt cannot start, or null when it can.
+    private static string? CannotStartReason(
+        Quiz quiz,
+        int questionCount,
+        List<QuizAttempt> attempts,
+        DateTime now)
+    {
+        if (now < quiz.AvailableFromUtc)
+        {
+            return "This quiz is not open yet.";
+        }
+
+        if (now > quiz.AvailableUntilUtc)
+        {
+            return "This quiz is closed.";
+        }
+
+        if (questionCount == 0)
+        {
+            return "This quiz has no questions yet.";
+        }
+
+        if (quiz.MaxAttempts is { } max && attempts.Count >= max)
+        {
+            return max == 1
+                ? "You have already taken this quiz."
+                : $"You have used all {max} attempts.";
+        }
+
+        return null;
+    }
+
+    // Time runs out at the end of the duration or when the quiz closes,
+    // whichever comes first.
+    internal static DateTime DeadlineOf(DateTime startedAtUtc, Quiz quiz)
+    {
+        var byDuration = quiz.DurationMinutes > 0
+            ? startedAtUtc.AddMinutes(quiz.DurationMinutes)
+            : DateTime.MaxValue;
+
+        return byDuration < quiz.AvailableUntilUtc
+            ? byDuration
+            : quiz.AvailableUntilUtc;
+    }
+
+    // A student who closed the tab and never came back: submit what they
+    // had saved once the time is up. True when something was submitted.
+    private static async Task<bool> FinalizeExpiredAsync(
+        ApplicationDbContext context,
+        List<QuizAttempt> attempts,
+        Quiz quiz,
+        List<QuizQuestion> questions,
+        DateTime now)
+    {
+        var changed = false;
+
+        foreach (var attempt in attempts.Where(item =>
+                     item.Status == AttemptStatus.InProgress))
+        {
+            var deadline = DeadlineOf(attempt.StartedAtUtc, quiz);
+
+            if (now > deadline + Grace)
+            {
+                CloseAttempt(attempt, questions, deadline, now);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await context.SaveChangesAsync();
+        }
+
+        return changed;
+    }
+
+    // Closes the attempt and marks what a computer can mark. Same rules as
+    // the teacher's marking screen: all or nothing per question, written
+    // answers wait for the teacher, an attempt with none is graded now.
+    internal static void CloseAttempt(
+        QuizAttempt attempt,
+        List<QuizQuestion> questions,
+        DateTime submittedAtUtc,
+        DateTime now)
+    {
+        decimal total = 0;
+        var needsMarking = false;
+
+        foreach (var question in questions)
+        {
+            var answer = attempt.Answers.FirstOrDefault(item =>
+                item.QuestionId == question.Id);
+
+            if (answer is null)
+            {
+                continue; // Not answered: zero.
+            }
+
+            var data = ReadAnswer(answer.AnswerJson);
+
+            if (question.Type == QuestionType.Written)
+            {
+                // Full marks when the answer has every "include:" word,
+                // otherwise it waits for the teacher.
+                if (AttemptReviewService.AutoScoreWritten(question, data)
+                    is { } written)
+                {
+                    answer.PointsAwarded = written;
+                    total += written;
+                }
+                else
+                {
+                    needsMarking = true;
+                }
+
+                continue;
+            }
+
+            answer.PointsAwarded = AttemptReviewService.AutoScore(
+                question,
+                data);
+
+            total += answer.PointsAwarded.Value;
+        }
+
+        attempt.SubmittedAtUtc = submittedAtUtc;
+        attempt.UpdatedAtUtc = now;
+
+        if (needsMarking)
+        {
+            attempt.Status = AttemptStatus.AwaitingMarking;
+            return;
+        }
+
+        attempt.Status = AttemptStatus.Graded;
+        attempt.Score = total;
+        attempt.GradedAtUtc = now;
+    }
+
+    // ---- answers ----
+
+    private static void ApplyAnswers(
+        ApplicationDbContext context,
+        QuizAttempt attempt,
+        List<QuizQuestion> questions,
+        SaveAttemptAnswersRequest request)
+    {
+        foreach (var input in request.Answers ?? [])
+        {
+            var question = questions.FirstOrDefault(item =>
+                item.Id == input.QuestionId)
+                ?? throw new ValidationException(
+                    "An answer does not belong to this quiz.");
+
+            var data = Sanitize(question, input.Data ?? new QuizAnswerData());
+
+            var existing = attempt.Answers.FirstOrDefault(item =>
+                item.QuestionId == question.Id);
+
+            if (IsEmpty(question, data))
+            {
+                if (existing is not null)
+                {
+                    attempt.Answers.Remove(existing);
+                    context.QuizAttemptAnswers.Remove(existing);
+                }
+
+                continue;
+            }
+
+            var json = JsonSerializer.Serialize(data, JsonSerializerOptions.Web);
+
+            if (json.Length > 8000)
+            {
+                throw new ValidationException("An answer is too long.");
+            }
+
+            if (existing is null)
+            {
+                attempt.Answers.Add(new QuizAttemptAnswer
+                {
+                    QuestionId = question.Id,
+                    AnswerJson = json
+                });
+            }
+            else
+            {
+                existing.AnswerJson = json;
+            }
+        }
+    }
+
+    // Keeps only what makes sense for this question, so a made-up option
+    // id or a huge text never reaches the database.
+    private static QuizAnswerData Sanitize(
+        QuizQuestion question,
+        QuizAnswerData data)
+    {
+        var optionIds = question.Options.Select(option => option.Id).ToHashSet();
+        var result = new QuizAnswerData { OptionIds = [], Matches = [], Order = [] };
+
+        switch (question.Type)
+        {
+            case QuestionType.SingleChoice:
+            case QuestionType.TrueFalse:
+                result.OptionIds = (data.OptionIds ?? [])
+                    .Where(optionIds.Contains)
+                    .Distinct()
+                    .Take(1)
+                    .ToList();
+                break;
+
+            case QuestionType.MultipleChoice:
+                result.OptionIds = (data.OptionIds ?? [])
+                    .Where(optionIds.Contains)
+                    .Distinct()
+                    .ToList();
+                break;
+
+            case QuestionType.FillBlank:
+            case QuestionType.Written:
+                var text = (data.Text ?? string.Empty).Trim();
+
+                if (text.Length > 4000)
+                {
+                    throw new ValidationException(
+                        "An answer cannot exceed 4000 characters.");
+                }
+
+                result.Text = text.Length == 0 ? null : text;
+                break;
+
+            case QuestionType.Matching:
+                foreach (var pair in data.Matches ?? [])
+                {
+                    var value = (pair.Value ?? string.Empty).Trim();
+
+                    if (optionIds.Contains(pair.Key) &&
+                        value.Length is > 0 and <= 300)
+                    {
+                        result.Matches[pair.Key] = value;
+                    }
+                }
+
+                break;
+
+            case QuestionType.Ordering:
+                result.Order = (data.Order ?? [])
+                    .Where(optionIds.Contains)
+                    .Distinct()
+                    .ToList();
+                break;
+        }
+
+        return result;
+    }
+
+    private static bool IsEmpty(QuizQuestion question, QuizAnswerData data) =>
+        question.Type switch
+        {
+            QuestionType.FillBlank or QuestionType.Written =>
+                string.IsNullOrWhiteSpace(data.Text),
+            QuestionType.Matching => data.Matches.Count == 0,
+            QuestionType.Ordering => data.Order.Count == 0,
+            _ => data.OptionIds.Count == 0
+        };
+
+    private static QuizAnswerData ReadAnswer(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<QuizAnswerData>(
+                       json,
+                       JsonSerializerOptions.Web)
+                   ?? new QuizAnswerData();
+        }
+        catch (JsonException)
+        {
+            return new QuizAnswerData();
+        }
+    }
+
+    // ---- views ----
+
+    private static StudentAttemptView BuildAttempt(
+        QuizAttempt attempt,
+        Quiz quiz,
+        List<QuizQuestion> questions,
+        DateTime now)
+    {
+        var view = new StudentAttemptView
+        {
+            AttemptId = attempt.Id,
+            QuizId = quiz.Id,
+            GroupId = quiz.GroupId ?? 0,
+            QuizTitle = quiz.Title,
+            AttemptNumber = attempt.AttemptNumber,
+            Status = attempt.Status,
+            StartedAtUtc = attempt.StartedAtUtc,
+            DeadlineUtc = DeadlineOf(attempt.StartedAtUtc, quiz),
+            ServerNowUtc = now
+        };
+
+        // A submitted attempt shows no questions.
+        if (attempt.Status != AttemptStatus.InProgress)
+        {
+            return view;
+        }
+
+        foreach (var question in questions)
+        {
+            view.Questions.Add(BuildQuestion(attempt, question));
+        }
+
+        return view;
+    }
+
+    private static StudentQuestion BuildQuestion(
+        QuizAttempt attempt,
+        QuizQuestion question)
+    {
+        var result = new StudentQuestion
+        {
+            Id = question.Id,
+            Type = question.Type,
+            Text = question.Text,
+            Points = question.Points
+        };
+
+        var options = question.Options
+            .OrderBy(option => option.SortOrder)
+            .ThenBy(option => option.Id)
+            .ToList();
+
+        switch (question.Type)
+        {
+            case QuestionType.SingleChoice:
+            case QuestionType.MultipleChoice:
+            case QuestionType.TrueFalse:
+                result.Options = options.Select(ToOption).ToList();
+                break;
+
+            case QuestionType.Matching:
+                result.Options = options.Select(ToOption).ToList();
+
+                // The right-hand texts on their own, A-Z, so the order
+                // does not give the pairs away.
+                result.MatchChoices = options
+                    .Select(option => option.MatchText ?? string.Empty)
+                    .Where(text => text.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(text => text, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                break;
+
+            case QuestionType.Ordering:
+                // Correct positions are SortOrder, so never send that
+                // order. The shuffle is the same every time for one attempt.
+                result.Options = options
+                    .OrderBy(option => unchecked(
+                        (attempt.Id * 73856093) ^ (option.Id * 19349663)))
+                    .Select(ToOption)
+                    .ToList();
+                break;
+        }
+
+        var saved = attempt.Answers.FirstOrDefault(answer =>
+            answer.QuestionId == question.Id);
+
+        if (saved is not null)
+        {
+            result.Answer = ReadAnswer(saved.AnswerJson);
+        }
+
+        return result;
+    }
+
+    private static StudentQuestionOption ToOption(QuizQuestionOption option) =>
+        new() { Id = option.Id, Text = option.Text };
+
+    private static StudentAttemptSummary ToSummary(
+        QuizAttempt attempt,
+        bool quizClosed)
+    {
+        // The result stays hidden until the teacher publishes it, or until
+        // the quiz closes (the background worker then stores the same).
+        var published = attempt.PublishedAtUtc is not null ||
+                        (quizClosed && attempt.Status == AttemptStatus.Graded);
+
+        bool? passed = null;
+
+        if (published &&
+            attempt.Status == AttemptStatus.Graded &&
+            attempt.Score is { } score &&
+            attempt.MaxScore > 0)
+        {
+            passed = Math.Round(score / attempt.MaxScore * 100, 1) >=
+                     attempt.PassingPercent;
+        }
+
+        return new StudentAttemptSummary
+        {
+            AttemptId = attempt.Id,
+            QuizId = attempt.QuizId,
+            AttemptNumber = attempt.AttemptNumber,
+            Status = attempt.Status,
+            StartedAtUtc = attempt.StartedAtUtc,
+            SubmittedAtUtc = attempt.SubmittedAtUtc,
+            MaxScore = attempt.MaxScore,
+            ResultPublished = published,
+            Score = published ? attempt.Score : null,
+            Passed = passed
+        };
+    }
+}

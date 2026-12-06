@@ -78,10 +78,25 @@ else
     {
         <h2 class="h5">Student's answer</h2>
 
-        <div class="border rounded p-3 mb-4"
+        <div class="border rounded p-3 mb-3"
              style="white-space: pre-wrap;">
-            @_details.ResponseText
+            @(string.IsNullOrWhiteSpace(_details.ResponseText) ? "(no written answer)" : _details.ResponseText)
         </div>
+
+        @if (_details.Files.Count > 0)
+        {
+            <h2 class="h5">Attachments</h2>
+
+            <ul class="mb-4">
+                @foreach (var file in _details.Files)
+                {
+                    <li @key="file.Id">
+                        <a href="@($"/api/assignments/{AssignmentId}/submissions/files/{file.Id}")">@file.FileName</a>
+                        <span class="small text-muted">(@FileSize(file.SizeBytes))</span>
+                    </li>
+                }
+            </ul>
+        }
 
         @if (_details.Status == SubmissionStatus.Late)
         {
@@ -274,6 +289,11 @@ else
             _saving = false;
         }
     }
+
+    private static string FileSize(long bytes) =>
+        bytes < 1024 * 1024
+            ? $"{Math.Max(1, bytes / 1024)} KB"
+            : $"{bytes / 1024d / 1024d:0.#} MB";
 
     private static string BadgeClass(SubmissionStatus status)
     {

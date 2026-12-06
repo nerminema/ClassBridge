@@ -1,0 +1,53 @@
+using ClassBridge.Data;
+
+namespace ClassBridge.Models;
+
+public enum GroupPaymentKind
+{
+    Join = 1,
+    Renewal = 2
+}
+
+public enum GroupPaymentStatus
+{
+    // Created before the gateway is called. One that stays Pending was
+    // interrupted and needs a look.
+    Pending = 1,
+    Paid = 2,
+    Failed = 3
+}
+
+// One attempt by a student to pay a group's joining fee or renewal.
+public class GroupPayment
+{
+    public int Id { get; set; }
+
+    public int GroupId { get; set; }
+
+    public Group Group { get; set; } = null!;
+
+    public string StudentUserId { get; set; } = string.Empty;
+
+    public ApplicationUser StudentUser { get; set; } = null!;
+
+    public GroupPaymentKind Kind { get; set; }
+
+    public GroupPaymentStatus Status { get; set; } = GroupPaymentStatus.Pending;
+
+    // The fee at the time of payment, so later fee changes don't rewrite it.
+    public decimal AmountEgp { get; set; }
+
+    // The payment gateway's own reference for this charge.
+    public string? ProviderReference { get; set; }
+
+    public string? FailureReason { get; set; }
+
+    // The stretch of time this payment covers.
+    public DateTime? PeriodStartUtc { get; set; }
+
+    public DateTime? PeriodEndUtc { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? PaidAtUtc { get; set; }
+}

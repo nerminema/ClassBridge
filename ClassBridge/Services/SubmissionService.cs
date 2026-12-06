@@ -10,11 +10,52 @@ namespace ClassBridge.Services;
 public sealed class SubmissionService
 {
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
+    private readonly HomeworkFileStorage _files;
 
     public SubmissionService(
-        IDbContextFactory<ApplicationDbContext> contextFactory)
+        IDbContextFactory<ApplicationDbContext> contextFactory,
+        HomeworkFileStorage files)
     {
         _contextFactory = contextFactory;
+        _files = files;
+    }
+
+    // The teacher opens a file a student attached. Null when it is not in
+    // this assignment of the teacher's workspace, or the file is gone.
+    public async Task<MaterialDownload?> OpenFileAsync(
+        ClaimsPrincipal user,
+        int assignmentId,
+        int fileId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        var file = await context.HomeworkSubmissionFiles
+            .AsNoTracking()
+            .Where(item =>
+                item.Id == fileId &&
+                item.WorkspaceId == workspaceId &&
+                item.Submission.AssignmentId == assignmentId)
+            .Select(item => new
+            {
+                item.StoredFileName,
+                item.FileName,
+                item.ContentType
+            })
+            .FirstOrDefaultAsync();
+
+        if (file is null)
+        {
+            return null;
+        }
+
+        var stream = _files.Open(workspaceId, file.StoredFileName);
+
+        return stream is null
+            ? null
+            : new MaterialDownload(stream, file.FileName, file.ContentType);
     }
 
     public async Task<AssignmentSubmissionsResponse?> GetSubmissionsAsync(
@@ -133,6 +174,7 @@ public sealed class SubmissionService
 
         var submission = await context.HomeworkSubmissions
             .AsNoTracking()
+            .Include(item => item.Files)
             .FirstOrDefaultAsync(item =>
                 item.AssignmentId == assignmentId &&
                 item.StudentId == studentId &&
@@ -177,6 +219,7 @@ public sealed class SubmissionService
         }
 
         var submission = await context.HomeworkSubmissions
+            .Include(item => item.Files)
             .FirstOrDefaultAsync(item =>
                 item.AssignmentId == assignmentId &&
                 item.StudentId == studentId &&
@@ -252,6 +295,16 @@ public sealed class SubmissionService
                 submission?.SubmittedAtUtc),
             SubmittedAtUtc = submission?.SubmittedAtUtc,
             ResponseText = submission?.ResponseText ?? string.Empty,
+            Files = (submission?.Files ?? [])
+                .OrderBy(file => file.Id)
+                .Select(file => new HomeworkFileInfo
+                {
+                    Id = file.Id,
+                    FileName = file.FileName,
+                    ContentType = file.ContentType,
+                    SizeBytes = file.SizeBytes
+                })
+                .ToList(),
             Score = submission?.Score,
             TeacherFeedback = submission?.TeacherFeedback,
             GradedAtUtc = submission?.GradedAtUtc

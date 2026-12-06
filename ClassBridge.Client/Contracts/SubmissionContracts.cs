@@ -72,6 +72,8 @@ public sealed class SubmissionDetails
 
     public string ResponseText { get; set; } = string.Empty;
 
+    public List<HomeworkFileInfo> Files { get; set; } = [];
+
     public decimal? Score { get; set; }
 
     public string? TeacherFeedback { get; set; }

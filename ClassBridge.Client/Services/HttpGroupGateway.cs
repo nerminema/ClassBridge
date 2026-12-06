@@ -88,10 +88,74 @@ public sealed class HttpGroupGateway : IGroupGateway
             null);
     }
 
+    public async Task<List<GroupOption>> GetTransferTargetsAsync(int groupId)
+    {
+        return await GetOptionalAsync<List<GroupOption>>(
+                   $"api/groups/{groupId}/transfer-targets")
+               ?? [];
+    }
+
+    public async Task TransferStudentAsync(
+        int groupId,
+        string studentUserId,
+        TransferMemberRequest request)
+    {
+        using var response = await SendRawAsync(
+            HttpMethod.Post,
+            $"api/groups/{groupId}/members/{Uri.EscapeDataString(studentUserId)}/transfer",
+            request);
+    }
+
     public Task<ClassroomResponse?> GetClassroomAsync(int groupId)
     {
         return GetOptionalAsync<ClassroomResponse>(
             $"api/groups/{groupId}/classroom");
+    }
+
+    public Task<GroupJoinInfo?> GetJoinInfoAsync(string token)
+    {
+        return GetOptionalAsync<GroupJoinInfo>(
+            $"api/groups/join/{Uri.EscapeDataString(token)}");
+    }
+
+    public Task<GroupJoinResult> JoinAsync(string token)
+    {
+        return SendAsync<GroupJoinResult>(
+            HttpMethod.Post,
+            $"api/groups/join/{Uri.EscapeDataString(token)}",
+            null);
+    }
+
+    public Task<GroupJoinResult> RenewAsync(int groupId)
+    {
+        return SendAsync<GroupJoinResult>(
+            HttpMethod.Post,
+            $"api/groups/{groupId}/renew",
+            null);
+    }
+
+    public Task<PublishQuizResultsResult> PublishQuizResultsAsync(
+        int groupId,
+        int quizId)
+    {
+        return SendAsync<PublishQuizResultsResult>(
+            HttpMethod.Post,
+            $"api/groups/{groupId}/quizzes/{quizId}/publish-results",
+            null);
+    }
+
+    public Task<GroupDetails> RegenerateJoinLinkAsync(int groupId)
+    {
+        return SendAsync<GroupDetails>(
+            HttpMethod.Post,
+            $"api/groups/{groupId}/join-link/regenerate",
+            null);
+    }
+
+    public Task<GroupEarnings> GetEarningsAsync(int groupId)
+    {
+        return GetRequiredAsync<GroupEarnings>(
+            $"api/groups/{groupId}/earnings");
     }
 
     private async Task<T> GetRequiredAsync<T>(string url)

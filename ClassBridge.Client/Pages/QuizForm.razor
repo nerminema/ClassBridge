@@ -77,23 +77,27 @@ else
         <div class="row">
             <div class="col-12 col-md-6 mb-3">
                 <label for="from" class="form-label">
-                    Available from (UTC)
+                    Available from
                 </label>
                 <InputDate id="from"
                            class="form-control"
                            Type="InputDateType.DateTimeLocal"
-                           @bind-Value="_model.AvailableFromUtc" />
+                           @bind-Value="FromLocal" />
                 <ValidationMessage For="() => _model.AvailableFromUtc" />
             </div>
 
             <div class="col-12 col-md-6 mb-3">
                 <label for="until" class="form-label">
-                    Available until (UTC)
+                    Available until
                 </label>
                 <InputDate id="until"
                            class="form-control"
                            Type="InputDateType.DateTimeLocal"
-                           @bind-Value="_model.AvailableUntilUtc" />
+                           @bind-Value="UntilLocal" />
+                <div class="form-text">
+                    Times are in your local time (Cairo). Results are
+                    published automatically when the quiz closes.
+                </div>
                 <ValidationMessage For="() => _model.AvailableUntilUtc" />
             </div>
         </div>
@@ -171,6 +175,19 @@ else
     private string? _error;
 
     private bool IsEdit => Id.HasValue;
+
+    // The form shows local time; the request keeps UTC.
+    private DateTime FromLocal
+    {
+        get => WorkspaceTime.ToLocal(_model.AvailableFromUtc);
+        set => _model.AvailableFromUtc = WorkspaceTime.ToUtc(value);
+    }
+
+    private DateTime UntilLocal
+    {
+        get => WorkspaceTime.ToLocal(_model.AvailableUntilUtc);
+        set => _model.AvailableUntilUtc = WorkspaceTime.ToUtc(value);
+    }
 
     private string PageHeading =>
         IsEdit ? "Edit quiz" : "New quiz";

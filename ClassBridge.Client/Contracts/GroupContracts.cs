@@ -20,6 +20,22 @@ public enum GroupMemberStatus
     Removed = 4
 }
 
+// Limits for what a teacher can charge. Kept in one place so the form,
+// the validation and the database defaults agree.
+public static class GroupPricing
+{
+    public const decimal MinFeeEgp = 200m;
+
+    public const decimal MaxFeeEgp = 100000m;
+
+    public const int MinRenewalDay = 1;
+
+    // Stops at 28 so the renewal day exists in every month.
+    public const int MaxRenewalDay = 28;
+
+    public const int MaxMinStudents = 1000;
+}
+
 // One card on "My groups".
 public sealed class GroupCard
 {
@@ -66,6 +82,27 @@ public sealed class GroupDetails
 
     public bool IsStaff =>
         MyRole is GroupRole.Teacher or GroupRole.Assistant;
+
+    public decimal JoinFeeEgp { get; set; }
+
+    public int RenewalDay { get; set; }
+
+    public int MinStudentsForPayout { get; set; }
+
+    // The next renewal day, counted from now.
+    public DateTime NextRenewalUtc { get; set; }
+
+    // Owner only: the path of the group link, e.g. /join/3f9a...
+    public string? JoinPath { get; set; }
+
+    // Students only: the viewer's own subscription.
+    public DateTime? PaidUntilUtc { get; set; }
+
+    // The paid period has ended: the classroom stays closed until renewed.
+    public bool SubscriptionExpired { get; set; }
+
+    // Renewal opens a week before the paid period ends.
+    public bool CanRenew { get; set; }
 }
 
 public sealed class SaveGroupRequest
@@ -76,6 +113,91 @@ public sealed class SaveGroupRequest
 
     [StringLength(500, ErrorMessage = "Description cannot exceed 500 characters.")]
     public string? Description { get; set; }
+
+    // double on purpose: RangeAttribute compares decimals through double.
+    // Keep these numbers in step with GroupPricing.
+    [Range(200d, 100000d,
+        ErrorMessage = "The joining fee must be between 200 and 100,000 EGP.")]
+    public decimal JoinFeeEgp { get; set; } = GroupPricing.MinFeeEgp;
+
+    [Range(1, 28, ErrorMessage = "Choose a renewal day between 1 and 28.")]
+    public int RenewalDay { get; set; } = 1;
+
+    [Range(1, 1000,
+        ErrorMessage = "The minimum number of students must be between 1 and 1000.")]
+    public int MinStudentsForPayout { get; set; } = 1;
+}
+
+// What a student sees when they open a group link.
+public enum GroupJoinState
+{
+    // Not a member yet: can pay and join.
+    CanJoin = 1,
+
+    // Already a member with a paid subscription.
+    AlreadyMember = 2,
+
+    // A member whose paid period ended or is about to end.
+    NeedsRenewal = 3,
+
+    Banned = 4,
+
+    // The group is archived.
+    Closed = 5,
+
+    // Teachers, assistants and parents cannot join with a link.
+    NotAStudent = 6
+}
+
+public sealed class GroupJoinInfo
+{
+    public int GroupId { get; set; }
+
+    public string GroupName { get; set; } = string.Empty;
+
+    public string? Description { get; set; }
+
+    public string TeacherName { get; set; } = string.Empty;
+
+    public decimal FeeEgp { get; set; }
+
+    public int RenewalDay { get; set; }
+
+    // Where the paid period would end if the student paid now.
+    public DateTime PaidUntilIfPaidNowUtc { get; set; }
+
+    public GroupJoinState State { get; set; }
+}
+
+public sealed class GroupJoinResult
+{
+    public int GroupId { get; set; }
+
+    public decimal AmountEgp { get; set; }
+
+    public DateTime PaidUntilUtc { get; set; }
+
+    public string? Reference { get; set; }
+}
+
+// The teacher's money for one group.
+public sealed class GroupEarnings
+{
+    public decimal TotalCollectedEgp { get; set; }
+
+    // Students whose current paid period is covered by a payment.
+    public int PayingStudents { get; set; }
+
+    public int MinStudentsForPayout { get; set; }
+
+    // True once the minimum was reached; it stays true after that.
+    public bool PayoutUnlocked { get; set; }
+
+    public decimal AvailableEgp { get; set; }
+
+    public decimal HeldEgp { get; set; }
+
+    public int PaymentCount { get; set; }
 }
 
 public sealed class GroupMemberItem
@@ -194,6 +316,24 @@ public sealed class ClassroomQuiz
     public DateTime AvailableUntilUtc { get; set; }
 
     public bool IsPublished { get; set; }
+}
+
+// Moves a student to another group of the same workspace. Their paid
+// period comes with them, so they do not pay twice.
+public sealed class TransferMemberRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Choose the group to move the student to.")]
+    public int TargetGroupId { get; set; }
+}
+
+// What the Publish results button did.
+public sealed class PublishQuizResultsResult
+{
+    // Graded attempts that became visible to students just now.
+    public int Published { get; set; }
+
+    // Attempts that are not graded yet (still being taken or marked).
+    public int Waiting { get; set; }
 }
 
 public sealed class ClassroomAnnouncement

@@ -2,6 +2,7 @@ using ClassBridge.Components;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using ClassBridge.Services;
+using ClassBridge.Services.Payments;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using ClassBridge.Client.Services;
@@ -77,6 +78,14 @@ builder.Services.AddAntiforgery(options =>
 
 // Application services.
 builder.Services.AddScoped<GroupService>();
+// Swap FakePaymentGateway for a real provider before going live.
+builder.Services.AddScoped<IPaymentGateway, FakePaymentGateway>();
+builder.Services.AddScoped<GroupJoinService>();
+builder.Services.AddSingleton<HomeworkFileStorage>();
+builder.Services.AddScoped<QuizResultsService>();
+builder.Services.AddHostedService<QuizResultsPublisher>();
+builder.Services.AddScoped<StudentWorkService>();
+builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();
 builder.Services.AddScoped<IGroupGateway, ServerGroupGateway>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();

@@ -38,6 +38,33 @@ public class SubmissionsController : ControllerBase
         }
     }
 
+    // Always a download, never shown inside the page: a student's file is
+    // not something to open in the teacher's session.
+    [HttpGet("files/{fileId:int}")]
+    public async Task<IActionResult> DownloadFile(int assignmentId, int fileId)
+    {
+        try
+        {
+            var file = await _submissionService.OpenFileAsync(
+                User,
+                assignmentId,
+                fileId);
+
+            if (file is null)
+            {
+                return NotFound();
+            }
+
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+            return File(file.Content, file.ContentType, file.FileName);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
     [HttpGet("{studentId:int}")]
     public async Task<ActionResult<SubmissionDetails>> GetSubmission(
         int assignmentId,

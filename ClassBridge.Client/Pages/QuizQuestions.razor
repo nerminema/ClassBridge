@@ -287,6 +287,10 @@ else
                         <p class="form-label">
                             Accepted answers (case and extra spaces are ignored)
                         </p>
+                        <p class="form-text mt-0">
+                            To accept any answer that contains a word or phrase,
+                            write it as <code>include: word</code>.
+                        </p>
 
                         @for (var i = 0; i < _form.Options.Count; i++)
                         {
@@ -394,6 +398,13 @@ else
                                            maxlength="4000"
                                            @bind-Value="_form.ModelAnswer" />
                             <ValidationMessage For="() => _form.ModelAnswer" />
+                            <div class="form-text">
+                                Optional automatic marking: add a line
+                                <code>include: word</code> for each word or phrase
+                                the answer must contain. An answer with all of them
+                                gets full marks; any other answer is left for you to
+                                mark.
+                            </div>
                         </div>
                         break;
                 }

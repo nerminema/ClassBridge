@@ -7,6 +7,7 @@
 @attribute [Authorize(Roles = "Teacher")]
 
 @inject IQuizGateway QuizGateway
+@inject IGroupGateway GroupGateway
 
 <PageTitle>Quizzes - ClassBridge</PageTitle>
 
@@ -90,6 +91,11 @@ else if (_result is not null)
         Total quizzes: <strong>@_result.TotalCount</strong>
     </p>
 
+    @if (_publishMessage is not null)
+    {
+        <div class="alert alert-info" role="status">@_publishMessage</div>
+    }
+
     @if (_result.Items.Count == 0)
     {
         <div class="alert alert-info">
@@ -104,8 +110,8 @@ else if (_result is not null)
                     <tr>
                         <th scope="col">Title</th>
                         <th scope="col">Group</th>
-                        <th scope="col">Available from (UTC)</th>
-                        <th scope="col">Available until (UTC)</th>
+                        <th scope="col">Available from</th>
+                        <th scope="col">Available until</th>
                         <th scope="col">Duration</th>
                         <th scope="col">Attempts</th>
                         <th scope="col">Passing score</th>
@@ -120,8 +126,8 @@ else if (_result is not null)
                         <tr @key="quiz.Id">
                             <td>@quiz.Title</td>
                             <td>@GroupLabel(quiz.GroupId, quiz.GroupName)</td>
-                            <td>@quiz.AvailableFromUtc.ToString("yyyy-MM-dd HH:mm")</td>
-                            <td>@quiz.AvailableUntilUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@WorkspaceTime.ToLocal(quiz.AvailableFromUtc).ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@WorkspaceTime.ToLocal(quiz.AvailableUntilUtc).ToString("yyyy-MM-dd HH:mm")</td>
                             <td>@quiz.DurationMinutes min</td>
                             <td>@(quiz.MaxAttempts?.ToString() ?? "Unlimited")</td>
                             <td>@quiz.PassingPercent.ToString("0.##")%</td>
@@ -131,6 +137,15 @@ else if (_result is not null)
                                 </span>
                             </td>
                             <td>
+                                @if (quiz.GroupId is { } quizGroupId && quiz.Status != QuizStatus.Draft)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary me-1"
+                                            disabled="@(_publishingQuizId is not null)"
+                                            @onclick="() => PublishResultsAsync(quizGroupId, quiz.Id)">
+                                        @(_publishingQuizId == quiz.Id ? "Publishing..." : "Publish results")
+                                    </button>
+                                }
                                 <a href="quizzes/@quiz.Id/attempts" class="btn btn-sm btn-outline-secondary me-1">Attempts</a>
                                 <a href="quizzes/@quiz.Id/questions" class="btn btn-sm btn-outline-secondary me-1">Questions</a>
                                 <a href="quizzes/@quiz.Id/preview"
@@ -241,6 +256,43 @@ else if (_result is not null)
         finally
         {
             _loading = false;
+        }
+    }
+
+    private int? _publishingQuizId;
+    private string? _publishMessage;
+
+    private async Task PublishResultsAsync(int groupId, int quizId)
+    {
+        if (_publishingQuizId is not null)
+        {
+            return;
+        }
+
+        _publishingQuizId = quizId;
+        _publishMessage = null;
+
+        try
+        {
+            var result = await GroupGateway.PublishQuizResultsAsync(groupId, quizId);
+
+            _publishMessage = result.Published == 0
+                ? "No new results to publish."
+                : $"Published {result.Published} result(s).";
+
+            if (result.Waiting > 0)
+            {
+                _publishMessage +=
+                    $" {result.Waiting} attempt(s) are not graded yet.";
+            }
+        }
+        catch (Exception)
+        {
+            _publishMessage = "Unable to publish the results.";
+        }
+        finally
+        {
+            _publishingQuizId = null;
         }
     }
 

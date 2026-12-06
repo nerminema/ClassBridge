@@ -24,12 +24,43 @@ else
 {
     <GroupHeader Group="Group" Active="classroom" />
 
-    @if (_error is not null)
+    @if (_renewError is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_renewError</div>
+    }
+
+    @if (Group.SubscriptionExpired)
+    {
+        <div class="alert alert-warning" role="alert">
+            <h2 class="h5">Your subscription has ended</h2>
+            <p>
+                Renew to open the classroom again. The fee is
+                @Group.JoinFeeEgp.ToString("0.##") EGP and covers you until
+                @LocalDate(Group.NextRenewalUtc).
+            </p>
+            <button type="button" class="btn btn-primary" disabled="@_renewing" @onclick="RenewAsync">
+                @(_renewing ? "Paying..." : $"Pay {Group.JoinFeeEgp:0.##} EGP and renew")
+            </button>
+        </div>
+    }
+    else if (_error is not null)
     {
         <div class="alert alert-danger" role="alert">@_error</div>
     }
     else if (_classroom is not null)
     {
+        @if (Group.CanRenew && Group.PaidUntilUtc is { } paidUntil)
+        {
+            <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
+                <span class="me-auto">
+                    Your subscription runs until @LocalDate(paidUntil).
+                </span>
+                <button type="button" class="btn btn-sm btn-primary" disabled="@_renewing" @onclick="RenewAsync">
+                    @(_renewing ? "Paying..." : $"Renew for {Group.JoinFeeEgp:0.##} EGP")
+                </button>
+            </div>
+        }
+
         @if (CanEdit && !Group.IsArchived)
         {
             <div class="d-flex flex-wrap gap-2 mb-3">
@@ -80,9 +111,18 @@ else
                                             }
                                         </div>
 
-                                        <span class="badge bg-light text-dark align-self-start">
-                                            @lesson.MaterialCount @(lesson.MaterialCount == 1 ? "material" : "materials")
-                                        </span>
+                                        <div class="d-flex align-items-start gap-2">
+                                            <span class="badge bg-light text-dark">
+                                                @lesson.MaterialCount @(lesson.MaterialCount == 1 ? "material" : "materials")
+                                            </span>
+
+                                            @if (IsStudentView)
+                                            {
+                                                <a class="btn btn-sm btn-outline-primary"
+                                                   href="@($"/student/lessons/{lesson.Id}")"
+                                                   aria-label="@($"View lesson {lesson.Title}")">View</a>
+                                            }
+                                        </div>
                                     </div>
                                 </li>
                             }
@@ -128,6 +168,13 @@ else
                                     {
                                         <span class="badge bg-secondary align-self-start">Draft</span>
                                     }
+
+                                    @if (IsStudentView)
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary align-self-start"
+                                           href="@($"/student/homework/{assignment.Id}")"
+                                           aria-label="@($"View homework {assignment.Title}")">View</a>
+                                    }
                                 </li>
                             }
                         </ul>
@@ -171,6 +218,30 @@ else
                                     @if (!quiz.IsPublished)
                                     {
                                         <span class="badge bg-secondary align-self-start">Draft</span>
+                                    }
+
+                                    @if (CanEdit && quiz.IsPublished)
+                                    {
+                                        <div class="align-self-start text-end">
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    disabled="@(_publishingQuizId is not null)"
+                                                    @onclick="() => PublishResultsAsync(quiz.Id)">
+                                                @(_publishingQuizId == quiz.Id ? "Publishing..." : "Publish results")
+                                            </button>
+
+                                            @if (_publishMessages.TryGetValue(quiz.Id, out var publishMessage))
+                                            {
+                                                <div class="small text-muted mt-1" role="status">@publishMessage</div>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (IsStudentView)
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary align-self-start"
+                                           href="@($"/student/quizzes/{quiz.Id}")"
+                                           aria-label="@($"View quiz {quiz.Title}")">View</a>
                                     }
                                 </li>
                             }
@@ -259,6 +330,76 @@ else
 @code {
     private ClassroomResponse? _classroom;
     private string? _error;
+    private string? _renewError;
+    private bool _renewing;
+
+    // Students get a View button on each item; the teacher's own pages
+    // are linked from the titles instead.
+    private bool IsStudentView => Group?.MyRole == GroupRole.Student;
+
+    private int? _publishingQuizId;
+    private readonly Dictionary<int, string> _publishMessages = new();
+
+    // Teacher or assistant: shows the graded results to the students now.
+    private async Task PublishResultsAsync(int quizId)
+    {
+        if (_publishingQuizId is not null)
+        {
+            return;
+        }
+
+        _publishingQuizId = quizId;
+        _publishMessages.Remove(quizId);
+
+        try
+        {
+            var result = await Groups.PublishQuizResultsAsync(Id, quizId);
+
+            _publishMessages[quizId] = result.Published == 0
+                ? "No new results to publish."
+                : $"Published {result.Published} result(s).";
+
+            if (result.Waiting > 0)
+            {
+                _publishMessages[quizId] +=
+                    $" {result.Waiting} attempt(s) not graded yet.";
+            }
+        }
+        catch (Exception)
+        {
+            _publishMessages[quizId] = "Unable to publish the results.";
+        }
+        finally
+        {
+            _publishingQuizId = null;
+        }
+    }
+
+    private async Task RenewAsync()
+    {
+        _renewing = true;
+        _renewError = null;
+
+        try
+        {
+            await Groups.RenewAsync(Id);
+
+            // Reload the group and the classroom with the new paid period.
+            await OnParametersSetAsync();
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException exception)
+        {
+            _renewError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _renewError = "Unable to renew. Please try again.";
+        }
+        finally
+        {
+            _renewing = false;
+        }
+    }
 
     protected override async Task OnGroupLoadedAsync()
     {
@@ -278,6 +419,9 @@ else
             _error = "Unable to load the classroom. Please try again.";
         }
     }
+
+    private static string LocalDate(DateTime utc) =>
+        WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy");
 
     private static string Local(DateTime utc) =>
         WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy HH:mm");

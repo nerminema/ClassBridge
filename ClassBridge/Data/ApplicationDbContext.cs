@@ -23,6 +23,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
 
+    public DbSet<GroupPayment> GroupPayments => Set<GroupPayment>();
+
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
 
@@ -45,6 +47,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<HomeworkSubmission> HomeworkSubmissions =>
         Set<HomeworkSubmission>();
+
+    public DbSet<HomeworkSubmissionFile> HomeworkSubmissionFiles =>
+        Set<HomeworkSubmissionFile>();
 
     public DbSet<Quiz> Quizzes => Set<Quiz>();
 
@@ -190,6 +195,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(group => group.OwnerUserId)
                 .IsRequired();
 
+            entity.Property(group => group.JoinFeeEgp)
+                .HasPrecision(18, 2);
+
+            entity.Property(group => group.JoinToken)
+                .HasMaxLength(64)
+                .IsRequired();
+
+            // The group link is looked up by this value.
+            entity.HasIndex(group => group.JoinToken)
+                .IsUnique();
+
             entity.HasOne(group => group.Workspace)
                 .WithMany()
                 .HasForeignKey(group => group.WorkspaceId)
@@ -204,6 +220,45 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             {
                 group.WorkspaceId,
                 group.Name
+            });
+        });
+
+        // Payments for joining and renewing a group.
+        builder.Entity<GroupPayment>(entity =>
+        {
+            entity.ToTable("GroupPayments");
+
+            entity.HasKey(payment => payment.Id);
+
+            entity.Property(payment => payment.AmountEgp)
+                .HasPrecision(18, 2);
+
+            entity.Property(payment => payment.ProviderReference)
+                .HasMaxLength(100);
+
+            entity.Property(payment => payment.FailureReason)
+                .HasMaxLength(300);
+
+            entity.HasOne(payment => payment.Group)
+                .WithMany()
+                .HasForeignKey(payment => payment.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(payment => payment.StudentUser)
+                .WithMany()
+                .HasForeignKey(payment => payment.StudentUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(payment => new
+            {
+                payment.GroupId,
+                payment.Status
+            });
+
+            entity.HasIndex(payment => new
+            {
+                payment.GroupId,
+                payment.StudentUserId
             });
         });
 
@@ -450,6 +505,38 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(submission => submission.Student)
                 .WithMany()
                 .HasForeignKey(submission => submission.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<HomeworkSubmissionFile>(entity =>
+        {
+            entity.ToTable("HomeworkSubmissionFiles");
+
+            entity.HasKey(file => file.Id);
+
+            entity.Property(file => file.FileName)
+                .HasMaxLength(260)
+                .IsRequired();
+
+            entity.Property(file => file.ContentType)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(file => file.StoredFileName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasIndex(file => file.SubmissionId);
+
+            // Files go with their submission.
+            entity.HasOne(file => file.Submission)
+                .WithMany(submission => submission.Files)
+                .HasForeignKey(file => file.SubmissionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(file => file.Workspace)
+                .WithMany()
+                .HasForeignKey(file => file.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
