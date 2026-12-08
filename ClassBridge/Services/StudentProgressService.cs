@@ -1,0 +1,334 @@
+using System.Security.Claims;
+using ClassBridge.Client.Contracts;
+using ClassBridge.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClassBridge.Services;
+
+// A student's homework, quizzes and grades across every group they are in
+// (plus work a teacher gave to the whole workspace). Read only. Grades
+// follow the same visibility rule as the homework and quiz pages: hidden
+// until the teacher publishes them, and quiz results also once the quiz
+// closes. Locked groups (subscription ended, or suspended) still show the
+// list and the student's own grades, but the items open the payment prompt.
+public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContext> contextFactory)
+{
+    public async Task<StudentProgressResponse> GetAsync(ClaimsPrincipal user)
+    {
+        var userId = StudentAccess.GetUserId(user);
+        var now = DateTime.UtcNow;
+
+        await using var context = await contextFactory.CreateDbContextAsync();
+
+        var memberships = await context.GroupMembers
+            .AsNoTracking()
+            .Where(member =>
+                member.UserId == userId &&
+                member.Role == GroupRole.Student &&
+                member.Status == GroupMemberStatus.Active &&
+                !member.Group.IsArchived)
+            .Select(member => new
+            {
+                member.GroupId,
+                member.Group.Name,
+                member.Group.WorkspaceId,
+                member.PaidUntilUtc,
+                Suspended = member.Group.SuspendedAtUtc != null
+            })
+            .ToListAsync();
+
+        // Student profiles: the gradebook links work to these, not to logins.
+        var profiles = await context.Students
+            .AsNoTracking()
+            .Where(student => student.UserId == userId && !student.IsArchived)
+            .Select(student => new { student.Id, student.WorkspaceId })
+            .ToListAsync();
+
+        var groupIds = memberships.Select(m => m.GroupId).ToList();
+        var workspaceIds = profiles.Select(p => p.WorkspaceId).Distinct().ToList();
+        var studentIds = profiles.Select(p => p.Id).ToList();
+
+        // Work for the whole workspace shows as "All groups" in that workspace,
+        // and is open while the student is paid up in any group there.
+        var workspaceNames = await context.Workspaces
+            .AsNoTracking()
+            .Where(w => workspaceIds.Contains(w.Id))
+            .Select(w => new { w.Id, w.Name })
+            .ToDictionaryAsync(w => w.Id, w => w.Name);
+
+        var groups = new Dictionary<(int WorkspaceId, int GroupId), StudentProgressGroup>();
+
+        foreach (var m in memberships.OrderBy(m => m.Name))
+        {
+            groups[(m.WorkspaceId, m.GroupId)] = new StudentProgressGroup
+            {
+                GroupId = m.GroupId,
+                GroupName = m.Name,
+                IsLocked = m.Suspended || GroupBilling.IsLapsed(GroupRole.Student, m.PaidUntilUtc, now)
+            };
+        }
+
+        StudentProgressGroup GroupFor(int workspaceId, int? groupId)
+        {
+            var key = (workspaceId, groupId ?? 0);
+            if (groups.TryGetValue(key, out var found)) return found;
+
+            var open = memberships.Any(m => m.WorkspaceId == workspaceId && !m.Suspended &&
+                                            !GroupBilling.IsLapsed(GroupRole.Student, m.PaidUntilUtc, now));
+            var created = new StudentProgressGroup
+            {
+                GroupId = 0,
+                GroupName = workspaceNames.TryGetValue(workspaceId, out var ws) ? $"All groups · {ws}" : "All groups",
+                IsLocked = !open
+            };
+            groups[key] = created;
+            return created;
+        }
+
+        // ---------------------------------------------------------- homework
+        var assignments = await context.Assignments
+            .AsNoTracking()
+            .Where(a => a.IsPublished && !a.IsArchived &&
+                        ((a.GroupId != null && groupIds.Contains(a.GroupId.Value)) ||
+                         (a.GroupId == null && workspaceIds.Contains(a.WorkspaceId))))
+            .Select(a => new
+            {
+                a.Id, a.WorkspaceId, a.GroupId, a.Title, a.DueAtUtc, a.MaxScore,
+                a.AllowLateSubmissions, a.LatePenaltyPercent
+            })
+            .ToListAsync();
+
+        var assignmentIds = assignments.Select(a => a.Id).ToList();
+        var submissions = await context.HomeworkSubmissions
+            .AsNoTracking()
+            .Where(s => assignmentIds.Contains(s.AssignmentId) && studentIds.Contains(s.StudentId))
+            .Select(s => new { s.AssignmentId, s.SubmittedAtUtc, s.Score, s.TeacherFeedback, s.PublishedAtUtc })
+            .ToListAsync();
+
+        var homework = new List<StudentHomeworkListItem>();
+
+        foreach (var a in assignments)
+        {
+            var group = GroupFor(a.WorkspaceId, a.GroupId);
+            var sub = submissions.FirstOrDefault(s => s.AssignmentId == a.Id);
+            var due = Utc(a.DueAtUtc);
+
+            var item = new StudentHomeworkListItem
+            {
+                Id = a.Id,
+                GroupId = group.GroupId,
+                GroupName = group.GroupName,
+                IsLocked = group.IsLocked,
+                Title = a.Title,
+                DueAtUtc = due,
+                MaxScore = a.MaxScore,
+                AllowLateSubmissions = a.AllowLateSubmissions,
+                LatePenaltyPercent = a.LatePenaltyPercent
+            };
+
+            group.HomeworkAssigned++;
+
+            if (sub is null)
+            {
+                item.Status = now <= due
+                    ? (due - now <= TimeSpan.FromDays(StudentWorkStatus.DueSoonDays) ? StudentWorkStatus.DueSoon : StudentWorkStatus.ToDo)
+                    : (a.AllowLateSubmissions ? StudentWorkStatus.Overdue : StudentWorkStatus.Missed);
+
+                if (item.Status == StudentWorkStatus.Missed) group.HomeworkMissed++;
+                else group.HomeworkOpen++;
+            }
+            else
+            {
+                group.HomeworkSubmitted++;
+                item.SubmittedAtUtc = Utc(sub.SubmittedAtUtc);
+                item.WasLate = sub.SubmittedAtUtc > a.DueAtUtc;
+
+                if (sub.PublishedAtUtc is not null && sub.Score is { } score)
+                {
+                    item.Status = StudentWorkStatus.Graded;
+                    item.Score = score;
+                    group.Grades.Add(new StudentGradeItem
+                    {
+                        Type = "Homework",
+                        ItemId = a.Id,
+                        Title = a.Title,
+                        DateUtc = Utc(sub.PublishedAtUtc.Value),
+                        Score = score,
+                        MaxScore = a.MaxScore,
+                        Percent = Percent(score, a.MaxScore),
+                        WasLate = item.WasLate,
+                        Feedback = sub.TeacherFeedback
+                    });
+                }
+                else
+                {
+                    item.Status = StudentWorkStatus.Submitted;
+                }
+            }
+
+            homework.Add(item);
+        }
+
+        // ----------------------------------------------------------- quizzes
+        var quizzes = await context.Quizzes
+            .AsNoTracking()
+            .Where(q => q.IsPublished && !q.IsArchived &&
+                        ((q.GroupId != null && groupIds.Contains(q.GroupId.Value)) ||
+                         (q.GroupId == null && workspaceIds.Contains(q.WorkspaceId))))
+            .Select(q => new
+            {
+                q.Id, q.WorkspaceId, q.GroupId, q.Title, q.AvailableFromUtc, q.AvailableUntilUtc,
+                q.DurationMinutes, q.MaxAttempts, q.PassingPercent
+            })
+            .ToListAsync();
+
+        var quizIds = quizzes.Select(q => q.Id).ToList();
+        var attempts = await context.QuizAttempts
+            .AsNoTracking()
+            .Where(t => quizIds.Contains(t.QuizId) && studentIds.Contains(t.StudentId))
+            .Select(t => new
+            {
+                t.Id, t.QuizId, t.Status, t.StartedAtUtc, t.SubmittedAtUtc, t.Score, t.MaxScore,
+                t.PassingPercent, t.PublishedAtUtc
+            })
+            .ToListAsync();
+
+        var quizItems = new List<StudentQuizListItem>();
+
+        foreach (var q in quizzes)
+        {
+            var group = GroupFor(q.WorkspaceId, q.GroupId);
+            var mine = attempts.Where(t => t.QuizId == q.Id).ToList();
+            var from = Utc(q.AvailableFromUtc);
+            var until = Utc(q.AvailableUntilUtc);
+            var closed = now >= until;
+
+            var item = new StudentQuizListItem
+            {
+                Id = q.Id,
+                GroupId = group.GroupId,
+                GroupName = group.GroupName,
+                IsLocked = group.IsLocked,
+                Title = q.Title,
+                AvailableFromUtc = from,
+                AvailableUntilUtc = until,
+                DurationMinutes = q.DurationMinutes,
+                MaxAttempts = q.MaxAttempts,
+                AttemptsUsed = mine.Count,
+                PassingPercent = q.PassingPercent
+            };
+
+            group.QuizzesAssigned++;
+
+            // An attempt still running (the quiz page closes expired ones).
+            var running = mine.FirstOrDefault(t =>
+                t.Status == AttemptStatus.InProgress &&
+                now <= StudentWorkService.DeadlineOf(t.StartedAtUtc, new Models.Quiz
+                {
+                    DurationMinutes = q.DurationMinutes,
+                    AvailableUntilUtc = q.AvailableUntilUtc
+                }) + StudentWorkService.Grace);
+
+            // Best published result, same rule as the quiz page.
+            var best = mine
+                .Where(t => t.Status == AttemptStatus.Graded && t.Score is not null &&
+                            (t.PublishedAtUtc is not null || closed))
+                .OrderByDescending(t => t.MaxScore > 0 ? t.Score!.Value / t.MaxScore : 0)
+                .ThenBy(t => t.Id)
+                .FirstOrDefault();
+
+            if (best is not null)
+            {
+                var pct = Percent(best.Score!.Value, best.MaxScore);
+                item.Status = StudentWorkStatus.Graded;
+                item.Score = best.Score;
+                item.MaxScore = best.MaxScore;
+                item.Percent = pct;
+                item.Passed = best.MaxScore > 0 ? Math.Round(best.Score.Value / best.MaxScore * 100, 1) >= best.PassingPercent : null;
+
+                group.Grades.Add(new StudentGradeItem
+                {
+                    Type = "Quiz",
+                    ItemId = q.Id,
+                    Title = q.Title,
+                    DateUtc = Utc(best.SubmittedAtUtc ?? best.StartedAtUtc),
+                    Score = best.Score.Value,
+                    MaxScore = best.MaxScore,
+                    Percent = pct,
+                    Passed = item.Passed
+                });
+            }
+
+            if (running is not null)
+            {
+                item.Status = StudentWorkStatus.InProgress;
+                item.InProgressAttemptId = running.Id;
+            }
+            else if (best is null)
+            {
+                // No result to show yet. Taken: waiting for marking or for the
+                // teacher to publish. Not taken: upcoming, open or missed.
+                item.Status =
+                    mine.Count > 0 ? StudentWorkStatus.Submitted :
+                    now < from ? StudentWorkStatus.Upcoming :
+                    !closed ? StudentWorkStatus.Open :
+                    StudentWorkStatus.Missed;
+            }
+
+            if (mine.Count > 0) group.QuizzesTaken++;
+            else if (item.Status == StudentWorkStatus.Missed) group.QuizzesMissed++;
+            if (item.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress) group.QuizzesOpen++;
+
+            quizItems.Add(item);
+        }
+
+        // ----------------------------------------------------------- summary
+        foreach (var group in groups.Values)
+        {
+            var hw = group.Grades.Where(g => g.Type == "Homework").ToList();
+            var qz = group.Grades.Where(g => g.Type == "Quiz").ToList();
+            group.HomeworkAveragePercent = hw.Count == 0 ? null : Math.Round(hw.Average(g => g.Percent), 1);
+            group.QuizAveragePercent = qz.Count == 0 ? null : Math.Round(qz.Average(g => g.Percent), 1);
+            group.OverallPercent = group.Grades.Count == 0 ? null : Math.Round(group.Grades.Average(g => g.Percent), 1);
+            group.Grades = group.Grades.OrderByDescending(g => g.DateUtc).ToList();
+        }
+
+        return new StudentProgressResponse
+        {
+            ServerNowUtc = now,
+            Groups = groups.Values
+                .OrderBy(g => g.GroupId == 0)
+                .ThenBy(g => g.GroupName)
+                .ToList(),
+            Homework = homework
+                .OrderBy(h => Rank(h.Status))
+                .ThenBy(h => h.Status is StudentWorkStatus.Graded or StudentWorkStatus.Submitted or StudentWorkStatus.Missed
+                    ? -h.DueAtUtc.Ticks : h.DueAtUtc.Ticks)
+                .ToList(),
+            Quizzes = quizItems
+                .OrderBy(q => Rank(q.Status))
+                .ThenBy(q => q.Status is StudentWorkStatus.Upcoming or StudentWorkStatus.Open or StudentWorkStatus.InProgress
+                    ? q.AvailableUntilUtc.Ticks : -q.AvailableUntilUtc.Ticks)
+                .ToList()
+        };
+    }
+
+    // What needs attention first.
+    private static int Rank(string status) => status switch
+    {
+        StudentWorkStatus.InProgress => 0,
+        StudentWorkStatus.Overdue => 1,
+        StudentWorkStatus.DueSoon => 2,
+        StudentWorkStatus.Open => 3,
+        StudentWorkStatus.ToDo => 4,
+        StudentWorkStatus.Upcoming => 5,
+        StudentWorkStatus.Submitted => 6,
+        StudentWorkStatus.Graded => 7,
+        _ => 8
+    };
+
+    private static decimal Percent(decimal score, decimal max) =>
+        max <= 0 ? 0 : Math.Round(score / max * 100, 1);
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}

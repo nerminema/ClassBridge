@@ -22,26 +22,35 @@ else if (LoadError is not null || Group is null)
 }
 else
 {
-    <GroupHeader Group="Group" Active="classroom" />
+    <GroupHeader Group="Group" Active="classroom" OnPaid="ReloadAfterPaymentAsync" />
 
     @if (_renewError is not null)
     {
         <div class="alert alert-danger" role="alert">@_renewError</div>
     }
 
-    @if (Group.SubscriptionExpired)
+    @if (Group.IsSuspended)
     {
-        <div class="alert alert-warning" role="alert">
-            <h2 class="h5">Your subscription has ended</h2>
-            <p>
-                Renew to open the classroom again. The fee is
-                @Group.JoinFeeEgp.ToString("0.##") EGP and covers you until
-                @LocalDate(Group.NextRenewalUtc).
+        <div class="alert alert-danger" role="alert">
+            <h2 class="h5">This group is suspended</h2>
+            <p class="mb-0">
+                ClassBridge has suspended this group, so it takes no payments
+                @(Group.IsStaff ? "and its students cannot open it" : "and its classroom is closed")
+                until it is reactivated.
+                @if (!string.IsNullOrWhiteSpace(Group.SuspensionReason))
+                {
+                    <br /><span>Reason: @Group.SuspensionReason</span>
+                }
             </p>
-            <button type="button" class="btn btn-primary" disabled="@_renewing" @onclick="RenewAsync">
-                @(_renewing ? "Paying..." : $"Pay {Group.JoinFeeEgp:0.##} EGP and renew")
-            </button>
         </div>
+    }
+
+    @if (Group.IsSuspended && !Group.IsStaff)
+    {
+    }
+    else if (Group.SubscriptionExpired)
+    {
+        @* Locked: the header shows the payment prompt. *@
     }
     else if (_error is not null)
     {
@@ -49,7 +58,7 @@ else
     }
     else if (_classroom is not null)
     {
-        @if (Group.CanRenew && Group.PaidUntilUtc is { } paidUntil)
+        @if (Group.CanRenew && Group.IsRecurring && Group.PaidUntilUtc is { } paidUntil)
         {
             <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
                 <span class="me-auto">
@@ -111,10 +120,29 @@ else
                                             }
                                         </div>
 
-                                        <div class="d-flex align-items-start gap-2">
+                                        <div class="d-flex flex-wrap justify-content-end align-items-start gap-2">
                                             <span class="badge bg-light text-dark">
                                                 @lesson.MaterialCount @(lesson.MaterialCount == 1 ? "material" : "materials")
                                             </span>
+
+                                            @if (lesson.PriceEgp > 0)
+                                            {
+                                                <span class="badge @(lesson.IsUnlocked ? "bg-success-subtle text-success-emphasis" : "bg-warning-subtle text-warning-emphasis")">
+                                                    @(IsStudentView
+                                                        ? (lesson.IsUnlocked ? "Bought" : $"{lesson.PriceEgp:0.##} EGP")
+                                                        : $"Paid · {lesson.PriceEgp:0.##} EGP · {lesson.BuyerCount} bought")
+                                                </span>
+                                            }
+
+                                            @if (IsStudentView && !lesson.IsUnlocked)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-primary"
+                                                        disabled="@(_buyingLessonId is not null)"
+                                                        @onclick="() => BuyLessonAsync(lesson)"
+                                                        aria-label="@($"Buy lesson {lesson.Title} for {lesson.PriceEgp:0.##} EGP")">
+                                                    @(_buyingLessonId == lesson.Id ? "Paying..." : "Buy")
+                                                </button>
+                                            }
 
                                             @if (IsStudentView)
                                             {
@@ -372,6 +400,32 @@ else
         finally
         {
             _publishingQuizId = null;
+        }
+    }
+
+    private int? _buyingLessonId;
+
+    private async Task BuyLessonAsync(ClassroomLesson lesson)
+    {
+        _buyingLessonId = lesson.Id;
+        _renewError = null;
+
+        try
+        {
+            await Groups.BuyLessonAsync(lesson.Id);
+            _classroom = await Groups.GetClassroomAsync(Id);
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException exception)
+        {
+            _renewError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _renewError = "The payment could not be completed. Please try again.";
+        }
+        finally
+        {
+            _buyingLessonId = null;
         }
     }
 

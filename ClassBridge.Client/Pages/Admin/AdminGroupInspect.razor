@@ -1,0 +1,327 @@
+@page "/admin/groups/{Id:int}"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>@(_data?.Group.Name ?? "Group") - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="@(_data?.Group.Name ?? "Group")" Section="Platform admin · Quality control"
+                  Description="A read-only look inside the group, including drafts and archived items. Your visit is recorded in the audit log.">
+    <Actions><a class="cb-button is-secondary" href="/admin/groups">Back to groups</a></Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_data is null)
+{
+    <p role="status">@(ErrorMessage is null ? "Loading group…" : "")</p>
+}
+else
+{
+    var g = _data.Group;
+
+    @if (g.IsSuspended)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Suspended</strong>@(g.SuspendedAtUtc is { } at ? $" on {Date(at)}" : "")@(string.IsNullOrWhiteSpace(g.SuspensionReason) ? "." : $": {g.SuspensionReason}")
+        </div>
+    }
+
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Active students" Value="@g.ActiveStudents.ToString()" Footnote="@($"{g.ActiveMembers} active member(s) in total")" />
+        <PortalMetricCard Label="Lessons" Value="@_data.Lessons.Count(l => !l.IsArchived).ToString()"
+                          Footnote="@($"{_data.Lessons.Sum(l => l.Materials.Count)} material file(s)")" />
+        <PortalMetricCard Label="Homework / quizzes" Value="@($"{_data.Assignments.Count(a => !a.IsArchived)} / {_data.Quizzes.Count(q => !q.IsArchived)}")"
+                          Footnote="@($"{_data.Assignments.Sum(a => a.Submissions)} submission(s) · {_data.Quizzes.Sum(q => q.SubmittedAttempts)} attempt(s)")" />
+        <PortalMetricCard Label="Collected" Value="@Egp(g.CollectedEgp)" Footnote="@(BillingCycle.PriceText(_data.BillingInterval, g.JoinFeeEgp) + (BillingCycle.IsRecurring(_data.BillingInterval) ? $", renews {(_data.BillingInterval == BillingInterval.Weekly ? BillingCycle.WeekdayName(_data.RenewalDay) : $"day {_data.RenewalDay}")}" : ""))" />
+    </div>
+
+    <PortalPanel Title="About this group">
+        <Actions>
+            @if (g.IsSuspended)
+            { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => ActAsync(() => Gateway.ReactivateGroupAsync(Id), ReloadAsync)">Reactivate</button> }
+            else if (_suspending)
+            {
+                <input class="form-control form-control-sm" style="max-width:16rem" maxlength="300" placeholder="Reason (shown to teacher and students)" aria-label="Suspension reason" @bind="_reason" />
+                <button class="cb-button" type="button" disabled="@Busy" @onclick="SuspendAsync">Suspend</button>
+                <button class="cb-button is-secondary" type="button" @onclick="() => _suspending = false">Cancel</button>
+            }
+            else
+            { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => _suspending = true">Suspend…</button> }
+        </Actions>
+        <ChildContent>
+            <dl class="cb-facts">
+                <div><dt>Teacher</dt><dd>
+                    @if (g.OwnerUserId is not null) { <a href="@($"/admin/users/{g.OwnerUserId}")">@(g.OwnerName ?? g.OwnerEmail)</a> } else { <span>—</span> }
+                    @if (!string.IsNullOrWhiteSpace(g.OwnerEmail)) { <small class="text-muted"> · @g.OwnerEmail</small> }
+                </dd></div>
+                <div><dt>Workspace</dt><dd>@(g.WorkspaceName ?? "—")</dd></div>
+                <div><dt>Created</dt><dd>@Date(g.CreatedAtUtc)</dd></div>
+                <div><dt>Status</dt><dd>@(g.IsSuspended ? "Suspended" : g.IsArchived ? "Archived" : "Active")</dd></div>
+                <div><dt>Payout</dt><dd>@(_data.PayoutUnlocked ? "Released" : $"Held until {_data.MinStudentsForPayout} paying student(s)")</dd></div>
+            </dl>
+            <form class="cb-toolbar flex-wrap align-items-end mb-3" @onsubmit="SaveMinimumAsync" @onsubmit:preventDefault>
+                <div class="cb-field">
+                    <label class="form-label" for="min-students">Minimum paying students before payout</label>
+                    <input id="min-students" class="form-control" type="number" min="1" max="@GroupPricing.MaxMinStudents" style="max-width:10rem"
+                           @bind="_minStudents" disabled="@Busy" aria-describedby="min-students-help" />
+                </div>
+                <button class="cb-button is-secondary" type="submit" disabled="@(Busy || _minStudents == _data.MinStudentsForPayout)">Save minimum</button>
+                <small id="min-students-help" class="text-muted w-100">
+                    Only admins can change this; teachers see it read-only. The default for new groups is @GroupPricing.DefaultMinStudents.
+                    Lowering it can release the teacher's earnings at once; raising it never takes back earnings already released.
+                </small>
+            </form>
+            @if (!string.IsNullOrWhiteSpace(_data.Description)) { <p class="mb-0" style="white-space:pre-line">@_data.Description</p> }
+        </ChildContent>
+    </PortalPanel>
+
+    <nav class="cb-toolbar flex-wrap mb-3" aria-label="Group sections">
+        @foreach (var (key, label) in Tabs)
+        {
+            <button type="button" class="cb-button @(_tab == key ? "" : "is-secondary")" aria-pressed="@(_tab == key)" @onclick="() => _tab = key">@label</button>
+        }
+    </nav>
+
+    @switch (_tab)
+    {
+        case "members":
+            <PortalPanel Title="Members" Description="Everyone who has been in the group, including people who left or were banned.">
+                @if (_data.Members.Count == 0) { <p class="text-muted mb-0">No members.</p> }
+                else
+                {
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Members</caption>
+                            <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Paid until</th></tr></thead>
+                            <tbody>
+                                @foreach (var m in _data.Members)
+                                {
+                                    <tr @key="m.UserId">
+                                        <td><a href="@($"/admin/users/{m.UserId}")">@m.Name</a></td>
+                                        <td>@(m.Email ?? "—")</td>
+                                        <td>@m.Role</td>
+                                        <td><PortalStatusBadge Text="@m.Status" Tone="@(m.Status == "Active" ? "success" : m.Status == "Banned" ? "danger" : "neutral")" /></td>
+                                        <td>@Date(m.JoinedAtUtc)</td>
+                                        <td>@(m.Role == "Student" && m.PaidUntilUtc is { } p ? Date(p) : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </PortalPanel>
+            break;
+
+        case "lessons":
+            <PortalPanel Title="Lessons and materials" Description="Unpublished materials are hidden from students.">
+                @if (_data.Lessons.Count == 0) { <p class="text-muted mb-0">No lessons yet.</p> }
+                @foreach (var l in _data.Lessons)
+                {
+                    <article class="border rounded p-3 mb-3" @key="l.Id">
+                        <h3 class="h6 mb-1">@l.Title @if (l.IsArchived) { <PortalStatusBadge Text="Archived" Tone="neutral" /> }</h3>
+                        <small class="text-muted">Created @Date(l.CreatedAtUtc)</small>
+                        @if (!string.IsNullOrWhiteSpace(l.Summary)) { <p class="mt-2 mb-2" style="white-space:pre-line">@l.Summary</p> }
+                        @if (l.Materials.Count == 0) { <p class="small text-muted mb-0">No materials.</p> }
+                        else
+                        {
+                            <ul class="list-unstyled mb-0 mt-2">
+                                @foreach (var m in l.Materials)
+                                {
+                                    <li class="mb-1">
+                                        <a href="@($"api/admin/materials/{m.Id}/file")" data-enhance-nav="false" download>@m.Title</a>
+                                        <small class="text-muted">· @m.FileName · @Size(m.SizeBytes)</small>
+                                        @if (!m.IsPublished) { <PortalStatusBadge Text="Draft" Tone="warning" /> }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </article>
+                }
+            </PortalPanel>
+            break;
+
+        case "homework":
+            <PortalPanel Title="Homework">
+                @if (_data.Assignments.Count == 0) { <p class="text-muted mb-0">No homework yet.</p> }
+                @foreach (var a in _data.Assignments)
+                {
+                    <article class="border rounded p-3 mb-3" @key="a.Id">
+                        <h3 class="h6 mb-1">
+                            @a.Title
+                            @if (!a.IsPublished) { <PortalStatusBadge Text="Draft" Tone="warning" /> }
+                            @if (a.IsArchived) { <PortalStatusBadge Text="Archived" Tone="neutral" /> }
+                        </h3>
+                        <small class="text-muted">
+                            Due @DateTimeText(a.DueAtUtc) · max score @a.MaxScore.ToString("0.##")
+                            · @(a.AllowLateSubmissions ? $"late work allowed (−{a.LatePenaltyPercent}%)" : "no late work")
+                            · @a.Submissions submission(s), @a.Graded graded
+                        </small>
+                        <p class="mt-2 mb-0" style="white-space:pre-line">@a.Instructions</p>
+                    </article>
+                }
+            </PortalPanel>
+            break;
+
+        case "quizzes":
+            <PortalPanel Title="Quizzes" Description="Correct answers are marked ✓.">
+                @if (_data.Quizzes.Count == 0) { <p class="text-muted mb-0">No quizzes yet.</p> }
+                @foreach (var q in _data.Quizzes)
+                {
+                    <details class="border rounded p-3 mb-3" @key="q.Id">
+                        <summary>
+                            <strong>@q.Title</strong>
+                            @if (!q.IsPublished) { <PortalStatusBadge Text="Draft" Tone="warning" /> }
+                            @if (q.IsArchived) { <PortalStatusBadge Text="Archived" Tone="neutral" /> }
+                            <small class="text-muted d-block">
+                                @DateTimeText(q.AvailableFromUtc) to @DateTimeText(q.AvailableUntilUtc) · @q.DurationMinutes min
+                                · pass @q.PassingPercent.ToString("0.##")% · @(q.MaxAttempts is { } ma ? $"{ma} attempt(s)" : "unlimited attempts")
+                                · @q.Questions.Count question(s), @q.Questions.Sum(x => x.Points).ToString("0.##") pts · @q.SubmittedAttempts submitted
+                            </small>
+                        </summary>
+                        @if (!string.IsNullOrWhiteSpace(q.Description)) { <p class="mt-2" style="white-space:pre-line">@q.Description</p> }
+                        <ol class="mt-2 mb-0">
+                            @foreach (var x in q.Questions)
+                            {
+                                <li class="mb-3" @key="x.Id">
+                                    <div style="white-space:pre-line">@x.Text</div>
+                                    <small class="text-muted">@TypeLabel(x.Type) · @x.Points.ToString("0.##") pt(s)</small>
+                                    @if (x.Type == "Matching")
+                                    {
+                                        <ul class="mb-0">@foreach (var o in x.Options) { <li>@o.Text → @o.MatchText</li> }</ul>
+                                    }
+                                    else if (x.Type == "Ordering")
+                                    {
+                                        <ol class="mb-0">@foreach (var o in x.Options.OrderBy(o => o.SortOrder)) { <li>@o.Text</li> }</ol>
+                                    }
+                                    else if (x.Type == "FillBlank")
+                                    {
+                                        <div class="small">Accepted: @string.Join(" / ", x.Options.Select(o => o.Text))</div>
+                                    }
+                                    else if (x.Options.Count > 0)
+                                    {
+                                        <ul class="mb-0">
+                                            @foreach (var o in x.Options)
+                                            { <li class="@(o.IsCorrect ? "fw-semibold text-success" : null)">@(o.IsCorrect ? "✓ " : "")@o.Text</li> }
+                                        </ul>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(x.ModelAnswer))
+                                    { <div class="small mt-1"><strong>Model answer:</strong> <span style="white-space:pre-line">@x.ModelAnswer</span></div> }
+                                </li>
+                            }
+                        </ol>
+                    </details>
+                }
+            </PortalPanel>
+            break;
+
+        case "sessions":
+            <PortalPanel Title="Sessions" Description="The last 30 days and everything scheduled after.">
+                @if (_data.Sessions.Count == 0) { <p class="text-muted mb-0">No sessions in this period.</p> }
+                else
+                {
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Sessions</caption>
+                            <thead><tr><th scope="col">Title</th><th scope="col">When</th><th scope="col">Where</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var s in _data.Sessions)
+                                {
+                                    <tr @key="s.Id">
+                                        <td>@s.Title</td>
+                                        <td>@DateTimeText(s.StartsAtUtc) – @s.EndsAtUtc.ToLocalTime().ToString("HH:mm")</td>
+                                        <td>@(s.Location ?? "—")</td>
+                                        <td><PortalStatusBadge Text="@s.Status" Tone="@(s.Status == "Cancelled" ? "danger" : s.Status == "Scheduled" ? "info" : "neutral")" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </PortalPanel>
+            break;
+
+        default:
+            <PortalPanel Title="Announcements" Description="This group's announcements and the teacher's announcements to all groups (latest 50).">
+                @if (_data.Announcements.Count == 0) { <p class="text-muted mb-0">No announcements.</p> }
+                @foreach (var a in _data.Announcements)
+                {
+                    <article class="border rounded p-3 mb-3" @key="a.Id">
+                        <h3 class="h6 mb-1">
+                            @a.Title
+                            @if (!a.IsPublished) { <PortalStatusBadge Text="Draft" Tone="warning" /> }
+                            @if (a.IsArchived) { <PortalStatusBadge Text="Archived" Tone="neutral" /> }
+                        </h3>
+                        <small class="text-muted">@(a.IsForThisGroup ? "This group" : "All groups") · @DateTimeText(a.PublishedAtUtc ?? a.CreatedAtUtc)</small>
+                        <p class="mt-2 mb-0" style="white-space:pre-line">@a.Body</p>
+                    </article>
+                }
+            </PortalPanel>
+            break;
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("lessons", "Lessons"), ("homework", "Homework"), ("quizzes", "Quizzes"),
+        ("members", "Members"), ("sessions", "Sessions"), ("announcements", "Announcements")
+    ];
+
+    private AdminGroupInspection? _data;
+    private string _tab = "lessons";
+    private bool _suspending;
+    private string? _reason;
+    private int _loadedId;
+
+    // Loaded once interactive (not during prerender) so each visit is audited once.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_loadedId == Id) return;
+        _loadedId = Id;
+        _data = null;
+        await RunAsync(async () => _data = await Gateway.InspectGroupAsync(Id));
+        _minStudents = _data?.MinStudentsForPayout ?? GroupPricing.DefaultMinStudents;
+        StateHasChanged();
+    }
+
+    private int _minStudents;
+
+    private async Task ReloadAsync()
+    {
+        _suspending = false;
+        _data = await Gateway.InspectGroupAsync(Id);
+        _minStudents = _data.MinStudentsForPayout;
+    }
+
+    private Task SaveMinimumAsync()
+    {
+        var value = _minStudents;
+        return ActAsync(() => Gateway.SetPayoutMinimumAsync(Id, value), ReloadAsync);
+    }
+
+    private Task SuspendAsync()
+    {
+        var reason = _reason;
+        return ActAsync(() => Gateway.SuspendGroupAsync(Id, reason), ReloadAsync);
+    }
+
+    private static string Size(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private static string TypeLabel(string type) => type switch
+    {
+        "SingleChoice" => "Single choice",
+        "MultipleChoice" => "Multiple choice",
+        "TrueFalse" => "True / false",
+        "FillBlank" => "Fill in the blank",
+        _ => type
+    };
+}

@@ -10,6 +10,7 @@
 
 @inject ILessonGateway LessonGateway
 @inject ISessionGateway SessionGateway
+@inject IGroupGateway Groups
 @inject NavigationManager Navigation
 
 <PageTitle>@(IsEdit ? "Edit lesson" : "Add lesson") - ClassBridge</PageTitle>
@@ -80,6 +81,66 @@ else
                 </div>
             </div>
 
+            <fieldset class="col-12">
+                <legend class="form-label fs-6 mb-1">Price for students</legend>
+
+                <div class="row g-2 align-items-start">
+                    <div class="col-12 col-md-6">
+                        <select id="pricing" class="form-select" aria-label="Price for students"
+                                value="@_pricing" @onchange="e => _pricing = e.Value?.ToString() ?? Default">
+                            <option value="@Default">
+                                @(SelectedGroup?.BillingInterval == BillingInterval.PerLesson
+                                    ? $"Group lesson price ({SelectedGroup.FeeEgp:0.##} EGP)"
+                                    : "Included in the group fee")
+                            </option>
+                            <option value="@Paid">
+                                @(SelectedGroup?.BillingInterval == BillingInterval.PerLesson
+                                    ? "Its own price"
+                                    : "Extra paid lesson (paid separately)")
+                            </option>
+                            @if (SelectedGroup?.BillingInterval == BillingInterval.PerLesson)
+                            {
+                                <option value="@Free">Free</option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (_pricing == Paid)
+                    {
+                        <div class="col-12 col-md-6">
+                            <div class="input-group">
+                                <input id="price" type="number" class="form-control" min="@LessonPricing.MinPriceEgp" step="1"
+                                       aria-label="Lesson price in EGP"
+                                       @bind="_price" />
+                                <span class="input-group-text">EGP</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="form-text">
+                    @if (_pricing == Paid)
+                    {
+                        <span>
+                            Students pay this on top of the group fee to open the lesson's files.
+                            @(IsEdit ? "" : "Everyone in the group gets a notification when you save.")
+                        </span>
+                    }
+                    else if (SelectedGroup?.BillingInterval == BillingInterval.PerLesson && _pricing == Default)
+                    {
+                        <span>Students buy this lesson for the group's lesson price.</span>
+                    }
+                    else
+                    {
+                        <span>Every paid-up student in the group can open it.</span>
+                    }
+                    @if (_original is { BuyerCount: > 0 })
+                    {
+                        <span> @_original.BuyerCount student(s) already bought it and keep it.</span>
+                    }
+                </div>
+            </fieldset>
+
             <div class="col-12">
                 <label for="summary" class="form-label">
                     Summary (optional)
@@ -119,6 +180,17 @@ else
 
     private bool IsEdit => Id > 0;
 
+    private const string Default = "default";
+    private const string Paid = "paid";
+    private const string Free = "free";
+
+    private string _pricing = Default;
+    private decimal _price = 100m;
+    private List<GroupOption> _groups = [];
+
+    private GroupOption? SelectedGroup =>
+        _groups.FirstOrDefault(group => group.Id == _form.GroupId);
+
     private readonly SaveLessonRequest _form = new();
 
     private LessonListItem? _original;
@@ -147,11 +219,20 @@ else
                 _form.SessionId = _original.SessionId;
                 _form.Title = _original.Title;
                 _form.Summary = _original.Summary;
+
+                (_pricing, _price) = _original.PriceEgp switch
+                {
+                    null => (Default, _price),
+                    0m => (Free, _price),
+                    var price => (Paid, price.Value)
+                };
             }
             else if (GroupIdFromQuery is > 0)
             {
                 _form.GroupId = GroupIdFromQuery.Value;
             }
+
+            _groups = await Groups.GetOptionsAsync();
 
             await LoadSessionOptionsAsync();
         }
@@ -254,6 +335,15 @@ else
 
         _error = null;
         _saving = true;
+
+        // "Free" only means something in a per-lesson group; elsewhere a
+        // lesson is included anyway.
+        _form.PriceEgp = _pricing switch
+        {
+            Paid => _price,
+            Free when SelectedGroup?.BillingInterval == BillingInterval.PerLesson => 0m,
+            _ => null
+        };
 
         try
         {

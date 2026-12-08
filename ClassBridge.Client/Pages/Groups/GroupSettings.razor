@@ -57,46 +57,21 @@ else
             <InputTextArea id="description" class="form-control" rows="3" maxlength="500" @bind-Value="_form.Description" />
         </div>
 
-        <h2 class="h5 mt-2">Joining fee and renewal</h2>
+        <GroupCatalogFields Form="_form" CurrentAssistants="Group.AssistantUserIds" />
 
-        <div class="mb-3">
-            <label for="fee" class="form-label">Joining fee (EGP)</label>
-            <InputNumber id="fee"
-                         class="form-control"
-                         min="@GroupPricing.MinFeeEgp"
-                         step="1"
-                         @bind-Value="_form.JoinFeeEgp" />
-            <div class="form-text">
-                At least @GroupPricing.MinFeeEgp.ToString("0") EGP. A new fee applies to
-                future payments only.
-            </div>
-        </div>
+        <h2 class="h5 mt-2">Payment plan</h2>
 
-        <div class="mb-3">
-            <label for="renewalDay" class="form-label">Renewal day of the month</label>
-            <InputSelect id="renewalDay" class="form-select" @bind-Value="_form.RenewalDay">
-                @for (var day = GroupPricing.MinRenewalDay; day <= GroupPricing.MaxRenewalDay; day++)
-                {
-                    <option value="@day">@day</option>
-                }
-            </InputSelect>
-            <div class="form-text">
-                Next renewal: @Group.NextRenewalUtc.ToString("d MMM yyyy").
-                Changing the day moves future renewals; what students already
-                paid for stays valid.
-            </div>
-        </div>
+        <GroupPlanFields Form="_form"
+                         CurrentInterval="Group.BillingInterval"
+                         NextRenewalUtc="@(Group.IsRecurring && Group.BillingInterval == _form.BillingInterval ? (DateTime?)WorkspaceTime.ToLocal(Group.NextRenewalUtc) : null)" />
 
         <div class="mb-3">
             <label for="minStudents" class="form-label">Minimum students before you are paid</label>
-            <InputNumber id="minStudents"
-                         class="form-control"
-                         min="1"
-                         max="@GroupPricing.MaxMinStudents"
-                         @bind-Value="_form.MinStudentsForPayout" />
-            <div class="form-text">
-                Your earnings are held until this many students have paid.
-                Once reached they stay released.
+            <input id="minStudents" class="form-control" value="@Group.MinStudentsForPayout" readonly aria-describedby="minStudentsHelp" />
+            <div id="minStudentsHelp" class="form-text">
+                Set by ClassBridge. Your earnings are held until this many
+                students have paid; once reached they stay released.
+                Contact ClassBridge support to change it.
             </div>
         </div>
 
@@ -110,8 +85,10 @@ else
     <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="link-heading">
         <h2 id="link-heading" class="h5">Group link</h2>
         <p class="text-muted">
-            Send this link to students. When they open it and pay
-            @Group.JoinFeeEgp.ToString("0.##") EGP they join the group.
+            Send this link to students.
+            @(Group.BillingInterval == BillingInterval.PerLesson
+                ? "They join for free and buy lessons inside the group."
+                : $"When they open it and pay {BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)} they join the group.")
         </p>
 
         @if (Group.JoinPath is not null)
@@ -150,6 +127,15 @@ else
             <dl class="row mb-2">
                 <dt class="col-7">Collected</dt>
                 <dd class="col-5 text-end">@_earnings.TotalCollectedEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">ClassBridge fee</dt>
+                <dd class="col-5 text-end">− @_earnings.PlatformFeesEgp.ToString("N2") EGP</dd>
+
+                @if (_earnings.PaidOutEgp > 0)
+                {
+                    <dt class="col-7">Already paid out to you</dt>
+                    <dd class="col-5 text-end">− @_earnings.PaidOutEgp.ToString("N2") EGP</dd>
+                }
 
                 <dt class="col-7">Available to you</dt>
                 <dd class="col-5 text-end">@_earnings.AvailableEgp.ToString("N2") EGP</dd>
@@ -222,7 +208,10 @@ else
     {
         _form.Name = Group!.Name;
         _form.Description = Group.Description;
+        _form.SubjectId = Group.SubjectId;
+        _form.TermId = Group.TermId;
         _form.JoinFeeEgp = Group.JoinFeeEgp;
+        _form.BillingInterval = Group.BillingInterval;
         _form.RenewalDay = Group.RenewalDay;
         _form.MinStudentsForPayout = Group.MinStudentsForPayout;
 

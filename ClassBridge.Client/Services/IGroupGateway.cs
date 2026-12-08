@@ -43,6 +43,9 @@ public interface IGroupGateway
     // A member renews from inside the group.
     Task<GroupJoinResult> RenewAsync(int groupId);
 
+    // A student buys one paid lesson.
+    Task<LessonPurchaseResult> BuyLessonAsync(int lessonId);
+
     // Owner only: the old link stops working.
     Task<GroupDetails> RegenerateJoinLinkAsync(int groupId);
 

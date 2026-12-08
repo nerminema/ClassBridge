@@ -8,11 +8,61 @@
         {
             <span class="badge bg-warning text-dark">Archived</span>
         }
+
+        @if (Group.SubscriptionExpired)
+        {
+            <span class="badge bg-danger">Payment due</span>
+        }
     </div>
 
     @if (!string.IsNullOrWhiteSpace(Group.Description))
     {
         <p class="text-muted mb-2">@Group.Description</p>
+    }
+
+    @if (Group.MyRole == GroupRole.Student && !Group.IsSuspended)
+    {
+        @if (Group.SubscriptionExpired)
+        {
+            <SubscriptionLock GroupId="Group.Id"
+                              PaidUntilUtc="Group.PaidUntilUtc"
+                              FeeEgp="Group.JoinFeeEgp"
+                              Interval="Group.BillingInterval"
+                              NextRenewalUtc="Group.NextRenewalUtc"
+                              OnPaid="OnPaid" />
+        }
+        else if (Group.PaidUntilUtc is { } paidUntil && !BillingCycle.IsForever(paidUntil))
+        {
+            <BillingCycleBar End="paidUntil"
+                             Interval="Group.BillingInterval"
+                             Title="Your subscription"
+                             Footnote="@(Group.CanRenew ? $"You can renew now for {Group.JoinFeeEgp:0.##} EGP." : null)" />
+        }
+        else
+        {
+            <p class="small text-muted mb-2">
+                @(Group.BillingInterval == BillingInterval.PerLesson
+                    ? $"Pay per lesson · {Group.JoinFeeEgp:0.##} EGP per lesson unless marked otherwise."
+                    : "Paid in full · you have access for good.")
+            </p>
+        }
+    }
+    else if (Group.IsStaff && !Group.IsArchived)
+    {
+        @if (Group.IsRecurring)
+        {
+            <BillingCycleBar End="Group.NextRenewalUtc"
+                             Interval="Group.BillingInterval"
+                             Title="@($"Group billing cycle · {BillingCycle.Name(Group.BillingInterval)}")"
+                             Footnote="@StaffFootnote" />
+        }
+        else
+        {
+            <p class="small text-muted mb-2">
+                @BillingCycle.Name(Group.BillingInterval) · @BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)
+                · @Group.ActiveStudents student(s)
+            </p>
+        }
     }
 
     <ul class="nav nav-tabs">
@@ -33,6 +83,21 @@
     // classroom, members or settings.
     [Parameter, EditorRequired]
     public string Active { get; set; } = string.Empty;
+
+    // Called after a locked student pays, so the page reloads unlocked.
+    [Parameter]
+    public EventCallback OnPaid { get; set; }
+
+    private string StaffFootnote
+    {
+        get
+        {
+            var overdue = Group.ActiveStudents - Group.PaidUpStudents;
+            return $"{Group.PaidUpStudents} of {Group.ActiveStudents} student(s) paid up" +
+                   (overdue > 0 ? $" · {overdue} locked out until they pay" : "") +
+                   $" · {BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)} per student";
+        }
+    }
 
     private RenderFragment Tab(string path, string label) =>
         @<li class="nav-item">

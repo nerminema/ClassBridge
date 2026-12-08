@@ -1,0 +1,94 @@
+@page "/admin/users"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Users - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Users" Section="Platform admin"
+                  Description="Every account on ClassBridge. Open one to disable it, unlock it, change its role or send a password reset." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+<PortalPanel Title="All accounts" Description="Search by name, email or phone.">
+    <form class="cb-toolbar flex-wrap mb-3" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="user-search">Search</label>
+        <input id="user-search" class="form-control" type="search" maxlength="100" style="max-width: 18rem"
+               placeholder="Name, email or phone" @bind="_search" disabled="@Busy" />
+        <label class="visually-hidden" for="user-role">Role</label>
+        <select id="user-role" class="form-select" style="width:auto" @bind="_role" disabled="@Busy">
+            <option value="">All roles</option>
+            <option>Teacher</option><option>Assistant</option><option>Student</option><option>Parent</option><option>Admin</option>
+        </select>
+        <label class="visually-hidden" for="user-status">Status</label>
+        <select id="user-status" class="form-select" style="width:auto" @bind="_status" disabled="@Busy">
+            <option value="">Any status</option>
+            <option value="active">Active</option>
+            <option value="disabled">Disabled</option>
+            <option value="locked">Locked out</option>
+            <option value="unconfirmed">Email not confirmed</option>
+        </select>
+        <button class="cb-button" type="submit" disabled="@Busy">Filter</button>
+    </form>
+
+    @if (_result is not null)
+    {
+        <p class="small text-muted" role="status">@_result.TotalCount account(s)</p>
+        @if (_result.Items.Count == 0)
+        {
+            <PortalEmptyState Icon="students" Title="No accounts found" Description="Change the search or filters." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Accounts</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th>
+                        <th scope="col">Role</th><th scope="col">Joined</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+                    <tbody>
+                        @foreach (var u in _result.Items)
+                        {
+                            <tr @key="u.Id" class="@(u.IsDisabled ? "text-muted" : null)">
+                                <td>@(string.IsNullOrWhiteSpace(u.FullName) ? "—" : u.FullName)</td>
+                                <td>@(u.Email ?? "—")</td>
+                                <td>@(u.PhoneNumber ?? "—")</td>
+                                <td>@(u.Roles.Count == 0 ? "—" : string.Join(", ", u.Roles))</td>
+                                <td>@Date(u.CreatedAtUtc)</td>
+                                <td><AdminUserStatus User="u" /></td>
+                                <td><a href="@($"/admin/users/{u.Id}")">Open</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (_result.TotalCount > _result.PageSize)
+            {
+                <nav class="cb-toolbar mt-3" aria-label="User pages">
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                    <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+                </nav>
+            }
+        }
+    }
+</PortalPanel>
+
+@code {
+    private string? _search, _role, _status;
+    private AdminUserListResponse? _result;
+
+    [SupplyParameterFromQuery(Name = "role")] public string? RoleFromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusFromQuery { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        _role = RoleFromQuery;
+        _status = StatusFromQuery;
+        return LoadAsync(1);
+    }
+
+    private Task LoadAsync(int page) => RunAsync(async () => _result = await Gateway.GetUsersAsync(_search, _role, _status, page));
+}

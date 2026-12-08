@@ -45,10 +45,17 @@ else
     @if (_paid is not null)
     {
         <div class="alert alert-success" role="status">
-            <h2 class="h5">Payment received</h2>
+            <h2 class="h5">@(_paid.AmountEgp > 0 ? "Payment received" : "You joined the group")</h2>
             <p class="mb-2">
-                You paid @_paid.AmountEgp.ToString("0.##") EGP. You have access
-                until @LocalDate(_paid.PaidUntilUtc).
+                @if (_paid.AmountEgp > 0)
+                {
+                    <span>You paid @_paid.AmountEgp.ToString("0.##") EGP.</span>
+                }
+                @(BillingCycle.IsForever(_paid.PaidUntilUtc)
+                    ? (_info.BillingInterval == BillingInterval.PerLesson
+                        ? "Buy the lessons you want from the classroom."
+                        : "You have access for good.")
+                    : $"You have access until {LocalDate(_paid.PaidUntilUtc)}.")
             </p>
             <a class="btn btn-success" href="@($"/groups/{_paid.GroupId}/classroom")">Open the classroom</a>
         </div>
@@ -62,19 +69,44 @@ else
                 case GroupJoinState.NeedsRenewal:
                     var renewing = _info.State == GroupJoinState.NeedsRenewal;
 
+                    var perLesson = _info.BillingInterval == BillingInterval.PerLesson;
+
                     <dl class="row mb-3">
-                        <dt class="col-6">@(renewing ? "Renewal fee" : "Joining fee")</dt>
-                        <dd class="col-6 text-end">@_info.FeeEgp.ToString("0.##") EGP</dd>
+                        <dt class="col-6">Payment plan</dt>
+                        <dd class="col-6 text-end">@BillingCycle.Name(_info.BillingInterval)</dd>
 
-                        <dt class="col-6">Access until</dt>
-                        <dd class="col-6 text-end">@LocalDate(_info.PaidUntilIfPaidNowUtc)</dd>
+                        @if (perLesson)
+                        {
+                            <dt class="col-6">Joining</dt>
+                            <dd class="col-6 text-end">Free</dd>
 
-                        <dt class="col-6">Renews</dt>
-                        <dd class="col-6 text-end">Day @_info.RenewalDay of each month</dd>
+                            <dt class="col-6">Lessons</dt>
+                            <dd class="col-6 text-end">@_info.FeeEgp.ToString("0.##") EGP each</dd>
+                        }
+                        else
+                        {
+                            <dt class="col-6">@(renewing ? "Renewal fee" : "Fee")</dt>
+                            <dd class="col-6 text-end">@BillingCycle.PriceText(_info.BillingInterval, _info.FeeEgp)</dd>
+
+                            <dt class="col-6">Access until</dt>
+                            <dd class="col-6 text-end">
+                                @(BillingCycle.IsForever(_info.PaidUntilIfPaidNowUtc) ? "For good" : LocalDate(_info.PaidUntilIfPaidNowUtc))
+                            </dd>
+
+                            @if (BillingCycle.IsRecurring(_info.BillingInterval))
+                            {
+                                <dt class="col-6">Renews</dt>
+                                <dd class="col-6 text-end">@RenewsText</dd>
+                            }
+                        }
                     </dl>
 
+                    <p class="small text-muted">The teacher may also sell extra lessons separately.</p>
+
                     <button type="button" class="btn btn-primary" disabled="@_paying" @onclick="PayAsync">
-                        @(_paying ? "Paying..." : $"Pay {_info.FeeEgp:0.##} EGP and {(renewing ? "renew" : "join")}")
+                        @(_paying ? (perLesson ? "Joining..." : "Paying...")
+                          : perLesson ? "Join for free"
+                          : $"Pay {_info.FeeEgp:0.##} EGP and {(renewing ? "renew" : "join")}")
                     </button>
                     break;
 
@@ -158,6 +190,14 @@ else
             _paying = false;
         }
     }
+
+    private string RenewsText => _info!.BillingInterval switch
+    {
+        BillingInterval.Weekly => $"Every {BillingCycle.WeekdayName(_info.RenewalDay)}",
+        BillingInterval.Quarterly => $"Day {_info.RenewalDay}, every 3 months",
+        BillingInterval.Yearly => $"Day {_info.RenewalDay}, once a year",
+        _ => $"Day {_info.RenewalDay} of each month"
+    };
 
     private static string LocalDate(DateTime utc) =>
         WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy");

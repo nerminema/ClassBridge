@@ -5,7 +5,10 @@ namespace ClassBridge.Models;
 public enum GroupPaymentKind
 {
     Join = 1,
-    Renewal = 2
+    Renewal = 2,
+
+    // One paid lesson, bought on top of (or instead of) the group fee.
+    Lesson = 3
 }
 
 public enum GroupPaymentStatus
@@ -32,10 +35,18 @@ public class GroupPayment
 
     public GroupPaymentKind Kind { get; set; }
 
+    // Lesson payments only: the lesson that was bought.
+    public int? LessonId { get; set; }
+
+    public Lesson? Lesson { get; set; }
+
     public GroupPaymentStatus Status { get; set; } = GroupPaymentStatus.Pending;
 
     // The fee at the time of payment, so later fee changes don't rewrite it.
     public decimal AmountEgp { get; set; }
+
+    // The platform's cut, fixed when the payment is created.
+    public decimal PlatformFeeEgp { get; set; }
 
     // The payment gateway's own reference for this charge.
     public string? ProviderReference { get; set; }

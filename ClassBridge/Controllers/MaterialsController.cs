@@ -5,6 +5,8 @@ using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 
 namespace ClassBridge.Controllers;
 
@@ -12,11 +14,6 @@ namespace ClassBridge.Controllers;
 [Authorize(Roles = AppRoles.Teacher)]
 public sealed class MaterialsController : ControllerBase
 {
-    // Request size is a little above the file limit to leave room for
-    // the multipart headers and the title field.
-    private const long RequestLimitBytes =
-        MaterialLimits.MaxSizeBytes + 1024 * 1024;
-
     private readonly MaterialService _materials;
 
     public MaterialsController(MaterialService materials)
@@ -37,42 +34,70 @@ public sealed class MaterialsController : ControllerBase
         });
     }
 
+    // No size limit: lesson videos can be several GB. The multipart body
+    // is streamed straight to disk (never buffered in memory or a temp
+    // file). The antiforgery token comes in the X-CSRF-TOKEN header, so
+    // validating it does not read the body. Send "title" before "file".
     [HttpPost("api/lessons/{lessonId:int}/materials")]
     [ValidateAntiForgeryToken]
-    [RequestSizeLimit(RequestLimitBytes)]
-    [RequestFormLimits(MultipartBodyLengthLimit = RequestLimitBytes)]
+    [DisableRequestSizeLimit]
+    [DisableFormValueModelBinding]
     public Task<IActionResult> Upload(
         int lessonId,
-        [FromForm] IFormFile? file,
-        [FromForm] string? title,
         CancellationToken cancellationToken)
     {
         return RunAsync(async () =>
         {
-            if (file is null || file.Length == 0)
+            if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var mediaType) ||
+                !mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase) ||
+                HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value is not { Length: > 0 and <= 200 } boundary)
             {
                 throw new ValidationException("Choose a file to upload.");
             }
 
-            if (file.Length > MaterialLimits.MaxSizeBytes)
+            var reader = new MultipartReader(boundary, Request.Body);
+            string? title = null;
+
+            while (await reader.ReadNextSectionAsync(cancellationToken) is { } section)
             {
-                throw new ValidationException(
-                    "The file is larger than 20 MB.");
+                if (!ContentDispositionHeaderValue.TryParse(
+                        section.ContentDisposition,
+                        out var disposition))
+                {
+                    continue;
+                }
+
+                if (disposition.IsFileDisposition())
+                {
+                    var fileName = disposition.FileNameStar.Value
+                        ?? disposition.FileName.Value
+                        ?? string.Empty;
+
+                    var item = await _materials.UploadAsync(
+                        User,
+                        lessonId,
+                        title,
+                        HeaderUtilities.RemoveQuotes(fileName).Value ?? fileName,
+                        section.Body,
+                        cancellationToken);
+
+                    return item is null
+                        ? NotFound()
+                        : Ok(item);
+                }
+
+                if (disposition.Name.Value == "title")
+                {
+                    // A title is at most 200 characters; read a little more
+                    // so a longer one is still trimmed, never the whole body.
+                    using var text = new StreamReader(section.Body);
+                    var buffer = new char[1000];
+                    var read = await text.ReadBlockAsync(buffer, cancellationToken);
+                    title = new string(buffer, 0, read);
+                }
             }
 
-            await using var stream = file.OpenReadStream();
-
-            var item = await _materials.UploadAsync(
-                User,
-                lessonId,
-                title,
-                file.FileName,
-                stream,
-                cancellationToken);
-
-            return item is null
-                ? NotFound()
-                : Ok(item);
+            throw new ValidationException("Choose a file to upload.");
         });
     }
 
@@ -128,13 +153,15 @@ public sealed class MaterialsController : ControllerBase
 
             // Only safe, viewable types may be shown in the browser.
             // Everything else is always a download.
+            // Range requests let the video player seek without downloading
+            // the whole file first.
             if (inline && IsViewable(file.ContentType))
             {
                 // No file name here: the browser shows it inline.
-                return File(file.Content, file.ContentType);
+                return File(file.Content, file.ContentType, enableRangeProcessing: true);
             }
 
-            return File(file.Content, file.ContentType, file.FileName);
+            return File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true);
         }
         catch (UnauthorizedAccessException)
         {
@@ -142,10 +169,11 @@ public sealed class MaterialsController : ControllerBase
         }
     }
 
-    private static bool IsViewable(string contentType)
+    internal static bool IsViewable(string contentType)
     {
         return contentType == "application/pdf" ||
                contentType == "text/plain" ||
+               contentType is "video/mp4" or "video/webm" or "video/quicktime" ||
                contentType.StartsWith(
                    "image/",
                    StringComparison.OrdinalIgnoreCase);

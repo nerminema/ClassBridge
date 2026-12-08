@@ -50,6 +50,16 @@ public class LoginModel : PageModel
 
         var user = await _userManager.FindByEmailAsync(email);
 
+        if (user is { IsDisabled: true })
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                "This account has been disabled. Contact ClassBridge support.");
+
+            ClearPassword();
+            return Page();
+        }
+
         if (user is not null)
         {
             var result = await _signInManager.PasswordSignInAsync(
@@ -81,6 +91,11 @@ public class LoginModel : PageModel
         if (Url.IsLocalUrl(ReturnUrl))
         {
             return ReturnUrl!;
+        }
+
+        if (principal.IsInRole(AppRoles.Admin))
+        {
+            return "/admin";
         }
 
         if (principal.IsInRole(AppRoles.Teacher))

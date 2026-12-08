@@ -239,6 +239,12 @@ public sealed class AnnouncementService
             return false;
         }
 
+        if (!announcement.IsArchived)
+        {
+            WorkspaceAudit.Add(context, workspaceId, user, "announcement.archive", "Announcement",
+                id.ToString(System.Globalization.CultureInfo.InvariantCulture), announcement.Title);
+        }
+
         announcement.IsArchived = true;
         announcement.UpdatedAtUtc = DateTime.UtcNow;
 

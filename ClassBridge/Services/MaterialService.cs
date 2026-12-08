@@ -28,7 +28,13 @@ public sealed class MaterialService
             [".txt"] = "text/plain",
             [".png"] = "image/png",
             [".jpg"] = "image/jpeg",
-            [".jpeg"] = "image/jpeg"
+            [".jpeg"] = "image/jpeg",
+            [".mp4"] = "video/mp4",
+            [".m4v"] = "video/mp4",
+            [".webm"] = "video/webm",
+            [".mov"] = "video/quicktime",
+            [".mkv"] = "video/x-matroska",
+            [".avi"] = "video/x-msvideo"
         };
 
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
@@ -343,7 +349,8 @@ public sealed class MaterialService
                 item.StoredFileName,
                 item.FileName,
                 item.ContentType,
-                GroupId = item.Lesson.GroupId
+                GroupId = item.Lesson.GroupId,
+                item.Lesson
             })
             .FirstOrDefaultAsync();
 
@@ -357,6 +364,16 @@ public sealed class MaterialService
                 user,
                 material.WorkspaceId,
                 material.GroupId) is null)
+        {
+            return null;
+        }
+
+        // A paid lesson's files open only after the student bought it.
+        if (!await GroupBilling.CanOpenLessonAsync(
+                context,
+                material.Lesson,
+                GroupRole.Student,
+                user.FindFirstValue(ClaimTypes.NameIdentifier)!))
         {
             return null;
         }
@@ -384,22 +401,23 @@ public sealed class MaterialService
             material.ContentType);
     }
 
-    // Copies the upload to disk and enforces the size limit while
-    // copying, so an oversized file is never fully stored.
+    // Copies the upload to disk. There is no size limit (lesson videos can
+    // be several GB); a cancelled upload throws and the caller removes the
+    // partial file.
     private static async Task<long> SaveFileAsync(
         Stream content,
         string fullPath,
         CancellationToken cancellationToken)
     {
         long total = 0;
-        var buffer = new byte[81920];
+        var buffer = new byte[1024 * 1024];
 
         await using var output = new FileStream(
             fullPath,
             FileMode.CreateNew,
             FileAccess.Write,
             FileShare.None,
-            bufferSize: 81920,
+            bufferSize: 1024 * 1024,
             useAsync: true);
 
         int read;
@@ -408,12 +426,6 @@ public sealed class MaterialService
                    buffer, cancellationToken)) > 0)
         {
             total += read;
-
-            if (total > MaterialLimits.MaxSizeBytes)
-            {
-                throw new ValidationException(
-                    "The file is larger than 20 MB.");
-            }
 
             await output.WriteAsync(
                 buffer.AsMemory(0, read),

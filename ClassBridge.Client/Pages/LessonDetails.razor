@@ -30,6 +30,15 @@ else if (_lesson is not null)
         <div class="card-body">
             <h2 class="h4">@_lesson.Title</h2>
 
+            @if (_lesson.EffectivePriceEgp > 0)
+            {
+                <p class="mb-2">
+                    <span class="badge bg-warning-subtle text-warning-emphasis">
+                        Sold separately · @_lesson.EffectivePriceEgp.ToString("0.##") EGP · @_lesson.BuyerCount bought
+                    </span>
+                </p>
+            }
+
             <div class="text-muted mb-3">
                 @if (_lesson.GroupId is { } groupId)
                 {
@@ -144,6 +153,13 @@ else if (_lesson is not null)
                                 style="height: 75vh;"></iframe>
                         break;
 
+                    case ViewerKind.Video:
+                        <video controls preload="metadata" class="w-100 d-block bg-black" style="max-height: 75vh;"
+                               src="/api/materials/@_selected.Id/download?inline=true">
+                            Your browser cannot play this video. Use Download instead.
+                        </video>
+                        break;
+
                     case ViewerKind.Image:
                         <img alt="@_selected.Title"
                              src="/api/materials/@_selected.Id/download?inline=true"
@@ -175,7 +191,8 @@ else if (_lesson is not null)
     {
         None,
         Frame,
-        Image
+        Image,
+        Video
     }
 
     protected override async Task OnInitializedAsync()
@@ -220,6 +237,7 @@ else if (_lesson is not null)
         {
             ".pdf" or ".txt" => ViewerKind.Frame,
             ".png" or ".jpg" or ".jpeg" => ViewerKind.Image,
+            _ when MaterialLimits.IsPlayableVideo(fileName) => ViewerKind.Video,
             _ => ViewerKind.None
         };
     }
@@ -230,7 +248,8 @@ else if (_lesson is not null)
         {
             < 1024 => $"{bytes} B",
             < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
-            _ => $"{bytes / 1024.0 / 1024.0:0.#} MB"
+            < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+            _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
         };
     }
 }

@@ -5,6 +5,9 @@ namespace ClassBridge.Client.Services;
 // The student's side of a group: lessons, homework and quizzes.
 public interface IStudentWorkGateway
 {
+    // Homework, quizzes and grades across all the student's groups.
+    Task<StudentProgressResponse> GetProgressAsync();
+
     // Null when the work does not exist or the student may not see it.
     Task<StudentLessonView?> GetLessonAsync(int lessonId);
 

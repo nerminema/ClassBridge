@@ -57,7 +57,24 @@ public class EmailService : IEmailService
             cancellationToken);
     }
 
-    public async Task SendAsync(
+    public Task SendAsync(
+        string recipientEmail,
+        string subject,
+        string htmlBody,
+        CancellationToken cancellationToken =
+            default) =>
+        SendWithAsync(
+            settings,
+            environment,
+            recipientEmail,
+            subject,
+            htmlBody,
+            cancellationToken);
+
+    /// <summary>Sends one HTML email through the SMTP account in <paramref name="settings"/>.</summary>
+    public static async Task SendWithAsync(
+        EmailSettings settings,
+        IWebHostEnvironment environment,
         string recipientEmail,
         string subject,
         string htmlBody,

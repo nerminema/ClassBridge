@@ -60,7 +60,8 @@ public static class StudentAccess
                 member.Role == GroupRole.Student &&
                 member.Status == GroupMemberStatus.Active &&
                 member.PaidUntilUtc > now &&
-                !member.Group.IsArchived);
+                !member.Group.IsArchived &&
+                member.Group.SuspendedAtUtc == null);
 
             if (!inGroup)
             {

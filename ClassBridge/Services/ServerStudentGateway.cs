@@ -16,6 +16,9 @@ public sealed class ServerStudentGateway(
     public async Task<StudentDetailsResponse> GetStudentAsync(int id) =>
         await students.GetStudentAsync((await authentication.GetAuthenticationStateAsync()).User, id);
 
+    public async Task<StudentHistoryResponse> GetHistoryAsync(int id) =>
+        await students.GetHistoryAsync((await authentication.GetAuthenticationStateAsync()).User, id);
+
     public async Task<StudentDetailsResponse> CreateStudentAsync(CreateStudentRequest request) =>
         await students.CreateStudentAsync((await authentication.GetAuthenticationStateAsync()).User, request);
 

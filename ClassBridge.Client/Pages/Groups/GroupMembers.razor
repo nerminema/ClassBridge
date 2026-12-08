@@ -24,7 +24,12 @@ else if (LoadError is not null || Group is null)
 }
 else
 {
-    <GroupHeader Group="Group" Active="members" />
+    <GroupHeader Group="Group" Active="members" OnPaid="ReloadAfterPaymentAsync" />
+
+    @if (Group.SubscriptionExpired)
+    {
+        return;
+    }
 
     @if (_message is not null)
     {
@@ -176,6 +181,26 @@ else
                             <div class="small text-muted">
                                 Joined @WorkspaceTime.ToLocal(member.JoinedAtUtc).ToString("dd MMM yyyy")
                             </div>
+
+                            @if (IsStaff && member.Role == GroupRole.Student && member.Status == GroupMemberStatus.Active)
+                            {
+                                @if (BillingCycle.IsForever(member.PaidUntilUtc))
+                                {
+                                    <div class="small text-success">
+                                        @(Group?.BillingInterval == BillingInterval.PerLesson ? "Member · pays per lesson" : "Paid in full")
+                                    </div>
+                                }
+                                else if (member.PaidUntilUtc is { } paid && paid > DateTime.UtcNow)
+                                {
+                                    <div class="small @(paid - DateTime.UtcNow <= TimeSpan.FromDays(BillingCycle.ReminderDays) ? "text-warning-emphasis" : "text-success")">
+                                        Paid until @WorkspaceTime.ToLocal(paid).ToString("dd MMM yyyy")
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger mt-1">Payment due · locked out</span>
+                                }
+                            }
 
                             @if (member.Status == GroupMemberStatus.Banned)
                             {

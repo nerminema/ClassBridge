@@ -56,6 +56,43 @@ public sealed class StudentWorkService
             return null;
         }
 
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+        var group = lesson.GroupId is { } groupId
+            ? await context.Groups
+                .AsNoTracking()
+                .Where(item => item.Id == groupId)
+                .Select(item => new { item.BillingInterval, item.JoinFeeEgp })
+                .FirstOrDefaultAsync()
+            : null;
+
+        var price = group is null
+            ? 0m
+            : LessonPricing.EffectivePrice(
+                lesson.PriceEgp,
+                group.BillingInterval,
+                group.JoinFeeEgp);
+
+        // A paid lesson shows its title and summary; the files wait for
+        // the payment.
+        if (price > 0 &&
+            (await GroupBilling.BoughtLessonIdsAsync(context, userId, [lesson.Id])).Count == 0)
+        {
+            return new StudentLessonView
+            {
+                Id = lesson.Id,
+                GroupId = lesson.GroupId ?? 0,
+                Title = lesson.Title,
+                Summary = lesson.Summary,
+                CreatedAtUtc = lesson.CreatedAtUtc,
+                PriceEgp = price,
+                IsUnlocked = false,
+                LockedMaterialCount = await context.LessonMaterials.CountAsync(item =>
+                    item.LessonId == lessonId &&
+                    item.IsPublished)
+            };
+        }
+
         var materials = await context.LessonMaterials
             .AsNoTracking()
             .Where(item =>
@@ -80,6 +117,7 @@ public sealed class StudentWorkService
             Title = lesson.Title,
             Summary = lesson.Summary,
             CreatedAtUtc = lesson.CreatedAtUtc,
+            PriceEgp = price,
             Materials = materials
         };
     }

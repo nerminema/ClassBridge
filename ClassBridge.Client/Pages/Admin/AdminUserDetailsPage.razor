@@ -1,0 +1,150 @@
+@page "/admin/users/{Id}"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>User - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="@(_user is null ? "User" : (string.IsNullOrWhiteSpace(_user.FullName) ? _user.Email ?? "User" : _user.FullName))"
+                  Section="Platform admin" Description="Account details and admin actions.">
+    <Actions><a class="cb-button is-secondary" href="/admin/users">Back to users</a></Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_user is not null)
+{
+    <div class="cb-split is-even">
+        <PortalPanel Title="Account">
+            <Actions><AdminUserStatus User="_user" /></Actions>
+            <ChildContent>
+                <dl class="cb-facts">
+                    <div><dt>Email</dt><dd>@(_user.Email ?? "—") @(_user.EmailConfirmed ? "" : "(not confirmed)")</dd></div>
+                    <div><dt>Phone</dt><dd>@(_user.PhoneNumber ?? "—")</dd></div>
+                    <div><dt>Roles</dt><dd>@(_user.Roles.Count == 0 ? "None" : string.Join(", ", _user.Roles))</dd></div>
+                    <div><dt>Joined</dt><dd>@DateTimeText(_user.CreatedAtUtc)</dd></div>
+                    <div><dt>Password set</dt><dd>@(_user.HasPassword ? "Yes" : "No (invited, not activated)")</dd></div>
+                    @if (_user.IsDisabled && _user.DisabledAtUtc is { } disabledAt)
+                    { <div><dt>Disabled</dt><dd>@DateTimeText(disabledAt)</dd></div> }
+                    @if (_user.LockoutEndUtc is { } lockEnd)
+                    { <div><dt>Locked out until</dt><dd>@DateTimeText(lockEnd)</dd></div> }
+                    <div><dt>Failed sign-ins</dt><dd>@_user.AccessFailedCount</dd></div>
+                </dl>
+            </ChildContent>
+        </PortalPanel>
+
+        <PortalPanel Title="Activity">
+            <dl class="cb-facts">
+                <div><dt>Workspaces owned</dt><dd>@_user.WorkspacesOwned</dd></div>
+                <div><dt>Groups owned</dt><dd>@_user.GroupsOwned</dd></div>
+                <div><dt>Active group memberships</dt><dd>@_user.GroupMemberships</dd></div>
+                <div><dt>Payments made</dt><dd>@_user.PaidPayments (@Egp(_user.PaidTotalEgp))</dd></div>
+                <div><dt>Approved parent</dt><dd>@(_user.ParentName ?? "—")</dd></div>
+                <div><dt>Linked children</dt><dd>@_user.LinkedChildren</dd></div>
+            </dl>
+            @if (_user.GroupsOwned > 0)
+            { <a href="@($"/admin/groups?search={Uri.EscapeDataString(_user.Email ?? _user.FullName)}")">See their groups</a> }
+            @if (_user.PaidPayments > 0)
+            { <a class="ms-3" href="@($"/admin/payments?search={Uri.EscapeDataString(_user.Email ?? _user.FullName)}")">See their payments</a> }
+        </PortalPanel>
+    </div>
+
+    <PortalPanel Title="Admin actions">
+        @if (_user.IsSelf)
+        {
+            <p class="text-muted">This is your own account. You can send yourself a reset link, but you cannot disable yourself or remove your own admin role.</p>
+        }
+        <div class="d-flex flex-column gap-3">
+            <div class="cb-toolbar flex-wrap">
+                @if (!_user.IsSelf && !_user.Roles.Contains("Admin"))
+                {
+                    @if (_user.IsDisabled)
+                    { <button class="cb-button" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.SetDisabledAsync(Id, false))">Enable account</button> }
+                    else if (_confirm == "disable")
+                    {
+                        <span>Disable this account? They are signed out within a minute and cannot sign in.</span>
+                        <button class="cb-button" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.SetDisabledAsync(Id, true))">Yes, disable</button>
+                        <button class="cb-button is-secondary" type="button" @onclick="() => _confirm = null">Cancel</button>
+                    }
+                    else
+                    { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="@(() => _confirm = "disable")">Disable account</button> }
+                }
+                @if (!string.IsNullOrWhiteSpace(_user.Email))
+                { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.SendPasswordResetAsync(Id))">Send password reset email</button> }
+                @if (_user.IsLockedOut)
+                { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.UnlockAsync(Id))">Unlock sign-in</button> }
+            </div>
+
+            <form class="cb-toolbar flex-wrap" @onsubmit="ChangeRoleAsync" @onsubmit:preventDefault>
+                <label for="account-type">Account type</label>
+                <select id="account-type" class="form-select" style="width:auto" @bind="_newRole" disabled="@Busy">
+                    <option value="">Choose…</option>
+                    <option>Teacher</option><option>Assistant</option><option>Student</option><option>Parent</option>
+                </select>
+                <button class="cb-button is-secondary" type="submit" disabled="@(Busy || string.IsNullOrEmpty(_newRole))">Change account type</button>
+                <small class="text-muted w-100">Replaces their current account type. Making someone a Teacher also gives them a workspace. They sign in again afterwards.</small>
+            </form>
+
+            <div class="cb-toolbar flex-wrap">
+                @if (_user.Roles.Contains("Admin"))
+                {
+                    @if (!_user.IsSelf)
+                    {
+                        @if (_confirm == "revoke")
+                        {
+                            <span>Remove platform admin access?</span>
+                            <button class="cb-button" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.SetAdminAsync(Id, false))">Yes, remove</button>
+                            <button class="cb-button is-secondary" type="button" @onclick="() => _confirm = null">Cancel</button>
+                        }
+                        else
+                        { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="@(() => _confirm = "revoke")">Remove admin role</button> }
+                    }
+                }
+                else if (!_user.IsDisabled)
+                {
+                    @if (_confirm == "grant")
+                    {
+                        <span>Give this person full platform admin access?</span>
+                        <button class="cb-button" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.SetAdminAsync(Id, true))">Yes, make admin</button>
+                        <button class="cb-button is-secondary" type="button" @onclick="() => _confirm = null">Cancel</button>
+                    }
+                    else
+                    { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="@(() => _confirm = "grant")">Make platform admin</button> }
+                }
+            </div>
+        </div>
+    </PortalPanel>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+    private AdminUserDetails? _user;
+    private string? _confirm;
+    private string _newRole = string.Empty;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        _confirm = null;
+        _user = await Gateway.GetUserAsync(Id);
+    });
+
+    private Task Do(Func<Task<AdminActionResult>> action) => ActAsync(action, async () =>
+    {
+        _confirm = null;
+        _user = await Gateway.GetUserAsync(Id);
+    });
+
+    private async Task ChangeRoleAsync()
+    {
+        var role = _newRole;
+        await Do(() => Gateway.SetAccountTypeAsync(Id, role));
+        _newRole = string.Empty;
+    }
+}

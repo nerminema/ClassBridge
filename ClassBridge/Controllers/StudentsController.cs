@@ -25,6 +25,10 @@ public sealed class StudentsController(StudentService students) : ControllerBase
     public async Task<ActionResult<StudentDetailsResponse>> GetStudent(int id) =>
         Ok(await students.GetStudentAsync(User, id));
 
+    [HttpGet("{id:int}/history")]
+    public async Task<ActionResult<StudentHistoryResponse>> GetHistory(int id) =>
+        Ok(await students.GetHistoryAsync(User, id));
+
     [HttpGet("antiforgery-token")]
     public IActionResult GetAntiforgeryToken([FromServices] IAntiforgery antiforgery) =>
         Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });

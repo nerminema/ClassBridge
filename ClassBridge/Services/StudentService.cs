@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Security.Claims;
 using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
@@ -62,9 +63,14 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
             IsArchived = false, CreatedAtUtc = DateTime.UtcNow
         };
         db.Students.Add(student);
+        await using var transaction = await db.Database.BeginTransactionAsync();
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException exception) when (IsDuplicate(exception))
         { throw DuplicateCode(); }
+        WorkspaceAudit.Add(db, workspaceId, user, "student.create", "Student",
+            student.Id.ToString(CultureInfo.InvariantCulture), student.FullName, "Code " + student.StudentCode);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return ToDetails(student);
     }
 
@@ -80,6 +86,7 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         var expected = request.ExpectedUpdatedAtUtc;
         DateTime? next = NextVersion(current.UpdatedAtUtc);
         int affected;
+        await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
             // The WHERE clause and UPDATE execute atomically. No schema change
@@ -96,6 +103,17 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         }
         catch (Exception exception) when (IsDuplicate(exception)) { throw DuplicateCode(); }
         if (affected == 0) throw Conflict();
+        var changes = new List<string>();
+        if (current.StudentCode != request.StudentCode) changes.Add($"code {current.StudentCode} → {request.StudentCode}");
+        if (current.FullName != request.FullName) changes.Add($"name \"{current.FullName}\" → \"{request.FullName}\"");
+        if (current.Email != request.Email) changes.Add("email");
+        if (current.PhoneNumber != request.PhoneNumber) changes.Add("phone");
+        if (current.DateOfBirth != request.DateOfBirth) changes.Add("date of birth");
+        WorkspaceAudit.Add(db, workspaceId, user, "student.update", "Student",
+            id.ToString(CultureInfo.InvariantCulture), request.FullName,
+            changes.Count == 0 ? "No field changed" : string.Join("; ", changes));
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return ToDetails(await FindAsync(db, workspaceId, id));
     }
 
@@ -110,14 +128,129 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
                 : "This student is already active. Reload the record.");
         var expected = request.ExpectedUpdatedAtUtc;
         DateTime? next = NextVersion(current.UpdatedAtUtc);
+        await using var transaction = await db.Database.BeginTransactionAsync();
         int affected = await db.Students.Where(s => s.WorkspaceId == workspaceId &&
                 s.Id == id && s.IsArchived != archived && s.UpdatedAtUtc == expected)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.IsArchived, archived)
                 .SetProperty(s => s.UpdatedAtUtc, next));
         if (affected == 0) throw Conflict();
+        WorkspaceAudit.Add(db, workspaceId, user, archived ? "student.archive" : "student.restore",
+            "Student", id.ToString(CultureInfo.InvariantCulture), current.FullName, "Code " + current.StudentCode);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return ToDetails(await FindAsync(db, workspaceId, id));
     }
+
+    // SCR-17: the student's groups (past and present), every piece of
+    // graded or submitted work, and their payments in this workspace.
+    // Teachers see marks before they are published; IsPublished says
+    // whether the student can see them too.
+    public async Task<StudentHistoryResponse> GetHistoryAsync(ClaimsPrincipal user, int id)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        int workspaceId = await GetWorkspaceIdAsync(db, user);
+        var student = await FindAsync(db, workspaceId, id);
+        var history = new StudentHistoryResponse();
+
+        if (student.UserId is { } userId)
+        {
+            history.Enrollments = await db.GroupMembers.AsNoTracking()
+                .Where(m => m.UserId == userId && m.Role == GroupRole.Student &&
+                            m.Group.WorkspaceId == workspaceId)
+                .OrderBy(m => m.Status != GroupMemberStatus.Active)
+                .ThenByDescending(m => m.JoinedAtUtc)
+                .Select(m => new StudentEnrollmentItem
+                {
+                    GroupId = m.GroupId, GroupName = m.Group.Name,
+                    SubjectName = m.Group.Subject != null ? m.Group.Subject.Name : null,
+                    TermName = m.Group.Term != null ? m.Group.Term.Name : null,
+                    GroupArchived = m.Group.IsArchived, Status = m.Status,
+                    JoinedAtUtc = m.JoinedAtUtc, LeftAtUtc = m.LeftAtUtc, PaidUntilUtc = m.PaidUntilUtc
+                }).ToListAsync();
+
+            var payments = await db.GroupPayments.AsNoTracking()
+                .Where(p => p.StudentUserId == userId && p.Group.WorkspaceId == workspaceId)
+                .OrderByDescending(p => p.CreatedAtUtc).Take(200)
+                .Select(p => new
+                {
+                    p.CreatedAtUtc, p.PaidAtUtc, GroupName = p.Group.Name, p.Kind,
+                    LessonTitle = p.Lesson != null ? p.Lesson.Title : null, p.AmountEgp, p.Status
+                }).ToListAsync();
+
+            history.Payments = payments.Select(p => new StudentPaymentItem
+            {
+                DateUtc = Utc(p.PaidAtUtc ?? p.CreatedAtUtc), GroupName = p.GroupName,
+                Kind = p.Kind switch
+                {
+                    GroupPaymentKind.Join => "Join",
+                    GroupPaymentKind.Renewal => "Renewal",
+                    _ => "Lesson: " + (p.LessonTitle ?? "removed lesson")
+                },
+                AmountEgp = p.AmountEgp, Status = p.Status.ToString()
+            }).ToList();
+
+            foreach (var e in history.Enrollments)
+            {
+                e.JoinedAtUtc = Utc(e.JoinedAtUtc);
+                e.LeftAtUtc = e.LeftAtUtc is { } left ? Utc(left) : null;
+                e.PaidUntilUtc = e.PaidUntilUtc is { } paid ? Utc(paid) : null;
+            }
+        }
+
+        var homework = await db.HomeworkSubmissions.AsNoTracking()
+            .Where(s => s.StudentId == id && s.WorkspaceId == workspaceId)
+            .Select(s => new
+            {
+                s.AssignmentId, s.Assignment.Title, GroupName = s.Assignment.Group != null ? s.Assignment.Group.Name : null,
+                s.SubmittedAtUtc, s.Assignment.DueAtUtc, s.Score, s.Assignment.MaxScore, s.PublishedAtUtc
+            }).ToListAsync();
+
+        var attempts = await db.QuizAttempts.AsNoTracking()
+            .Where(t => t.StudentId == id && t.WorkspaceId == workspaceId &&
+                        t.Status != AttemptStatus.InProgress)
+            .Select(t => new
+            {
+                t.QuizId, t.Quiz.Title, GroupName = t.Quiz.Group != null ? t.Quiz.Group.Name : null,
+                t.AttemptNumber, t.StartedAtUtc, t.SubmittedAtUtc, t.Score, t.MaxScore, t.PassingPercent, t.PublishedAtUtc
+            }).ToListAsync();
+
+        history.Grades = homework.Select(h => new StudentHistoryGrade
+            {
+                Type = "Homework", ItemId = h.AssignmentId, Title = h.Title,
+                GroupName = h.GroupName ?? "All groups", DateUtc = Utc(h.SubmittedAtUtc),
+                Score = h.Score, MaxScore = h.MaxScore,
+                Percent = h.Score is { } score ? Percent(score, h.MaxScore) : null,
+                IsPublished = h.PublishedAtUtc != null, WasLate = h.SubmittedAtUtc > h.DueAtUtc
+            })
+            .Concat(attempts.Select(t => new StudentHistoryGrade
+            {
+                Type = "Quiz", ItemId = t.QuizId,
+                Title = t.AttemptNumber > 1 ? $"{t.Title} (attempt {t.AttemptNumber})" : t.Title,
+                GroupName = t.GroupName ?? "All groups", DateUtc = Utc(t.SubmittedAtUtc ?? t.StartedAtUtc),
+                Score = t.Score, MaxScore = t.MaxScore,
+                Percent = t.Score is { } score ? Percent(score, t.MaxScore) : null,
+                IsPublished = t.PublishedAtUtc != null,
+                Passed = t.Score is { } s && t.MaxScore > 0 ? Percent(s, t.MaxScore) >= t.PassingPercent : null
+            }))
+            .OrderByDescending(g => g.DateUtc)
+            .ToList();
+
+        static decimal? Average(IEnumerable<StudentHistoryGrade> grades)
+        {
+            var marked = grades.Where(g => g.Percent is not null).ToList();
+            return marked.Count == 0 ? null : Math.Round(marked.Average(g => g.Percent!.Value), 1);
+        }
+
+        history.HomeworkAveragePercent = Average(history.Grades.Where(g => g.Type == "Homework"));
+        history.QuizAveragePercent = Average(history.Grades.Where(g => g.Type == "Quiz"));
+        return history;
+    }
+
+    private static decimal Percent(decimal score, decimal max) =>
+        max <= 0 ? 0 : Math.Round(score / max * 100, 1);
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     private static async Task<int> GetWorkspaceIdAsync(ApplicationDbContext db, ClaimsPrincipal user)
     {

@@ -24,6 +24,10 @@ public class Lesson
     // Written manually by the teacher.
     public string? Summary { get; set; }
 
+    // null = the group default (included in the fee, or the group's lesson
+    // price in a per-lesson group), 0 = free, > 0 = paid separately.
+    public decimal? PriceEgp { get; set; }
+
     public bool IsArchived { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -32,4 +36,8 @@ public class Lesson
 
     public ICollection<LessonMaterial> Materials { get; set; }
         = new List<LessonMaterial>();
+
+    // Students who bought it (paid lessons only).
+    public ICollection<GroupPayment> Payments { get; set; }
+        = new List<GroupPayment>();
 }

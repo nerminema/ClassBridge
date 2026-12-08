@@ -11,7 +11,7 @@
 
 <PageTitle>Student details - ClassBridge</PageTitle>
 <PortalPageHeader Title="@(_student?.FullName ?? "Student details")" Section="Student management"
-                  Description="Student profile and archive status.">
+                  Description="Profile, groups, results and payments.">
     <Actions><a class="cb-button is-secondary" href="/students">Back to students</a></Actions>
 </PortalPageHeader>
 <StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" Reload="LoadAsync" Busy="@Busy" />
@@ -64,6 +64,122 @@ else if (_student is not null)
             }
         </ChildContent>
     </PortalPanel>
+
+    @if (_history is null)
+    {
+        <p class="text-muted" role="status">@(_historyError ?? "Loading academic history…")</p>
+    }
+    else
+    {
+        <PortalPanel Title="Groups and enrollment" Description="Every group this student has been in, including ones they left or were moved out of.">
+            @if (!_student.HasLoginAccount)
+            {
+                <p class="text-muted mb-0">This profile has no login account yet, so the student cannot be in a group.</p>
+            }
+            else if (_history.Enrollments.Count == 0)
+            {
+                <p class="text-muted mb-0">Not enrolled in any group yet.</p>
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Group enrollment history</caption>
+                        <thead><tr><th scope="col">Group</th><th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Left</th><th scope="col">Paid until</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in _history.Enrollments)
+                            {
+                                <tr @key="e.GroupId">
+                                    <td>
+                                        <a href="@($"/groups/{e.GroupId}/members")">@e.GroupName</a>
+                                        @if (e.GroupArchived) { <small class="text-muted"> (archived group)</small> }
+                                        @if (e.SubjectName is not null || e.TermName is not null)
+                                        { <small class="text-muted d-block">@string.Join(" · ", new[] { e.SubjectName, e.TermName }.Where(x => x is not null))</small> }
+                                    </td>
+                                    <td><PortalStatusBadge Text="@StatusText(e.Status)" Tone="@StatusTone(e.Status)" /></td>
+                                    <td class="text-nowrap">@ShortDate(e.JoinedAtUtc)</td>
+                                    <td class="text-nowrap">@(e.LeftAtUtc is { } left ? ShortDate(left) : e.Status == GroupMemberStatus.Active ? "—" : "Not recorded")</td>
+                                    <td class="text-nowrap">@PaidText(e)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </PortalPanel>
+
+        <PortalPanel Title="Academic history" Description="Homework and quiz results. Marks the student cannot see yet are labelled Not published.">
+            <Actions>
+                @if (_history.HomeworkAveragePercent is { } hw) { <span class="small">Homework average <strong>@hw%</strong></span> }
+                @if (_history.QuizAveragePercent is { } qz) { <span class="small">Quiz average <strong>@qz%</strong></span> }
+            </Actions>
+            <ChildContent>
+                @if (_history.Grades.Count == 0)
+                {
+                    <p class="text-muted mb-0">No homework or quiz submitted yet.</p>
+                }
+                else
+                {
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Homework and quiz results</caption>
+                            <thead><tr><th scope="col">Date</th><th scope="col">Work</th><th scope="col">Group</th><th scope="col">Result</th><th scope="col">Visibility</th></tr></thead>
+                            <tbody>
+                                @foreach (var g in _history.Grades)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap">@ShortDate(g.DateUtc)</td>
+                                        <td>
+                                            <small class="text-muted d-block">@g.Type</small>
+                                            @g.Title
+                                            @if (g.WasLate) { <span class="badge bg-warning text-dark ms-1">Late</span> }
+                                        </td>
+                                        <td>@g.GroupName</td>
+                                        <td class="text-nowrap">
+                                            @if (g.Score is { } score)
+                                            {
+                                                <span>@score.ToString("0.##") / @g.MaxScore.ToString("0.##")</span>
+                                                <small class="text-muted"> (@g.Percent%)</small>
+                                                @if (g.Passed is { } passed)
+                                                { <span class="badge @(passed ? "bg-success" : "bg-danger") ms-1">@(passed ? "Pass" : "Fail")</span> }
+                                            }
+                                            else
+                                            { <span class="text-muted">Waiting to be marked</span> }
+                                        </td>
+                                        <td>@(g.IsPublished ? "Published" : "Not published")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </PortalPanel>
+
+        @if (_history.Payments.Count > 0)
+        {
+            <PortalPanel Title="Payments" Description="Group fees and paid lessons, newest first.">
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Payments</caption>
+                        <thead><tr><th scope="col">Date</th><th scope="col">Group</th><th scope="col">For</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in _history.Payments)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@ShortDate(p.DateUtc)</td>
+                                    <td>@p.GroupName</td>
+                                    <td>@p.Kind</td>
+                                    <td class="text-nowrap">@p.AmountEgp.ToString("N2", CultureInfo.InvariantCulture) EGP</td>
+                                    <td><PortalStatusBadge Text="@p.Status" Tone="@(p.Status == "Paid" ? "success" : p.Status == "Failed" ? "danger" : "warning")" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </PortalPanel>
+        }
+    }
 }
 
 @code {
@@ -84,9 +200,43 @@ else if (_student is not null)
         _loading = true;
         _confirming = false;
         _student = null;
+        _history = null;
+        _historyError = null;
         try { _student = await Gateway.GetStudentAsync(Id); }
         finally { _loading = false; }
+
+        // The profile shows even if the history fails to load.
+        try { _history = await Gateway.GetHistoryAsync(Id); }
+        catch (Exception) { _historyError = "The academic history could not be loaded. Reload the page to try again."; }
     });
+
+    private StudentHistoryResponse? _history;
+    private string? _historyError;
+
+    private static string ShortDate(DateTime utc) =>
+        ClassBridge.Client.Services.WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+
+    private static string StatusText(GroupMemberStatus status) => status switch
+    {
+        GroupMemberStatus.Active => "Enrolled",
+        GroupMemberStatus.Banned => "Banned",
+        GroupMemberStatus.Pending => "Pending",
+        _ => "Left"
+    };
+
+    private static string StatusTone(GroupMemberStatus status) => status switch
+    {
+        GroupMemberStatus.Active => "success",
+        GroupMemberStatus.Banned => "danger",
+        GroupMemberStatus.Pending => "warning",
+        _ => "neutral"
+    };
+
+    private static string PaidText(StudentEnrollmentItem e) =>
+        e.Status != GroupMemberStatus.Active ? "—"
+        : e.PaidUntilUtc is null ? "Not paid"
+        : BillingCycle.IsForever(e.PaidUntilUtc) ? "For good"
+        : ShortDate(e.PaidUntilUtc.Value) + (e.PaidUntilUtc < DateTime.UtcNow ? " (ended)" : "");
     private void AskForConfirmation() { _confirming = true; _notice = null; }
     private void CancelConfirmation() => _confirming = false;
     private Task ChangeStatusAsync() => RunAsync(async () =>

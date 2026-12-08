@@ -20,8 +20,18 @@ public sealed class StudentLessonView
 
     public DateTime CreatedAtUtc { get; set; }
 
-    // Published materials only.
+    // What the lesson costs on top of the group fee (0 = included).
+    public decimal PriceEgp { get; set; }
+
+    // False for a paid lesson the student has not bought: the summary
+    // shows, the materials stay hidden until they pay.
+    public bool IsUnlocked { get; set; } = true;
+
+    // Published materials only, and only once unlocked.
     public List<StudentMaterialItem> Materials { get; set; } = [];
+
+    // How many files wait behind the payment.
+    public int LockedMaterialCount { get; set; }
 }
 
 public sealed class StudentMaterialItem
@@ -36,11 +46,16 @@ public sealed class StudentMaterialItem
 
     public long SizeBytes { get; set; }
 
-    // PDF, images and plain text can open in the browser.
+    // PDF, images, plain text and common videos can open in the browser.
     public bool CanViewInBrowser =>
         ContentType == "application/pdf" ||
         ContentType == "text/plain" ||
+        IsPlayableVideo ||
         ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+
+    // Shown with a video player on the lesson page.
+    public bool IsPlayableVideo =>
+        ContentType is "video/mp4" or "video/webm" or "video/quicktime";
 }
 
 // ---- Homework ----

@@ -36,6 +36,15 @@ public sealed class LessonListItem
 
     public DateTime CreatedAtUtc { get; set; }
 
+    // null = the group default, 0 = free, > 0 = sold separately.
+    public decimal? PriceEgp { get; set; }
+
+    // What a student actually pays for it (0 = included in the group fee).
+    public decimal EffectivePriceEgp { get; set; }
+
+    // Students who bought it.
+    public int BuyerCount { get; set; }
+
     public List<MaterialListItem> Materials { get; set; } = [];
 }
 
@@ -65,4 +74,8 @@ public sealed class SaveLessonRequest
 
     [StringLength(4000)]
     public string? Summary { get; set; }
+
+    // null = the group default (included in the fee, or the group's lesson
+    // price in a per-lesson group), 0 = free, > 0 = paid separately.
+    public decimal? PriceEgp { get; set; }
 }

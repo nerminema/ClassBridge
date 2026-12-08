@@ -214,6 +214,18 @@ public class GroupsController : ControllerBase
         });
     }
 
+    [HttpPost("lessons/{lessonId:int}/buy")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> BuyLesson(int lessonId)
+    {
+        return RunAsync(async () =>
+        {
+            var result = await _joinService.BuyLessonAsync(User, lessonId);
+
+            return result is null ? NotFound() : Ok(result);
+        });
+    }
+
     [HttpPost("{id:int}/quizzes/{quizId:int}/publish-results")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> PublishQuizResults(int id, int quizId)

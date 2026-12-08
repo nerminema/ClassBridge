@@ -1,0 +1,184 @@
+@page "/student/quizzes"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@attribute [Authorize(Roles = "Student")]
+@inject IStudentWorkGateway Work
+
+<PageTitle>My quizzes - ClassBridge</PageTitle>
+<PortalPageHeader Title="My quizzes" Section="My learning"
+                  Description="Every quiz from all your groups: what is open now, what is coming, and your results." />
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_data is null)
+{
+    <p role="status">Loading your quizzes...</p>
+}
+else
+{
+    var now = _data.ServerNowUtc;
+    var all = _data.Quizzes;
+    var graded = all.Where(q => q.Percent is not null).ToList();
+
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Open now" Value="@all.Count(IsOpen).ToString()"
+                          Footnote="@(all.Any(q => q.Status == StudentWorkStatus.InProgress) ? "You have a quiz in progress" : $"{all.Count(q => q.Status == StudentWorkStatus.Upcoming)} upcoming")"
+                          Warning="@all.Any(q => q.Status == StudentWorkStatus.InProgress)" />
+        <PortalMetricCard Label="Waiting for results" Value="@all.Count(q => q.Status == StudentWorkStatus.Submitted).ToString()" />
+        <PortalMetricCard Label="Results" Value="@graded.Count.ToString()"
+                          Footnote="@(graded.Count == 0 ? "No results yet" : $"Average {StudentWorkText.Percent(Math.Round(graded.Average(q => q.Percent!.Value), 1))} · passed {graded.Count(q => q.Passed == true)} of {graded.Count}")" />
+        <PortalMetricCard Label="Missed" Value="@all.Count(q => q.Status == StudentWorkStatus.Missed).ToString()"
+                          Warning="@all.Any(q => q.Status == StudentWorkStatus.Missed)" />
+    </div>
+
+    <PortalPanel Title="Quizzes">
+        <div class="cb-toolbar flex-wrap mb-3">
+            @foreach (var (key, label) in Tabs)
+            {
+                <button type="button" class="cb-button @(_tab == key ? "" : "is-secondary")" aria-pressed="@(_tab == key)"
+                        @onclick="() => _tab = key">@label (@all.Count(q => InTab(q, key)))</button>
+            }
+            @if (_data.Groups.Count > 1)
+            {
+                <label class="visually-hidden" for="quiz-group">Group</label>
+                <select id="quiz-group" class="form-select ms-md-auto" style="width:auto" @bind="_group">
+                    <option value="">All groups</option>
+                    @foreach (var g in _data.Groups)
+                    {
+                        <option value="@g.GroupName">@g.GroupName</option>
+                    }
+                </select>
+            }
+        </div>
+
+        @{ var rows = all.Where(q => InTab(q, _tab) && (string.IsNullOrEmpty(_group) || q.GroupName == _group)).ToList(); }
+
+        @if (rows.Count == 0)
+        {
+            <PortalEmptyState Icon="quiz" Title="Nothing here" Description="@(_tab == "open" ? "No quiz is open right now." : "No quiz matches this filter.")" />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Quizzes</caption>
+                    <thead><tr><th scope="col">Quiz</th><th scope="col">Group</th><th scope="col">Available</th><th scope="col">Status</th><th scope="col">Result</th><th scope="col"></th></tr></thead>
+                    <tbody>
+                        @foreach (var q in rows)
+                        {
+                            <tr @key="q.Id">
+                                <td>
+                                    @if (q.IsLocked)
+                                    {
+                                        <a href="@StudentWorkText.LockedLink(q.GroupId)">@q.Title</a>
+                                        <div><PortalStatusBadge Text="Locked · payment due" Tone="danger" /></div>
+                                    }
+                                    else
+                                    {
+                                        <a class="fw-semibold" href="@($"/student/quizzes/{q.Id}")">@q.Title</a>
+                                    }
+                                    <div>
+                                        <small class="text-muted">
+                                            @(q.DurationMinutes > 0 ? $"{q.DurationMinutes} min" : "No time limit")
+                                            · @(q.MaxAttempts is { } max ? $"{q.AttemptsUsed} of {max} attempt(s) used" : $"{q.AttemptsUsed} attempt(s)")
+                                            · pass @q.PassingPercent.ToString("0.##")%
+                                        </small>
+                                    </div>
+                                </td>
+                                <td>@q.GroupName</td>
+                                <td>
+                                    @StudentWorkText.Date(q.AvailableFromUtc) – @StudentWorkText.Date(q.AvailableUntilUtc)
+                                    @if (q.Status == StudentWorkStatus.Upcoming)
+                                    {
+                                        <div><small class="text-muted">Opens @StudentWorkText.Relative(q.AvailableFromUtc, now)</small></div>
+                                    }
+                                    else if (q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress)
+                                    {
+                                        <div><small class="text-warning-emphasis">Closes @StudentWorkText.Relative(q.AvailableUntilUtc, now)</small></div>
+                                    }
+                                </td>
+                                <td><PortalStatusBadge Text="@StudentWorkText.QuizLabel(q.Status)" Tone="@StudentWorkText.Tone(q.Status)" /></td>
+                                <td>
+                                    @if (q.Score is { } score && q.MaxScore is { } maxScore)
+                                    {
+                                        <strong>@StudentWorkText.Score(score, maxScore)</strong>
+                                        <div>
+                                            <small class="text-muted">@StudentWorkText.Percent(q.Percent)</small>
+                                            @if (q.Passed is { } passed)
+                                            {
+                                                <PortalStatusBadge Text="@(passed ? "Passed" : "Not passed")" Tone="@(passed ? "success" : "danger")" />
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!q.IsLocked && q.Status == StudentWorkStatus.InProgress && q.InProgressAttemptId is { } attemptId)
+                                    {
+                                        <a class="cb-button" href="@($"/student/attempts/{attemptId}")">Continue</a>
+                                    }
+                                    else if (!q.IsLocked && q.Status == StudentWorkStatus.Open)
+                                    {
+                                        <a class="cb-button" href="@($"/student/quizzes/{q.Id}")">Start</a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+}
+
+@code {
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("open", "Open now"), ("upcoming", "Upcoming"), ("waiting", "Waiting for results"), ("results", "Results"), ("missed", "Missed"), ("all", "All")
+    ];
+
+    private StudentProgressResponse? _data;
+    private string? _error;
+    private string _tab = "open";
+    private string? _group;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _data = await Work.GetProgressAsync();
+
+            // Nothing open: start on the most useful tab instead of an empty one.
+            if (!_data.Quizzes.Any(IsOpen))
+            {
+                _tab = _data.Quizzes.Any(q => q.Status == StudentWorkStatus.Upcoming) ? "upcoming" : "all";
+            }
+        }
+        catch (Exception)
+        {
+            _error = "Your quizzes could not be loaded. Please try again.";
+        }
+    }
+
+    private static bool IsOpen(StudentQuizListItem q) =>
+        q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress;
+
+    private static bool InTab(StudentQuizListItem q, string tab) => tab switch
+    {
+        "open" => IsOpen(q),
+        "upcoming" => q.Status == StudentWorkStatus.Upcoming,
+        "waiting" => q.Status == StudentWorkStatus.Submitted,
+        "results" => q.Status == StudentWorkStatus.Graded,
+        "missed" => q.Status == StudentWorkStatus.Missed,
+        _ => true
+    };
+}

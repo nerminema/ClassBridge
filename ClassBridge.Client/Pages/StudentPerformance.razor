@@ -1,0 +1,165 @@
+@page "/student/performance"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Student")]
+@inject IStudentWorkGateway Work
+
+<PageTitle>Grades and attendance - ClassBridge</PageTitle>
+<PortalPageHeader Title="Grades and attendance" Section="My learning"
+                  Description="Your published grades and progress in every group. Grades appear here once your teacher publishes them." />
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_data is null)
+{
+    <p role="status">Loading your grades...</p>
+}
+else if (_data.Groups.Count == 0)
+{
+    <PortalEmptyState Icon="grades" Title="No groups yet" Description="Join a group to start tracking your progress." />
+}
+else
+{
+    var grades = _data.Groups.SelectMany(g => g.Grades).ToList();
+    var hw = grades.Where(g => g.Type == "Homework").ToList();
+    var qz = grades.Where(g => g.Type == "Quiz").ToList();
+    int hwAssigned = _data.Groups.Sum(g => g.HomeworkAssigned), hwDone = _data.Groups.Sum(g => g.HomeworkSubmitted);
+    int qzAssigned = _data.Groups.Sum(g => g.QuizzesAssigned), qzDone = _data.Groups.Sum(g => g.QuizzesTaken);
+
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Overall average" Value="@StudentWorkText.Percent(Avg(grades))"
+                          Footnote="@($"{grades.Count} published grade(s)")" />
+        <PortalMetricCard Label="Homework average" Value="@StudentWorkText.Percent(Avg(hw))"
+                          Footnote="@($"{hwDone} of {hwAssigned} handed in")" />
+        <PortalMetricCard Label="Quiz average" Value="@StudentWorkText.Percent(Avg(qz))"
+                          Footnote="@($"{qzDone} of {qzAssigned} taken · passed {qz.Count(q => q.Passed == true)} of {qz.Count}")" />
+        <PortalMetricCard Label="Missed" Value="@(_data.Groups.Sum(g => g.HomeworkMissed + g.QuizzesMissed).ToString())"
+                          Footnote="@($"{_data.Groups.Sum(g => g.HomeworkMissed)} homework · {_data.Groups.Sum(g => g.QuizzesMissed)} quizzes")"
+                          Warning="@(_data.Groups.Sum(g => g.HomeworkMissed + g.QuizzesMissed) > 0)" />
+    </div>
+
+    @foreach (var g in _data.Groups)
+    {
+        <PortalPanel Title="@g.GroupName" @key="@($"{g.GroupId}-{g.GroupName}")">
+            <Actions>
+                @if (g.IsLocked)
+                {
+                    <a class="cb-button" href="@StudentWorkText.LockedLink(g.GroupId)">Locked · pay to continue</a>
+                }
+                else if (g.GroupId > 0)
+                {
+                    <a class="cb-button is-secondary" href="@($"/groups/{g.GroupId}/classroom")">Open classroom</a>
+                }
+            </Actions>
+            <ChildContent>
+                <div class="cb-progress-grid mb-3">
+                    <div>
+                        <div class="cb-progress-label"><span>Overall</span><strong>@StudentWorkText.Percent(g.OverallPercent)</strong></div>
+                        @Meter(g.OverallPercent ?? 0, $"{g.GroupName} overall average")
+                    </div>
+                    <div>
+                        <div class="cb-progress-label"><span>Homework handed in</span><strong>@g.HomeworkSubmitted / @g.HomeworkAssigned</strong></div>
+                        @Meter(Ratio(g.HomeworkSubmitted, g.HomeworkAssigned), $"{g.GroupName} homework handed in")
+                        <small class="text-muted">Average @StudentWorkText.Percent(g.HomeworkAveragePercent)@(g.HomeworkOpen > 0 ? $" · {g.HomeworkOpen} to do" : "")@(g.HomeworkMissed > 0 ? $" · {g.HomeworkMissed} missed" : "")</small>
+                    </div>
+                    <div>
+                        <div class="cb-progress-label"><span>Quizzes taken</span><strong>@g.QuizzesTaken / @g.QuizzesAssigned</strong></div>
+                        @Meter(Ratio(g.QuizzesTaken, g.QuizzesAssigned), $"{g.GroupName} quizzes taken")
+                        <small class="text-muted">Average @StudentWorkText.Percent(g.QuizAveragePercent)@(g.QuizzesOpen > 0 ? $" · {g.QuizzesOpen} open" : "")@(g.QuizzesMissed > 0 ? $" · {g.QuizzesMissed} missed" : "")</small>
+                    </div>
+                </div>
+
+                @if (g.Grades.Count == 0)
+                {
+                    <p class="text-muted mb-0">No published grades in this group yet.</p>
+                }
+                else
+                {
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Grades in @g.GroupName</caption>
+                            <thead><tr><th scope="col">Work</th><th scope="col">Type</th><th scope="col">Date</th><th scope="col">Score</th><th scope="col">%</th><th scope="col">Notes</th></tr></thead>
+                            <tbody>
+                                @foreach (var item in g.Grades)
+                                {
+                                    <tr @key="@($"{item.Type}-{item.ItemId}")">
+                                        <td>
+                                            @if (g.IsLocked)
+                                            {
+                                                <span>@item.Title</span>
+                                            }
+                                            else
+                                            {
+                                                <a href="@(item.Type == "Quiz" ? $"/student/quizzes/{item.ItemId}" : $"/student/homework/{item.ItemId}")">@item.Title</a>
+                                            }
+                                        </td>
+                                        <td>@item.Type</td>
+                                        <td>@WorkspaceTime.ToLocal(item.DateUtc).ToString("d MMM yyyy")</td>
+                                        <td>@StudentWorkText.Score(item.Score, item.MaxScore)</td>
+                                        <td><strong>@StudentWorkText.Percent(item.Percent)</strong></td>
+                                        <td>
+                                            @if (item.Passed is { } passed)
+                                            {
+                                                <PortalStatusBadge Text="@(passed ? "Passed" : "Not passed")" Tone="@(passed ? "success" : "danger")" />
+                                            }
+                                            @if (item.WasLate)
+                                            {
+                                                <PortalStatusBadge Text="Late" Tone="warning" />
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.Feedback))
+                                            {
+                                                <div class="small" style="white-space:pre-line">@item.Feedback</div>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </PortalPanel>
+    }
+
+    <PortalPanel Title="Attendance" Description="Attendance tracking is not available yet. It will appear here once your teachers start recording it.">
+        <PortalEmptyState Icon="attendance" Title="Coming soon" Description="Your attendance for each group and session will show here." />
+    </PortalPanel>
+}
+
+@code {
+    private StudentProgressResponse? _data;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _data = await Work.GetProgressAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Your grades could not be loaded. Please try again.";
+        }
+    }
+
+    private static decimal? Avg(List<StudentGradeItem> items) =>
+        items.Count == 0 ? null : Math.Round(items.Average(i => i.Percent), 1);
+
+    private static decimal Ratio(int done, int total) =>
+        total == 0 ? 0 : Math.Round((decimal)done / total * 100, 1);
+
+    // A plain accessible bar, 0-100.
+    private RenderFragment Meter(decimal value, string label) => __builder =>
+    {
+        var pct = Math.Clamp(value, 0, 100);
+        <div class="progress" style="height:8px" role="progressbar" aria-label="@label"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="@pct.ToString("0")">
+            <div class="progress-bar @(pct >= 75 ? "bg-success" : pct >= 50 ? "" : "bg-warning")" style="width:@pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+        </div>
+    };
+}
