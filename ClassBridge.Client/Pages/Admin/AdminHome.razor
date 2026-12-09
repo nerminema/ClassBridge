@@ -1,0 +1,84 @@
+@page "/admin"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Admin overview - ClassBridge</PageTitle>
+<PortalPageHeader Title="Platform overview" Section="Platform admin"
+                  Description="Everything happening across ClassBridge: people, groups and money." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+@if (_data is null)
+{
+    <p role="status">@(Busy ? "Loading…" : "")</p>
+}
+else
+{
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Payment volume this month" Value="@Egp(_data.VolumeThisMonthEgp)"
+                          Footnote="@($"{_data.PaymentsThisMonth} paid payment(s)")" />
+        <PortalMetricCard Label="@($"Platform fees this month ({_data.PlatformFeePercent:0.##}%)")" Value="@Egp(_data.FeesThisMonthEgp)" />
+        <PortalMetricCard Label="Payouts due to teachers" Value="@Egp(_data.PayoutsDueEgp)"
+                          Footnote="@(_data.PayoutsDueEgp > 0 ? "Record them on the Payouts page" : "Nothing due")"
+                          Warning="@(_data.PayoutsDueEgp > 0)" />
+        <PortalMetricCard Label="Payments needing a look" Value="@((_data.StuckPendingPayments + _data.FailedPaymentsThisMonth).ToString())"
+                          Footnote="@($"{_data.StuckPendingPayments} stuck pending · {_data.FailedPaymentsThisMonth} failed this month")"
+                          Warning="@(_data.StuckPendingPayments + _data.FailedPaymentsThisMonth > 0)" />
+
+        <PortalMetricCard Label="Teachers" Value="@_data.Teachers.ToString()" Footnote="@($"{_data.Assistants} assistant(s)")" />
+        <PortalMetricCard Label="Students" Value="@_data.Students.ToString()" Footnote="@($"{_data.Parents} parent(s)")" />
+        <PortalMetricCard Label="Groups" Value="@_data.Groups.ToString()"
+                          Footnote="@($"{_data.SuspendedGroups} suspended · {_data.ArchivedGroups} archived")"
+                          Warning="@(_data.SuspendedGroups > 0)" />
+        <PortalMetricCard Label="New accounts (30 days)" Value="@_data.NewUsersLast30Days.ToString()"
+                          Footnote="@($"{_data.DisabledUsers} disabled · {_data.Admins} admin(s)")" />
+    </div>
+
+    <div class="cb-split is-even">
+        <PortalPanel Title="Newest accounts">
+            <Actions><a href="/admin/users">All users</a></Actions>
+            <ChildContent>
+                <ul class="list-unstyled mb-0">
+                    @foreach (var u in _data.RecentUsers)
+                    {
+                        <li class="mb-2">
+                            <a href="@($"/admin/users/{u.Id}")">@(string.IsNullOrWhiteSpace(u.FullName) ? u.Email : u.FullName)</a>
+                            <small class="text-muted">· @(u.Roles.Count == 0 ? "No role" : string.Join(", ", u.Roles)) · @Date(u.CreatedAtUtc)</small>
+                        </li>
+                    }
+                </ul>
+            </ChildContent>
+        </PortalPanel>
+
+        <PortalPanel Title="Recent admin actions">
+            <Actions><a href="/admin/audit">Audit log</a></Actions>
+            <ChildContent>
+                @if (_data.RecentActions.Count == 0)
+                {
+                    <p class="text-muted mb-0">No admin actions yet.</p>
+                }
+                else
+                {
+                    <ul class="list-unstyled mb-0">
+                        @foreach (var a in _data.RecentActions)
+                        {
+                            <li class="mb-2">
+                                <strong>@a.Action</strong> <span>@a.Details</span>
+                                <div><small class="text-muted">@a.ActorEmail · @DateTimeText(a.CreatedAtUtc)</small></div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </ChildContent>
+        </PortalPanel>
+    </div>
+}
+
+@code {
+    private AdminOverview? _data;
+    protected override Task OnInitializedAsync() => RunAsync(async () => _data = await Gateway.GetOverviewAsync());
+}

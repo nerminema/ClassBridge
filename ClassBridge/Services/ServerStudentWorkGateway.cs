@@ -10,14 +10,22 @@ namespace ClassBridge.Services;
 public sealed class ServerStudentWorkGateway : IStudentWorkGateway
 {
     private readonly StudentWorkService _work;
+    private readonly StudentProgressService _progress;
     private readonly AuthenticationStateProvider _authenticationState;
 
     public ServerStudentWorkGateway(
         StudentWorkService work,
+        StudentProgressService progress,
         AuthenticationStateProvider authenticationState)
     {
         _work = work;
+        _progress = progress;
         _authenticationState = authenticationState;
+    }
+
+    public async Task<StudentProgressResponse> GetProgressAsync()
+    {
+        return await _progress.GetAsync(await GetUserAsync());
     }
 
     public async Task<StudentLessonView?> GetLessonAsync(int lessonId)

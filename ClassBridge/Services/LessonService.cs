@@ -12,11 +12,17 @@ public sealed class LessonService
     private const int PageSize = 20;
 
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
+    private readonly NotificationService _notifications;
+    private readonly ILogger<LessonService> _logger;
 
     public LessonService(
-        IDbContextFactory<ApplicationDbContext> contextFactory)
+        IDbContextFactory<ApplicationDbContext> contextFactory,
+        NotificationService notifications,
+        ILogger<LessonService> logger)
     {
         _contextFactory = contextFactory;
+        _notifications = notifications;
+        _logger = logger;
     }
 
     public async Task<LessonListResponse> GetLessonsAsync(
@@ -111,15 +117,62 @@ public sealed class LessonService
             GroupId = input.GroupId,
             SessionId = input.SessionId,
             Title = input.Title,
-            Summary = input.Summary
+            Summary = input.Summary,
+            PriceEgp = input.PriceEgp
         };
 
         context.Lessons.Add(lesson);
         await context.SaveChangesAsync();
 
-        return await FindItemAsync(context, workspaceId, lesson.Id)
+        var item = await FindItemAsync(context, workspaceId, lesson.Id)
             ?? throw new InvalidOperationException(
                 "The lesson could not be loaded after saving.");
+
+        // A paid lesson is pushed to the group's students so they can buy it.
+        if (item.EffectivePriceEgp > 0)
+        {
+            await NotifyPaidLessonAsync(context, workspaceId, item);
+        }
+
+        return item;
+    }
+
+    private async Task NotifyPaidLessonAsync(
+        ApplicationDbContext context,
+        int workspaceId,
+        LessonListItem lesson)
+    {
+        var studentIds = await context.GroupMembers
+            .AsNoTracking()
+            .Where(member =>
+                member.GroupId == lesson.GroupId &&
+                member.Role == GroupRole.Student &&
+                member.Status == GroupMemberStatus.Active)
+            .Select(member => member.UserId)
+            .ToListAsync();
+
+        foreach (var studentId in studentIds)
+        {
+            try
+            {
+                await _notifications.CreateAsync(
+                    workspaceId,
+                    studentId,
+                    NotificationType.System,
+                    $"New lesson: {lesson.Title}",
+                    $"{lesson.GroupName}: a new lesson is available for " +
+                    $"{lesson.EffectivePriceEgp:0.##} EGP.",
+                    $"/student/lessons/{lesson.Id}");
+            }
+            catch (Exception exception)
+            {
+                // The lesson is saved; a failed notice must not undo it.
+                _logger.LogWarning(
+                    exception,
+                    "Could not notify a student about lesson {LessonId}.",
+                    lesson.Id);
+            }
+        }
     }
 
     // Returns null when the lesson is not found in the workspace.
@@ -161,6 +214,7 @@ public sealed class LessonService
         lesson.SessionId = input.SessionId;
         lesson.Title = input.Title;
         lesson.Summary = input.Summary;
+        lesson.PriceEgp = input.PriceEgp;
         lesson.UpdatedAtUtc = DateTime.UtcNow;
 
         await context.SaveChangesAsync();
@@ -201,6 +255,21 @@ public sealed class LessonService
             Title = lesson.Title,
             Summary = lesson.Summary,
             CreatedAtUtc = lesson.CreatedAtUtc,
+            PriceEgp = lesson.PriceEgp,
+
+            // Same rule as LessonPricing.EffectivePrice, inside the query.
+            EffectivePriceEgp = lesson.PriceEgp
+                ?? (lesson.Group != null &&
+                    lesson.Group.BillingInterval == BillingInterval.PerLesson
+                        ? lesson.Group.JoinFeeEgp
+                        : 0m),
+            BuyerCount = lesson.Payments
+                .Where(payment =>
+                    payment.Kind == GroupPaymentKind.Lesson &&
+                    payment.Status == GroupPaymentStatus.Paid)
+                .Select(payment => payment.StudentUserId)
+                .Distinct()
+                .Count(),
             Materials = lesson.Materials
                 .OrderBy(material => material.UploadedAtUtc)
                 .ThenBy(material => material.Id)
@@ -225,13 +294,24 @@ public sealed class LessonService
                 ? request.SessionId
                 : null,
             Title = (request.Title ?? string.Empty).Trim(),
-            Summary = NormalizeOptional(request.Summary)
+            Summary = NormalizeOptional(request.Summary),
+            PriceEgp = request.PriceEgp is { } price
+                ? Math.Round(price, 2, MidpointRounding.AwayFromZero)
+                : null
         };
 
         Validator.ValidateObject(
             input,
             new ValidationContext(input),
             validateAllProperties: true);
+
+        if (input.PriceEgp is { } set && set != 0 &&
+            (set < LessonPricing.MinPriceEgp || set > LessonPricing.MaxPriceEgp))
+        {
+            throw new ValidationException(
+                $"A paid lesson costs between {LessonPricing.MinPriceEgp:0} and " +
+                $"{LessonPricing.MaxPriceEgp:#,0} EGP.");
+        }
 
         return input;
     }

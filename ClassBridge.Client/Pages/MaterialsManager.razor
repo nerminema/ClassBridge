@@ -5,11 +5,14 @@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
+@using System.Text.Json
 
 @attribute [Authorize(Roles = "Teacher")]
+@implements IAsyncDisposable
 
 @inject ILessonGateway LessonGateway
 @inject IMaterialGateway MaterialGateway
+@inject IJSRuntime JS
 
 <PageTitle>Lesson materials - ClassBridge</PageTitle>
 
@@ -56,6 +59,8 @@ else
                                class="form-control"
                                accept="@MaterialLimits.AcceptAttribute"
                                OnChange="OnFileSelected"
+                               disabled="@_uploading"
+                               @ref="_fileInput"
                                @key="_fileInputKey" />
                 </div>
 
@@ -70,19 +75,46 @@ else
                 </div>
 
                 <div class="col-12 col-md-2">
-                    <button type="button"
-                            class="btn btn-primary w-100"
-                            disabled="@(_uploading || _selected is null)"
-                            @onclick="UploadAsync">
-                        @(_uploading ? "Uploading..." : "Upload")
-                    </button>
+                    @if (_uploading)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-danger w-100"
+                                @onclick="CancelUploadAsync">
+                            Cancel
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button"
+                                class="btn btn-primary w-100"
+                                disabled="@(_selected is null)"
+                                @onclick="UploadAsync">
+                            Upload
+                        </button>
+                    }
                 </div>
             </div>
 
+            @if (_uploading)
+            {
+                <div class="mt-3" role="status" aria-live="polite">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span>Uploading @_selected?.Name</span>
+                        <span>@FormatSize(_uploaded) of @FormatSize(_total) · @Percent%</span>
+                    </div>
+                    <div class="progress" role="progressbar" aria-label="Upload progress"
+                         aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @Percent%"></div>
+                    </div>
+                    <div class="form-text">Keep this page open until the upload finishes.</div>
+                </div>
+            }
+
             <div class="form-text">
-                Allowed: PDF, Word, PowerPoint, Excel, text and images.
-                Maximum 20 MB. New files start as a draft: students cannot
-                see them until you publish.
+                Allowed: videos (MP4, WebM, MOV, M4V, MKV, AVI), PDF, Word,
+                PowerPoint, Excel, text and images. No size limit. MP4 and
+                WebM play right in the browser. New files start as a draft:
+                students cannot see them until you publish.
             </div>
         </div>
     </div>
@@ -272,42 +304,88 @@ else
             return;
         }
 
-        if (file.Size > MaterialLimits.MaxSizeBytes)
-        {
-            _error = "The file is larger than 20 MB.";
-            return;
-        }
-
         _selected = file;
     }
 
+    private InputFile? _fileInput;
+    private IJSObjectReference? _uploader;
+    private DotNetObjectReference<MaterialsManager>? _self;
+    private long _uploaded;
+    private long _total;
+
+    private int Percent => _total <= 0 ? 0 : (int)Math.Min(100, _uploaded * 100 / _total);
+
+    // The browser uploads the file itself (see wwwroot/js/material-upload.js),
+    // so multi-GB videos never pass through .NET memory or the circuit.
     private async Task UploadAsync()
     {
-        if (_selected is null || _uploading)
+        if (_selected is null || _uploading || _fileInput?.Element is not { } input)
         {
             return;
         }
 
         _error = null;
         _uploading = true;
+        _uploaded = 0;
+        _total = _selected.Size;
 
         try
         {
-            await using var stream = _selected.OpenReadStream(
-                MaterialLimits.MaxSizeBytes);
+            _uploader ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/material-upload.js");
+            _self ??= DotNetObjectReference.Create(this);
 
-            var item = await MaterialGateway.UploadMaterialAsync(
-                LessonId,
+            var result = await _uploader.InvokeAsync<UploadResult>(
+                "upload",
+                TimeSpan.FromDays(1),
+                input,
+                $"api/lessons/{LessonId}/materials",
                 _newTitle,
-                _selected.Name,
-                stream);
+                _self);
 
-            _materials.Add(item);
+            switch (result.Status)
+            {
+                case 200:
+                    var item = JsonSerializer.Deserialize<MaterialListItem>(
+                        result.Body,
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-            // Clear the form; a new key resets the file input.
-            _selected = null;
-            _newTitle = string.Empty;
-            _fileInputKey++;
+                    if (item is not null)
+                    {
+                        _materials.Add(item);
+                    }
+
+                    // Clear the form; a new key resets the file input.
+                    _selected = null;
+                    _newTitle = string.Empty;
+                    _fileInputKey++;
+                    break;
+
+                case -1:
+                    _error = "Upload cancelled.";
+                    break;
+
+                case 400:
+                    _error = ReadProblem(result.Body) ?? "The file could not be uploaded.";
+                    break;
+
+                case 401 or 403:
+                    _error = "Sign in with an authorized Teacher account.";
+                    break;
+
+                case 404:
+                    _error = "Lesson not found.";
+                    break;
+
+                case 0:
+                    _error = string.IsNullOrEmpty(result.Body)
+                        ? "Unable to upload the file. Please try again."
+                        : result.Body;
+                    break;
+
+                default:
+                    _error = "Unable to upload the file. Please try again.";
+                    break;
+            }
         }
         catch (Exception exception)
         {
@@ -317,6 +395,62 @@ else
         {
             _uploading = false;
         }
+    }
+
+    [JSInvokable]
+    public Task OnUploadProgress(long loaded, long total)
+    {
+        _uploaded = loaded;
+        _total = total;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CancelUploadAsync()
+    {
+        if (_uploader is not null)
+        {
+            await _uploader.InvokeVoidAsync("cancel");
+        }
+    }
+
+    private static string? ReadProblem(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.TryGetProperty("detail", out var detail)
+                ? detail.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_uploader is not null)
+            {
+                await _uploader.InvokeVoidAsync("cancel");
+                await _uploader.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone; the browser already dropped the page.
+        }
+
+        _self?.Dispose();
+    }
+
+    private sealed class UploadResult
+    {
+        public int Status { get; set; }
+
+        public string Body { get; set; } = string.Empty;
     }
 
     private async Task TogglePublishedAsync(MaterialListItem material)
@@ -425,7 +559,8 @@ else
         {
             < 1024 => $"{bytes} B",
             < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
-            _ => $"{bytes / 1024.0 / 1024.0:0.#} MB"
+            < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+            _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
         };
     }
 }

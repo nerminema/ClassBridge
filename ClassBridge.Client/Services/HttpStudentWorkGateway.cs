@@ -14,6 +14,12 @@ public sealed class HttpStudentWorkGateway : IStudentWorkGateway
         _httpClient = httpClient;
     }
 
+    public async Task<StudentProgressResponse> GetProgressAsync()
+    {
+        return await GetOptionalAsync<StudentProgressResponse>("api/student/progress")
+            ?? new StudentProgressResponse();
+    }
+
     public Task<StudentLessonView?> GetLessonAsync(int lessonId)
     {
         return GetOptionalAsync<StudentLessonView>(

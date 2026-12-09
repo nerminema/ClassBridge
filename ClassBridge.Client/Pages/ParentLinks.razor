@@ -1,0 +1,248 @@
+@page "/parents/links"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Parents
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits ParentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Parent links - ClassBridge</PageTitle>
+<PortalPageHeader Title="Parent links and approval" Section="Parent management"
+                  Description="Approve or revoke a parent's access to each of your students.">
+    <Actions><a class="cb-button is-secondary" href="/parents">Back to parents</a></Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(_notice))
+{ <div class="alert alert-success" role="status">@_notice</div> }
+
+<div class="cb-note">
+    Students enter their parent's phone number on their profile. When it matches a parent account,
+    a request appears here as <strong>waiting for approval</strong>. An approved parent can see the child's profile,
+    message staff and send complaints about that child. Revoking removes that access straight away.
+</div>
+
+<PortalPanel Title="Link a parent to a student" Description="Creates an approved link immediately.">
+    @if (_options is null)
+    {
+        <p role="status">Loading…</p>
+    }
+    else if (_options.Parents.Count == 0 || _options.Students.Count == 0)
+    {
+        <p class="text-muted mb-0">
+            @(_options.Students.Count == 0
+                ? "None of your students has a login account yet."
+                : "There are no parents in your workspace yet.")
+            <a href="/parents/new">Add a parent</a>
+        </p>
+    }
+    else
+    {
+        <form class="cb-toolbar flex-wrap" @onsubmit="CreateLinkAsync" @onsubmit:preventDefault>
+            <label class="visually-hidden" for="link-student">Student</label>
+            <select id="link-student" class="form-select" style="min-width: 14rem; width: auto" @bind="_newStudentId" disabled="@Busy">
+                <option value="0">Choose a student…</option>
+                @foreach (var s in _options.Students)
+                {
+                    <option value="@s.StudentId" disabled="@s.HasApprovedParent">
+                        @s.FullName (@s.StudentCode)@(s.HasApprovedParent ? " — has a parent" : "")
+                    </option>
+                }
+            </select>
+            <label class="visually-hidden" for="link-parent">Parent</label>
+            <select id="link-parent" class="form-select" style="min-width: 14rem; width: auto" @bind="_newParentId" disabled="@Busy">
+                <option value="">Choose a parent…</option>
+                @foreach (var p in _options.Parents)
+                {
+                    <option value="@p.UserId">@p.FullName@(string.IsNullOrWhiteSpace(p.Email) ? "" : $" ({p.Email})")</option>
+                }
+            </select>
+            <button class="cb-button" type="submit" disabled="@(Busy || _newStudentId == 0 || string.IsNullOrEmpty(_newParentId))">Link and approve</button>
+        </form>
+    }
+</PortalPanel>
+
+<PortalPanel Title="Students and their parents">
+    <div class="cb-toolbar mb-3 flex-wrap" role="tablist" aria-label="Filter links">
+        @foreach (var (key, label) in Filters)
+        {
+            <button type="button" role="tab" aria-selected="@(_filter == key)"
+                    class="cb-button @(_filter == key ? "" : "is-secondary")"
+                    disabled="@Busy" @onclick="() => ChangeFilterAsync(key)">
+                @label@CountFor(key)
+            </button>
+        }
+    </div>
+
+    @if (_result is null)
+    {
+        <p role="status">Loading links…</p>
+    }
+    else if (_result.Items.Count == 0)
+    {
+        <PortalEmptyState Icon="students" Title="Nothing here"
+                          Description="@(_filter == "pending" ? "No requests are waiting for approval." : "No students match this filter.")" />
+    }
+    else
+    {
+        <div class="cb-table-wrap">
+            <table class="cb-table">
+                <caption class="visually-hidden">Parent links for your students</caption>
+                <thead><tr><th scope="col">Student</th><th scope="col">Parent</th>
+                    <th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var row in _result.Items)
+                    {
+                        <tr @key="row.StudentId">
+                            <td>
+                                <a href="@($"/students/{row.StudentId}")">@row.StudentName</a>
+                                <div><small class="text-muted">@row.StudentCode</small></div>
+                            </td>
+                            <td>
+                                @if (row.ParentUserId is not null)
+                                {
+                                    <a href="@($"/parents/{row.ParentUserId}/edit")">@row.ParentName</a>
+                                    <div><small>@(row.ParentEmail ?? "—") · @(row.ParentPhoneNumber ?? "—")</small></div>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">No parent</span>
+                                    @if (!string.IsNullOrWhiteSpace(row.ParentPhoneOnProfile))
+                                    {
+                                        <div><small class="text-muted">Student entered: @row.ParentPhoneOnProfile</small></div>
+                                    }
+                                }
+                            </td>
+                            <td><PortalStatusBadge Text="@ParentLinkStatus.Label(row.Status)" Tone="@LinkTone(row.Status)" /></td>
+                            <td>
+                                @if (_confirmRevoke == row.StudentId)
+                                {
+                                    <div class="cb-toolbar">
+                                        <span class="small">Revoke @row.ParentName's access to @row.StudentName?</span>
+                                        <button class="cb-button" type="button" disabled="@Busy" @onclick="() => RevokeAsync(row)">Yes, revoke</button>
+                                        <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => _confirmRevoke = null">Cancel</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="cb-toolbar">
+                                        @if (row.Status == ParentLinkStatus.Pending)
+                                        {
+                                            <button class="cb-button" type="button" disabled="@Busy" @onclick="() => ApproveAsync(row)">Approve</button>
+                                            <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => _confirmRevoke = row.StudentId">Reject</button>
+                                        }
+                                        else if (row.Status == ParentLinkStatus.Confirmed)
+                                        {
+                                            <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => _confirmRevoke = row.StudentId">Revoke</button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => PickStudent(row.StudentId)">Link a parent</button>
+                                            <a href="@($"/parents/new?studentId={row.StudentId}")">Add new parent</a>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</PortalPanel>
+
+@code {
+    private static readonly (string Key, string Label)[] Filters =
+    [
+        ("pending", "Waiting for approval"),
+        ("approved", "Approved"),
+        ("unlinked", "No parent"),
+        ("all", "All students")
+    ];
+
+    private string _filter = "pending";
+    private string? _notice;
+    private int? _confirmRevoke;
+    private ParentLinkListResponse? _result;
+    private ParentLinkOptionsResponse? _options;
+    private int _newStudentId;
+    private string _newParentId = string.Empty;
+
+    [SupplyParameterFromQuery(Name = "filter")] public string? FilterFromQuery { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        if (Filters.Any(f => f.Key == FilterFromQuery)) _filter = FilterFromQuery!;
+        return ReloadAsync();
+    }
+
+    private string CountFor(string key) => _result is null ? "" : key switch
+    {
+        "pending" => $" ({_result.PendingCount})",
+        "approved" => $" ({_result.ApprovedCount})",
+        "unlinked" => $" ({_result.UnlinkedCount})",
+        _ => $" ({_result.PendingCount + _result.ApprovedCount + _result.UnlinkedCount})"
+    };
+
+    private Task ReloadAsync() => RunAsync(async () =>
+    {
+        _confirmRevoke = null;
+        _result = await Gateway.GetLinksAsync(_filter);
+        _options = await Gateway.GetLinkOptionsAsync();
+    });
+
+    private Task ChangeFilterAsync(string key)
+    {
+        _filter = key;
+        _notice = null;
+        return ReloadAsync();
+    }
+
+    private void PickStudent(int studentId)
+    {
+        _newStudentId = studentId;
+        _notice = "Choose the parent in “Link a parent to a student” above, then select Link and approve.";
+    }
+
+    private async Task ApproveAsync(ParentLinkItem row)
+    {
+        await RunAsync(() => Gateway.ApproveLinkAsync(row.StudentId));
+        if (ErrorMessage is null)
+        {
+            _notice = $"{row.ParentName} can now follow {row.StudentName}.";
+            await ReloadAsync();
+        }
+    }
+
+    private async Task RevokeAsync(ParentLinkItem row)
+    {
+        bool wasPending = row.Status == ParentLinkStatus.Pending;
+        await RunAsync(() => Gateway.RevokeLinkAsync(row.StudentId));
+        if (ErrorMessage is null)
+        {
+            _notice = wasPending
+                ? $"The request from {row.ParentName} for {row.StudentName} was rejected."
+                : $"{row.ParentName} no longer has access to {row.StudentName}.";
+            await ReloadAsync();
+        }
+    }
+
+    private async Task CreateLinkAsync()
+    {
+        var studentName = _options?.Students.FirstOrDefault(s => s.StudentId == _newStudentId)?.FullName;
+        var parentName = _options?.Parents.FirstOrDefault(p => p.UserId == _newParentId)?.FullName;
+        await RunAsync(() => Gateway.CreateLinkAsync(new CreateParentLinkRequest
+        {
+            StudentId = _newStudentId, ParentUserId = _newParentId
+        }));
+        if (ErrorMessage is null)
+        {
+            _notice = $"{parentName} is now linked to {studentName}.";
+            _newStudentId = 0;
+            _newParentId = string.Empty;
+            await ReloadAsync();
+        }
+    }
+}

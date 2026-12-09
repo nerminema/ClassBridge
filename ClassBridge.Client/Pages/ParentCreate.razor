@@ -1,0 +1,66 @@
+@page "/parents/new"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Parents
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits ParentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Add parent - ClassBridge</PageTitle>
+<PortalPageHeader Title="Add parent" Section="Parent management"
+                  Description="Create a parent account and, if you like, link it to one of your students." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+<div class="cb-note">
+    The parent gets an email with a link to choose their own password. You never see or set it.
+    You can link more children later on the <a href="/parents/links">Parent links</a> page.
+</div>
+<PortalPanel Title="Parent details" Description="Fields marked * are required.">
+    <ParentEditor Model="@_model" Busy="@Busy" SubmitLabel="Create parent and send invitation"
+                  OnSave="SaveAsync" Cancel="Back">
+        <ExtraFields>
+            <div class="cb-field">
+                <label for="parent-child">Link to student (optional)</label>
+                <select id="parent-child" class="form-select" @bind="_studentId" disabled="@(_students is null)">
+                    <option value="0">No student for now</option>
+                    @if (_students is not null)
+                    {
+                        @foreach (var student in _students)
+                        {
+                            <option value="@student.StudentId" disabled="@student.HasApprovedParent">
+                                @student.FullName (@student.StudentCode)@(student.HasApprovedParent ? " — already has a parent" : "")
+                            </option>
+                        }
+                    }
+                </select>
+                <small>Only students with a login account are listed. The link is approved straight away.</small>
+            </div>
+        </ExtraFields>
+    </ParentEditor>
+</PortalPanel>
+
+@code {
+    private readonly CreateParentRequest _model = new();
+    private List<StudentAccountOption>? _students;
+    private int _studentId;
+
+    [SupplyParameterFromQuery(Name = "studentId")] public int? StudentIdFromQuery { get; set; }
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        _students = (await Gateway.GetLinkOptionsAsync()).Students;
+        if (StudentIdFromQuery is int id && _students.Any(s => s.StudentId == id && !s.HasApprovedParent))
+            _studentId = id;
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        _model.StudentId = _studentId > 0 ? _studentId : null;
+        var result = await Gateway.CreateParentAsync(_model);
+        Navigation.NavigateTo(result.InvitationSent ? "/parents?notice=created" : "/parents?notice=created-nomail");
+    });
+
+    private void Back() => Navigation.NavigateTo("/parents");
+}

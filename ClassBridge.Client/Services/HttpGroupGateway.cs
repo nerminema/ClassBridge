@@ -134,6 +134,14 @@ public sealed class HttpGroupGateway : IGroupGateway
             null);
     }
 
+    public Task<LessonPurchaseResult> BuyLessonAsync(int lessonId)
+    {
+        return SendAsync<LessonPurchaseResult>(
+            HttpMethod.Post,
+            $"api/groups/lessons/{lessonId}/buy",
+            null);
+    }
+
     public Task<PublishQuizResultsResult> PublishQuizResultsAsync(
         int groupId,
         int quizId)

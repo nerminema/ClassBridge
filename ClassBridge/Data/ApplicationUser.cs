@@ -29,5 +29,10 @@ public class ApplicationUser : IdentityUser
 
     // See ParentLinks: None, Pending, Confirmed or Declined.
     public int ParentLinkStatus { get; set; }
+
+    // Set by a platform admin. A disabled account cannot sign in.
+    public bool IsDisabled { get; set; }
+
+    public DateTime? DisabledAtUtc { get; set; }
 }
   

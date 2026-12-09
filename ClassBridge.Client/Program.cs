@@ -15,6 +15,9 @@ builder.Services.AddScoped<HttpClient>(_ => new HttpClient
 builder.Services.AddScoped<IGroupGateway, HttpGroupGateway>();
 builder.Services.AddScoped<IStudentWorkGateway, HttpStudentWorkGateway>();
 builder.Services.AddScoped<IStudentGateway, HttpStudentGateway>();
+builder.Services.AddScoped<IWorkspaceGateway, HttpWorkspaceGateway>();
+builder.Services.AddScoped<IParentGateway, HttpParentGateway>();
+builder.Services.AddScoped<IAdminGateway, HttpAdminGateway>();
 builder.Services.AddScoped<IAssignmentGateway, HttpAssignmentGateway>();
 builder.Services.AddScoped<ISubmissionGateway, HttpSubmissionGateway>();
 builder.Services.AddScoped<IQuizGateway, HttpQuizGateway>();

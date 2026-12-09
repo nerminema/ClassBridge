@@ -16,6 +16,9 @@ public sealed class HttpStudentGateway(HttpClient http) : IStudentGateway
     public Task<StudentDetailsResponse> GetStudentAsync(int id) =>
         SendAsync<StudentDetailsResponse>(HttpMethod.Get, $"api/students/{id}");
 
+    public Task<StudentHistoryResponse> GetHistoryAsync(int id) =>
+        SendAsync<StudentHistoryResponse>(HttpMethod.Get, $"api/students/{id}/history");
+
     public Task<StudentDetailsResponse> CreateStudentAsync(CreateStudentRequest request) =>
         SendAsync<StudentDetailsResponse>(HttpMethod.Post, "api/students", request);
 

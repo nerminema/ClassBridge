@@ -74,6 +74,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<GradeRevision> GradeRevisions => Set<GradeRevision>();
 
+    public DbSet<GroupPayout> GroupPayouts => Set<GroupPayout>();
+
+    public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
+
+    public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
+
+    public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
+
+    public DbSet<Subject> Subjects => Set<Subject>();
+
+    public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
+
+    public DbSet<WorkspaceAuditEntry> WorkspaceAuditEntries => Set<WorkspaceAuditEntry>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -83,6 +97,90 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.Property(user => user.FullName)
                 .HasMaxLength(150);
+        });
+
+        // Platform admin.
+        builder.Entity<GroupPayout>(entity =>
+        {
+            entity.ToTable("GroupPayouts");
+            entity.Property(payout => payout.AmountEgp).HasPrecision(18, 2);
+            entity.Property(payout => payout.Reference).HasMaxLength(100);
+            entity.Property(payout => payout.Note).HasMaxLength(300);
+            entity.Property(payout => payout.PaidByUserId).HasMaxLength(450).IsRequired();
+            entity.HasOne(payout => payout.Group)
+                .WithMany()
+                .HasForeignKey(payout => payout.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(payout => payout.GroupId);
+        });
+
+        builder.Entity<PaymentProviderSetting>(entity =>
+        {
+            entity.ToTable("PaymentProviderSettings");
+            entity.Property(item => item.MethodId).HasMaxLength(30).IsRequired();
+            entity.HasIndex(item => item.MethodId).IsUnique();
+            entity.Property(item => item.MerchantIdProtected).HasMaxLength(1000);
+            entity.Property(item => item.ApiKeyProtected).HasMaxLength(1000);
+            entity.Property(item => item.SecretKeyProtected).HasMaxLength(1000);
+        });
+
+        builder.Entity<PlatformSettings>(entity =>
+        {
+            entity.ToTable("PlatformSettings");
+            entity.Property(item => item.Id).ValueGeneratedNever();
+            entity.Property(item => item.PlatformFeePercent).HasPrecision(5, 2);
+        });
+
+        builder.Entity<AdminAuditEntry>(entity =>
+        {
+            entity.ToTable("AdminAuditEntries");
+            entity.Property(item => item.ActorUserId).HasMaxLength(450).IsRequired();
+            entity.Property(item => item.ActorEmail).HasMaxLength(256);
+            entity.Property(item => item.Action).HasMaxLength(60).IsRequired();
+            entity.Property(item => item.TargetType).HasMaxLength(30).IsRequired();
+            entity.Property(item => item.TargetId).HasMaxLength(450);
+            entity.Property(item => item.Details).HasMaxLength(500);
+            entity.HasIndex(item => item.CreatedAtUtc);
+        });
+
+        // Subjects, terms and the workspace audit log.
+        builder.Entity<Subject>(entity =>
+        {
+            entity.ToTable("Subjects");
+            entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Code).HasMaxLength(20);
+            entity.HasIndex(item => new { item.WorkspaceId, item.Name }).IsUnique();
+            entity.HasOne(item => item.Workspace)
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AcademicTerm>(entity =>
+        {
+            entity.ToTable("AcademicTerms");
+            entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.HasIndex(item => new { item.WorkspaceId, item.Name }).IsUnique();
+            entity.HasOne(item => item.Workspace)
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<WorkspaceAuditEntry>(entity =>
+        {
+            entity.ToTable("WorkspaceAuditEntries");
+            entity.Property(item => item.ActorUserId).HasMaxLength(450).IsRequired();
+            entity.Property(item => item.Action).HasMaxLength(60).IsRequired();
+            entity.Property(item => item.TargetType).HasMaxLength(30).IsRequired();
+            entity.Property(item => item.TargetId).HasMaxLength(450);
+            entity.Property(item => item.TargetName).HasMaxLength(200);
+            entity.Property(item => item.Details).HasMaxLength(500);
+            entity.HasIndex(item => new { item.WorkspaceId, item.Id });
+            entity.HasOne<Workspace>()
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         // Workspaces.
@@ -196,6 +294,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(group => group.Description)
                 .HasMaxLength(500);
 
+            entity.Property(group => group.SuspensionReason)
+                .HasMaxLength(300);
+
             entity.Property(group => group.OwnerUserId)
                 .IsRequired();
 
@@ -220,6 +321,16 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(group => group.OwnerUserId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(group => group.Subject)
+                .WithMany()
+                .HasForeignKey(group => group.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(group => group.Term)
+                .WithMany()
+                .HasForeignKey(group => group.TermId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasIndex(group => new
             {
                 group.WorkspaceId,
@@ -237,6 +348,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(payment => payment.AmountEgp)
                 .HasPrecision(18, 2);
 
+            entity.Property(payment => payment.PlatformFeeEgp)
+                .HasPrecision(18, 2);
+
+            entity.HasIndex(payment => payment.CreatedAtUtc);
+
             entity.Property(payment => payment.ProviderReference)
                 .HasMaxLength(100);
 
@@ -252,6 +368,19 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(payment => payment.StudentUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(payment => payment.Lesson)
+                .WithMany(lesson => lesson.Payments)
+                .HasForeignKey(payment => payment.LessonId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // "Has this student bought this lesson?"
+            entity.HasIndex(payment => new
+            {
+                payment.LessonId,
+                payment.StudentUserId,
+                payment.Status
+            });
 
             entity.HasIndex(payment => new
             {
@@ -349,6 +478,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
             entity.Property(lesson => lesson.Summary)
                 .HasMaxLength(4000);
+
+            entity.Property(lesson => lesson.PriceEgp)
+                .HasPrecision(18, 2);
 
             entity.HasOne(lesson => lesson.Workspace)
                 .WithMany()

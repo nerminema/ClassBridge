@@ -62,10 +62,14 @@
             </div>
 
             <div class="cb-topbar-right">
-                <button type="button" class="cb-icon-button" disabled
-                        aria-label="Notifications coming soon" title="Notifications coming soon">
-                    <PortalIcon Name="notification" />
-                </button>
+                <AuthorizeView>
+                    <Authorized>
+                        <a class="cb-icon-button" href="/notifications"
+                           aria-label="Notifications" title="Notifications">
+                            <PortalIcon Name="notification" />
+                        </a>
+                    </Authorized>
+                </AuthorizeView>
                 <AuthorizeView>
                     <Authorized Context="account">
                         <span class="cb-role-badge">@PortalNavigation.RoleLabel(account.User)</span>
@@ -98,6 +102,9 @@
         </header>
 
         <main id="main-content" class="cb-content" tabindex="-1">
+            <AuthorizeView Roles="Student">
+                <ClassBridge.Client.Components.Groups.SubscriptionAlerts />
+            </AuthorizeView>
             @Body
         </main>
         <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>

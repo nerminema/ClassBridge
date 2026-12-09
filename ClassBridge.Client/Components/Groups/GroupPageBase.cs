@@ -62,6 +62,9 @@ public abstract class GroupPageBase : ComponentBase
         }
     }
 
+    // After a locked student pays: load the group (and the page) again.
+    protected Task ReloadAfterPaymentAsync() => OnParametersSetAsync();
+
     // Override to load the page's own data once the group is known.
     protected virtual Task OnGroupLoadedAsync() => Task.CompletedTask;
 

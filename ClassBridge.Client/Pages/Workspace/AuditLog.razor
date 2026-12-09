@@ -1,0 +1,113 @@
+@page "/audit"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Audit log - ClassBridge</PageTitle>
+<PortalPageHeader Title="Audit log" Section="Settings"
+                  Description="Sensitive changes in your workspace, by you and your assistants: who made them, when, and to what. Entries cannot be edited or deleted." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+<PortalPanel Title="Changes">
+    <form class="cb-toolbar flex-wrap mb-3" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="audit-search">Search</label>
+        <input id="audit-search" class="form-control" type="search" maxlength="100" style="max-width: 20rem"
+               placeholder="Person, record or details" @bind="_search" disabled="@Busy" />
+        <label class="visually-hidden" for="audit-type">Record type</label>
+        <select id="audit-type" class="form-select" style="max-width: 12rem" value="@_type" @onchange="ChangeTypeAsync" disabled="@Busy">
+            <option value="">All records</option>
+            @foreach (var t in _result?.TargetTypes ?? [])
+            { <option value="@t">@t</option> }
+        </select>
+        <button class="cb-button" type="submit" disabled="@Busy">Search</button>
+    </form>
+
+    @if (_result is null)
+    { <p role="status">Loading…</p> }
+    else if (_result.Items.Count == 0)
+    {
+        <PortalEmptyState Icon="approval" Title="Nothing recorded"
+                          Description="@(string.IsNullOrWhiteSpace(_search) && _type is null ? "Changes to students, groups, members, staff, parent links, subjects and terms appear here as they happen." : "No change matches your search.")" />
+    }
+    else
+    {
+        <p class="small text-muted" role="status">@_result.TotalCount change(s)</p>
+        <div class="cb-table-wrap">
+            <table class="cb-table">
+                <caption class="visually-hidden">Audit log</caption>
+                <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Record</th><th scope="col">Details</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _result.Items)
+                    {
+                        <tr @key="a.Id">
+                            <td class="text-nowrap">@DateTimeText(a.CreatedAtUtc)</td>
+                            <td>
+                                <div>@a.ActorName</div>
+                                @if (a.ActorEmail is not null && a.ActorEmail != a.ActorName)
+                                { <small class="text-muted">@a.ActorEmail</small> }
+                            </td>
+                            <td>@Describe(a.Action)</td>
+                            <td>
+                                <small class="text-muted d-block">@a.TargetType</small>
+                                @if (LinkFor(a) is { } link)
+                                { <a href="@link">@(a.TargetName ?? a.TargetId)</a> }
+                                else
+                                { <span>@(a.TargetName ?? a.TargetId ?? "—")</span> }
+                            </td>
+                            <td>@(a.Details ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (_result.TotalCount > _result.PageSize)
+        {
+            <nav class="cb-toolbar mt-3" aria-label="Audit pages">
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+            </nav>
+        }
+    }
+</PortalPanel>
+
+@code {
+    private string? _search;
+    private string? _type;
+    private WorkspaceAuditListResponse? _result;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () =>
+        _result = await Gateway.GetAuditAsync(_search, _type, page));
+
+    private Task ChangeTypeAsync(ChangeEventArgs args)
+    {
+        _type = string.IsNullOrEmpty(args.Value as string) ? null : (string)args.Value!;
+        return LoadAsync(1);
+    }
+
+    private static string? LinkFor(WorkspaceAuditItem a) => (a.TargetType, a.TargetId) switch
+    {
+        ("Student", { } id) => $"/students/{id}",
+        ("Group", { } id) => $"/groups/{id}/settings",
+        ("Subject", _) => "/subjects",
+        ("Term", _) => "/terms",
+        _ => null
+    };
+
+    // "member.make-assistant" -> "Member: make assistant".
+    private static string Describe(string action)
+    {
+        var dot = action.IndexOf('.');
+        if (dot < 0) return action;
+        var what = action[..dot].Replace('-', ' ');
+        var verb = action[(dot + 1)..].Replace('-', ' ');
+        return char.ToUpperInvariant(what[0]) + what[1..] + ": " + verb;
+    }
+}

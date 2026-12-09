@@ -70,9 +70,9 @@ public sealed class GroupJoinService
                 ? "Teacher"
                 : teacherName,
             FeeEgp = group.JoinFeeEgp,
+            BillingInterval = group.BillingInterval,
             RenewalDay = group.RenewalDay,
-            PaidUntilIfPaidNowUtc =
-                GroupBilling.NextRenewalAfter(from, group.RenewalDay),
+            PaidUntilIfPaidNowUtc = GroupBilling.PeriodEndAfter(group, from),
             State = state
         };
     }
@@ -153,6 +153,10 @@ public sealed class GroupJoinService
         group.JoinToken = GroupBilling.NewJoinToken();
         group.UpdatedAtUtc = DateTime.UtcNow;
 
+        WorkspaceAudit.Add(context, group.WorkspaceId, user, "group.new-link", "Group",
+            group.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), group.Name,
+            "The old group link stopped working");
+
         await context.SaveChangesAsync();
 
         return true;
@@ -183,16 +187,7 @@ public sealed class GroupJoinService
 
         var now = DateTime.UtcNow;
 
-        var paid = context.GroupPayments
-            .AsNoTracking()
-            .Where(payment =>
-                payment.GroupId == groupId &&
-                payment.Status == GroupPaymentStatus.Paid);
-
-        var total = await paid.SumAsync(payment =>
-            (decimal?)payment.AmountEgp) ?? 0m;
-
-        var count = await paid.CountAsync();
+        var balance = await PlatformFees.BalanceAsync(context, groupId);
 
         var paying = await GroupBilling.CountPayingStudentsAsync(
             context,
@@ -209,15 +204,19 @@ public sealed class GroupJoinService
 
         var unlocked = group.PayoutUnlockedAtUtc is not null;
 
+        // Available = what ClassBridge still owes the teacher: collected,
+        // minus the platform fee, minus what was already paid out.
         return new GroupEarnings
         {
-            TotalCollectedEgp = total,
-            PaymentCount = count,
+            TotalCollectedEgp = balance.Collected,
+            PlatformFeesEgp = balance.Fees,
+            PaidOutEgp = balance.PaidOut,
+            PaymentCount = balance.PaymentCount,
             PayingStudents = paying,
             MinStudentsForPayout = group.MinStudentsForPayout,
             PayoutUnlocked = unlocked,
-            AvailableEgp = unlocked ? total : 0m,
-            HeldEgp = unlocked ? 0m : total
+            AvailableEgp = unlocked ? balance.Due : 0m,
+            HeldEgp = unlocked ? 0m : balance.Net
         };
     }
 
@@ -256,79 +255,29 @@ public sealed class GroupJoinService
 
         var isRenewal = member is { Status: GroupMemberStatus.Active };
 
-        // A second click while the first payment is still running would
-        // charge twice.
-        var recently = now.AddMinutes(-2);
-
-        if (await context.GroupPayments.AnyAsync(payment =>
-                payment.GroupId == group.Id &&
-                payment.StudentUserId == userId &&
-                payment.Status == GroupPaymentStatus.Pending &&
-                payment.CreatedAtUtc > recently))
-        {
-            throw new ValidationException(
-                "A payment is already in progress. Please wait a moment.");
-        }
-
-        var payment = new GroupPayment
-        {
-            GroupId = group.Id,
-            StudentUserId = userId,
-            Kind = isRenewal
-                ? GroupPaymentKind.Renewal
-                : GroupPaymentKind.Join,
-            Status = GroupPaymentStatus.Pending,
-            AmountEgp = group.JoinFeeEgp,
-            CreatedAtUtc = now
-        };
-
-        // Saved before charging, so a charge is never without a record.
-        context.GroupPayments.Add(payment);
-        await context.SaveChangesAsync();
-
-        PaymentOutcome outcome;
-
-        try
-        {
-            outcome = await _payments.ChargeAsync(new PaymentRequest(
-                payment.Id,
-                userId,
-                payment.AmountEgp,
-                "EGP",
-                $"{group.Name} - {payment.Kind}"));
-        }
-        catch (Exception)
-        {
-            payment.Status = GroupPaymentStatus.Failed;
-            payment.FailureReason = "The payment gateway is unavailable.";
-            await context.SaveChangesAsync();
-
-            throw new ValidationException(
-                "The payment could not be processed. Please try again.");
-        }
-
-        if (!outcome.Succeeded)
-        {
-            payment.Status = GroupPaymentStatus.Failed;
-            payment.FailureReason = Truncate(outcome.Error, 300);
-            await context.SaveChangesAsync();
-
-            throw new ValidationException(
-                outcome.Error ?? "The payment was declined.");
-        }
-
         var periodStart = isRenewal && member!.PaidUntilUtc > now
             ? member.PaidUntilUtc.Value
             : now;
 
-        var paidUntil =
-            GroupBilling.NextRenewalAfter(periodStart, group.RenewalDay);
+        var paidUntil = GroupBilling.PeriodEndAfter(group, periodStart);
 
-        payment.Status = GroupPaymentStatus.Paid;
-        payment.ProviderReference = Truncate(outcome.Reference, 100);
-        payment.PaidAtUtc = now;
-        payment.PeriodStartUtc = periodStart;
-        payment.PeriodEndUtc = paidUntil;
+        // Per-lesson groups are free to join; students pay for each lesson.
+        GroupPayment? payment = null;
+
+        if (group.BillingInterval != BillingInterval.PerLesson)
+        {
+            payment = await ChargeAsync(
+                context,
+                group,
+                userId,
+                isRenewal ? GroupPaymentKind.Renewal : GroupPaymentKind.Join,
+                group.JoinFeeEgp,
+                lessonId: null,
+                $"{group.Name} - {(isRenewal ? "Renewal" : "Join")}");
+
+            payment.PeriodStartUtc = periodStart;
+            payment.PeriodEndUtc = paidUntil;
+        }
 
         if (member is null)
         {
@@ -371,10 +320,194 @@ public sealed class GroupJoinService
         return new GroupJoinResult
         {
             GroupId = group.Id,
-            AmountEgp = payment.AmountEgp,
+            AmountEgp = payment?.AmountEgp ?? 0m,
             PaidUntilUtc = paidUntil,
+            Reference = payment?.ProviderReference
+        };
+    }
+
+    // A student buys one paid lesson of a group they are in. Null when the
+    // lesson does not exist or the viewer cannot see it.
+    public async Task<LessonPurchaseResult?> BuyLessonAsync(
+        ClaimsPrincipal user,
+        int lessonId)
+    {
+        var userId = GetUserId(user);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var lesson = await context.Lessons
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.Id == lessonId &&
+                !item.IsArchived &&
+                item.GroupId != null);
+
+        if (lesson is null)
+        {
+            return null;
+        }
+
+        var group = await context.Groups
+            .FirstAsync(item => item.Id == lesson.GroupId);
+
+        var member = await context.GroupMembers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item =>
+                item.GroupId == group.Id &&
+                item.UserId == userId &&
+                item.Status == GroupMemberStatus.Active);
+
+        if (member is null || group.IsArchived)
+        {
+            return null;
+        }
+
+        if (member.Role != GroupRole.Student)
+        {
+            throw new ValidationException(
+                "Teachers and assistants already have every lesson.");
+        }
+
+        var now = DateTime.UtcNow;
+
+        if (group.SuspendedAtUtc is not null)
+        {
+            throw new ValidationException(
+                "This group is suspended and takes no payments right now.");
+        }
+
+        if (GroupBilling.IsLapsed(member.Role, member.PaidUntilUtc, now))
+        {
+            throw new ValidationException(
+                "Renew your group subscription first, then buy the lesson.");
+        }
+
+        var price = LessonPricing.EffectivePrice(
+            lesson.PriceEgp,
+            group.BillingInterval,
+            group.JoinFeeEgp);
+
+        if (price <= 0)
+        {
+            throw new ValidationException(
+                "This lesson is included for free.");
+        }
+
+        if ((await GroupBilling.BoughtLessonIdsAsync(context, userId, [lessonId])).Count > 0)
+        {
+            throw new ValidationException("You already bought this lesson.");
+        }
+
+        var payment = await ChargeAsync(
+            context,
+            group,
+            userId,
+            GroupPaymentKind.Lesson,
+            price,
+            lessonId,
+            $"{group.Name} - {lesson.Title}");
+
+        await context.SaveChangesAsync();
+
+        await GroupBilling.RefreshPayoutUnlockAsync(context, group, now);
+        await context.SaveChangesAsync();
+
+        return new LessonPurchaseResult
+        {
+            LessonId = lessonId,
+            AmountEgp = payment.AmountEgp,
             Reference = payment.ProviderReference
         };
+    }
+
+    // Records the payment, charges it, and marks it Paid. Throws a
+    // ValidationException (with the payment saved as Failed) when the
+    // charge does not go through. The caller saves the context again.
+    private async Task<GroupPayment> ChargeAsync(
+        ApplicationDbContext context,
+        Group group,
+        string userId,
+        GroupPaymentKind kind,
+        decimal amountEgp,
+        int? lessonId,
+        string description)
+    {
+        var now = DateTime.UtcNow;
+
+        // A second click while the first payment is still running would
+        // charge twice.
+        var recently = now.AddMinutes(-2);
+
+        if (await context.GroupPayments.AnyAsync(payment =>
+                payment.GroupId == group.Id &&
+                payment.StudentUserId == userId &&
+                payment.Status == GroupPaymentStatus.Pending &&
+                payment.CreatedAtUtc > recently))
+        {
+            throw new ValidationException(
+                "A payment is already in progress. Please wait a moment.");
+        }
+
+        // The platform fee is fixed now, so later changes don't rewrite it.
+        var feePercent = await context.PlatformSettings
+            .Where(settings => settings.Id == 1)
+            .Select(settings => (decimal?)settings.PlatformFeePercent)
+            .FirstOrDefaultAsync() ?? PlatformFees.DefaultPercent;
+
+        var payment = new GroupPayment
+        {
+            GroupId = group.Id,
+            StudentUserId = userId,
+            Kind = kind,
+            LessonId = lessonId,
+            Status = GroupPaymentStatus.Pending,
+            AmountEgp = amountEgp,
+            PlatformFeeEgp = PlatformFees.FeeFor(amountEgp, feePercent),
+            CreatedAtUtc = now
+        };
+
+        // Saved before charging, so a charge is never without a record.
+        context.GroupPayments.Add(payment);
+        await context.SaveChangesAsync();
+
+        PaymentOutcome outcome;
+
+        try
+        {
+            outcome = await _payments.ChargeAsync(new PaymentRequest(
+                payment.Id,
+                userId,
+                payment.AmountEgp,
+                "EGP",
+                Truncate(description, 200)!));
+        }
+        catch (Exception)
+        {
+            payment.Status = GroupPaymentStatus.Failed;
+            payment.FailureReason = "The payment gateway is unavailable.";
+            await context.SaveChangesAsync();
+
+            throw new ValidationException(
+                "The payment could not be processed. Please try again.");
+        }
+
+        if (!outcome.Succeeded)
+        {
+            payment.Status = GroupPaymentStatus.Failed;
+            payment.FailureReason = Truncate(outcome.Error, 300);
+            await context.SaveChangesAsync();
+
+            throw new ValidationException(
+                outcome.Error ?? "The payment was declined.");
+        }
+
+        payment.Status = GroupPaymentStatus.Paid;
+        payment.ProviderReference = Truncate(outcome.Reference, 100);
+        payment.PaidAtUtc = now;
+
+        return payment;
     }
 
     // The gradebook, homework and quizzes work with student profiles, so a
@@ -490,7 +623,7 @@ public sealed class GroupJoinService
             return GroupJoinState.NotAStudent;
         }
 
-        if (group.IsArchived)
+        if (group.IsArchived || group.SuspendedAtUtc is not null)
         {
             return GroupJoinState.Closed;
         }

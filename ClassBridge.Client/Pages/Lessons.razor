@@ -91,7 +91,15 @@ else if (_result is not null)
                 <div class="card-body">
                     <div class="d-flex flex-wrap justify-content-between gap-2">
                         <div>
-                            <h2 class="h5 mb-1">@lesson.Title</h2>
+                            <h2 class="h5 mb-1">
+                                @lesson.Title
+                                @if (lesson.EffectivePriceEgp > 0)
+                                {
+                                    <span class="badge bg-warning-subtle text-warning-emphasis fs-6 fw-normal ms-1">
+                                        @lesson.EffectivePriceEgp.ToString("0.##") EGP · @lesson.BuyerCount bought
+                                    </span>
+                                }
+                            </h2>
 
                             <div class="small text-muted">
                                 @GroupLabel(lesson.GroupId, lesson.GroupName)

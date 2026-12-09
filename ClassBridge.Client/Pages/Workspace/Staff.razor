@@ -1,0 +1,160 @@
+@page "/staff"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+@inject IGroupGateway GroupGateway
+@inject IJSRuntime JS
+
+<PageTitle>Staff - ClassBridge</PageTitle>
+<PortalPageHeader Title="Staff and group assignments" Section="Administration"
+                  Description="Every assistant in your workspace and the groups they help with. An assistant can manage students in the groups they are assigned to." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+<PortalPanel Title="Assign an assistant to a group"
+             Description="Pick someone already on your staff, or enter the email of an account with the Assistant role.">
+    <form class="row g-2 align-items-end" style="max-width: 56rem" @onsubmit="AssignAsync" @onsubmit:preventDefault>
+        <div class="col-12 col-md-5">
+            <label class="form-label" for="staff-who">Assistant</label>
+            <select id="staff-who" class="form-select" @bind="_pickedUserId" disabled="@Busy">
+                <option value="">New assistant (enter email)…</option>
+                @foreach (var s in _staff ?? [])
+                { <option value="@s.UserId">@s.Name@(s.Email is null ? "" : $" ({s.Email})")</option> }
+            </select>
+            @if (string.IsNullOrEmpty(_pickedUserId))
+            {
+                <label class="visually-hidden" for="staff-email">Assistant email</label>
+                <input id="staff-email" class="form-control mt-2" type="email" maxlength="256"
+                       placeholder="assistant@example.com" @bind="_email" disabled="@Busy" />
+            }
+        </div>
+        <div class="col-12 col-md-4">
+            <label class="form-label" for="staff-group">Group</label>
+            <select id="staff-group" class="form-select" @bind="_groupId" disabled="@Busy">
+                <option value="0">Choose a group…</option>
+                @foreach (var g in _groups)
+                { <option value="@g.Id">@g.Name</option> }
+            </select>
+        </div>
+        <div class="col-12 col-md-3">
+            <button class="cb-button" type="submit" disabled="@Busy">Assign</button>
+        </div>
+    </form>
+</PortalPanel>
+
+<PortalPanel Title="Staff">
+    <Actions>
+        <label class="visually-hidden" for="staff-search">Search staff</label>
+        <input id="staff-search" class="form-control form-control-sm" type="search" maxlength="100"
+               placeholder="Name, email or group" @bind="_search" @bind:event="oninput" style="max-width: 16rem" />
+    </Actions>
+    <ChildContent>
+        @if (_staff is null)
+        { <p role="status">Loading staff…</p> }
+        else if (_staff.Count == 0)
+        {
+            <PortalEmptyState Icon="students" Title="No assistants yet"
+                              Description="Assign an assistant to one of your groups above. They need an account with the Assistant role." />
+        }
+        else
+        {
+            var shown = Filtered.ToList();
+            <p class="small text-muted" role="status">@shown.Count of @_staff.Count assistant(s)</p>
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Assistants and their groups</caption>
+                    <thead><tr><th scope="col">Assistant</th><th scope="col">Groups</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in shown)
+                        {
+                            <tr @key="s.UserId">
+                                <td>
+                                    <div class="fw-semibold">@s.Name</div>
+                                    <small class="text-muted">@(s.Email ?? "—")</small>
+                                </td>
+                                <td>
+                                    <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                                        @foreach (var g in s.Groups)
+                                        {
+                                            <li class="d-flex flex-wrap align-items-center gap-2" @key="g.GroupId">
+                                                <a href="@($"/groups/{g.GroupId}/members")">@g.GroupName</a>
+                                                @if (g.IsArchived) { <PortalStatusBadge Text="Archived group" Tone="neutral" /> }
+                                                <small class="text-muted">since @DateTimeText(g.JoinedAtUtc)</small>
+                                                @if (!g.IsArchived)
+                                                {
+                                                    <button class="btn btn-link btn-sm p-0 text-danger" type="button" disabled="@Busy"
+                                                            @onclick="() => UnassignAsync(s, g)">Remove</button>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</PortalPanel>
+
+@code {
+    private List<StaffMemberItem>? _staff;
+    private List<GroupOption> _groups = [];
+    private string? _pickedUserId;
+    private string? _email;
+    private int _groupId;
+    private string? _search;
+
+    private IEnumerable<StaffMemberItem> Filtered =>
+        string.IsNullOrWhiteSpace(_search)
+            ? _staff ?? []
+            : (_staff ?? []).Where(s =>
+                s.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                (s.Email?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
+                s.Groups.Any(g => g.GroupName.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _groups = await GroupGateway.GetOptionsAsync(); }
+        catch (Exception) { _groups = []; }
+        await LoadAsync();
+    }
+
+    private Task LoadAsync() => RunAsync(async () => _staff = await Gateway.GetStaffAsync());
+
+    private async Task AssignAsync()
+    {
+        var request = new AssignStaffRequest
+        {
+            UserId = string.IsNullOrEmpty(_pickedUserId) ? null : _pickedUserId,
+            Email = string.IsNullOrEmpty(_pickedUserId) ? _email : null,
+            GroupId = _groupId
+        };
+        var groupName = _groups.FirstOrDefault(g => g.Id == _groupId)?.Name;
+
+        if (await RunAsync(() => Gateway.AssignStaffAsync(request)))
+        {
+            Notice = $"Assistant added to {groupName}.";
+            _email = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task UnassignAsync(StaffMemberItem staff, StaffGroupItem group)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Remove {staff.Name} from {group.GroupName}?")) return;
+
+        if (await RunAsync(() => Gateway.UnassignStaffAsync(staff.UserId, group.GroupId)))
+        {
+            Notice = $"{staff.Name} removed from {group.GroupName}.";
+            await LoadAsync();
+        }
+    }
+}

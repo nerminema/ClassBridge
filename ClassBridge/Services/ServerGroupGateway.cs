@@ -179,6 +179,12 @@ public sealed class ServerGroupGateway : IGroupGateway
             ?? throw new KeyNotFoundException("Group not found.");
     }
 
+    public async Task<LessonPurchaseResult> BuyLessonAsync(int lessonId)
+    {
+        return await _joinService.BuyLessonAsync(await GetUserAsync(), lessonId)
+            ?? throw new KeyNotFoundException("Lesson not found.");
+    }
+
     public async Task<GroupDetails> RegenerateJoinLinkAsync(int groupId)
     {
         var user = await GetUserAsync();

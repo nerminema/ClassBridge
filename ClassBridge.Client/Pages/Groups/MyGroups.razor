@@ -5,6 +5,7 @@
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using ClassBridge.Client.Components.Groups
 
 @attribute [Authorize]
 
@@ -44,8 +45,74 @@ else if (_groups.Count == 0)
 }
 else
 {
+    <form class="row g-2 align-items-end mb-3" role="search" @onsubmit:preventDefault>
+        <div class="col-12 col-md-4">
+            <label class="form-label small mb-1" for="group-search">Search</label>
+            <input id="group-search" class="form-control" type="search" maxlength="100"
+                   placeholder="Group name or description" @bind="_search" @bind:event="oninput" />
+        </div>
+        @if (_groups.Select(g => g.Role).Distinct().Count() > 1)
+        {
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="group-role">My role</label>
+                <select id="group-role" class="form-select" @bind="_role">
+                    <option value="">Any</option>
+                    <option value="@GroupRole.Teacher">Teacher</option>
+                    <option value="@GroupRole.Assistant">Assistant</option>
+                    <option value="@GroupRole.Student">Student</option>
+                </select>
+            </div>
+        }
+        @if (Subjects.Count > 0)
+        {
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="group-subject-filter">Subject</label>
+                <select id="group-subject-filter" class="form-select" @bind="_subject">
+                    <option value="">Any</option>
+                    @foreach (var s in Subjects) { <option value="@s">@s</option> }
+                </select>
+            </div>
+        }
+        @if (Terms.Count > 0)
+        {
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="group-term-filter">Term</label>
+                <select id="group-term-filter" class="form-select" @bind="_term">
+                    <option value="">Any</option>
+                    @foreach (var t in Terms) { <option value="@t">@t</option> }
+                </select>
+            </div>
+        }
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="group-status">Status</label>
+            <select id="group-status" class="form-select" @bind="_status">
+                <option value="">Any</option>
+                <option value="active">Open</option>
+                @if (_groups.Any(g => g.IsArchived)) { <option value="archived">Archived</option> }
+                @if (_groups.Any(g => g.IsSuspended)) { <option value="suspended">Suspended</option> }
+                @if (_groups.Any(g => g.SubscriptionExpired)) { <option value="due">Payment due</option> }
+                @if (_groups.Any(g => g.Role != GroupRole.Student)) { <option value="unpaid">Has unpaid students</option> }
+            </select>
+        </div>
+    </form>
+
+    var shown = Filtered.ToList();
+
+    @if (shown.Count != _groups.Count)
+    {
+        <p class="small text-muted" role="status">
+            @shown.Count of @_groups.Count group(s)
+            <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="ClearFilters">Clear filters</button>
+        </p>
+    }
+
+    @if (shown.Count == 0)
+    {
+        <div class="alert alert-light border">No group matches these filters.</div>
+    }
+
     <div class="row g-3">
-        @foreach (var group in _groups)
+        @foreach (var group in shown)
         {
             <div class="col-12 col-md-6 col-lg-4" @key="group.Id">
                 <a class="card h-100 text-decoration-none text-reset @(group.IsArchived ? "opacity-75" : "")"
@@ -59,19 +126,55 @@ else
                             </span>
                         </div>
 
+                        @if (group.SubjectName is not null || group.TermName is not null)
+                        {
+                            <div class="d-flex flex-wrap gap-1 mb-1">
+                                @if (group.SubjectName is not null) { <span class="badge bg-info-subtle text-info-emphasis">@group.SubjectName</span> }
+                                @if (group.TermName is not null) { <span class="badge bg-light text-dark border">@group.TermName</span> }
+                            </div>
+                        }
+
                         @if (!string.IsNullOrWhiteSpace(group.Description))
                         {
                             <p class="text-muted small mb-2">@Shorten(group.Description)</p>
                         }
 
-                        <div class="small text-muted">
+                        <div class="small text-muted mb-2">
                             @group.MemberCount @(group.MemberCount == 1 ? "member" : "members")
 
                             @if (group.IsArchived)
                             {
                                 <span class="badge bg-warning text-dark ms-1">Archived</span>
                             }
+
+                            @if (group.IsSuspended)
+                            {
+                                <span class="badge bg-danger ms-1">Suspended</span>
+                            }
+
+                            @if (group.SubscriptionExpired)
+                            {
+                                <span class="badge bg-danger ms-1">Payment due · locked</span>
+                            }
                         </div>
+
+                        @if (!group.IsArchived && !group.IsSuspended)
+                        {
+                            var recurring = BillingCycle.IsRecurring(group.BillingInterval);
+
+                            @if (group.Role == GroupRole.Student && group.PaidUntilUtc is { } paidUntil && !BillingCycle.IsForever(paidUntil))
+                            {
+                                <BillingCycleBar End="paidUntil" Interval="group.BillingInterval" Title="Your subscription" Compact="true"
+                                                 Footnote="@(group.SubscriptionExpired ? $"Open the group to pay {group.FeeEgp:0.##} EGP" : null)" />
+                            }
+                            else if (group.Role != GroupRole.Student && recurring)
+                            {
+                                <BillingCycleBar End="group.NextRenewalUtc" Interval="group.BillingInterval" Title="Next billing" Compact="true"
+                                                 Footnote="@($"{group.PaidUpStudents} of {group.ActiveStudents} student(s) paid up")" />
+                            }
+
+                            <div class="small text-muted mt-1">@BillingCycle.PriceText(group.BillingInterval, group.FeeEgp)</div>
+                        }
                     </div>
                 </a>
             </div>
@@ -83,6 +186,41 @@ else
     private List<GroupCard> _groups = [];
     private bool _loading = true;
     private string? _error;
+
+    // Filters (SCR-24). Every group is already loaded, so they work in place.
+    private string? _search;
+    private string? _role;
+    private string? _subject;
+    private string? _term;
+    private string? _status;
+
+    private List<string> Subjects => _groups.Where(g => g.SubjectName is not null)
+        .Select(g => g.SubjectName!).Distinct().Order().ToList();
+
+    private List<string> Terms => _groups.Where(g => g.TermName is not null)
+        .Select(g => g.TermName!).Distinct().Order().ToList();
+
+    private IEnumerable<GroupCard> Filtered => _groups.Where(g =>
+        (string.IsNullOrWhiteSpace(_search) ||
+         g.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+         (g.Description?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)) &&
+        (string.IsNullOrEmpty(_role) || g.Role.ToString() == _role) &&
+        (string.IsNullOrEmpty(_subject) || g.SubjectName == _subject) &&
+        (string.IsNullOrEmpty(_term) || g.TermName == _term) &&
+        (_status switch
+        {
+            "active" => !g.IsArchived && !g.IsSuspended,
+            "archived" => g.IsArchived,
+            "suspended" => g.IsSuspended,
+            "due" => g.SubscriptionExpired,
+            "unpaid" => g.Role != GroupRole.Student && g.PaidUpStudents < g.ActiveStudents,
+            _ => true
+        }));
+
+    private void ClearFilters()
+    {
+        _search = _role = _subject = _term = _status = null;
+    }
 
     protected override async Task OnInitializedAsync()
     {

@@ -22,13 +22,23 @@ public class StudentWorkController : ControllerBase
 
     private readonly StudentWorkService _work;
     private readonly MaterialService _materials;
+    private readonly StudentProgressService _progress;
 
     public StudentWorkController(
         StudentWorkService work,
-        MaterialService materials)
+        MaterialService materials,
+        StudentProgressService progress)
     {
         _work = work;
         _materials = materials;
+        _progress = progress;
+    }
+
+    // Homework, quizzes and grades across all the student's groups.
+    [HttpGet("progress")]
+    public Task<IActionResult> GetProgress()
+    {
+        return RunAsync(async () => Ok(await _progress.GetAsync(User)));
     }
 
     [HttpGet("lessons/{id:int}")]
@@ -60,12 +70,13 @@ public class StudentWorkController : ControllerBase
             Response.Headers["X-Content-Type-Options"] = "nosniff";
 
             // Only safe, viewable types may be shown in the browser.
-            if (inline && IsViewable(file.ContentType))
+            // Range requests let lesson videos stream and seek.
+            if (inline && MaterialsController.IsViewable(file.ContentType))
             {
-                return File(file.Content, file.ContentType);
+                return File(file.Content, file.ContentType, enableRangeProcessing: true);
             }
 
-            return File(file.Content, file.ContentType, file.FileName);
+            return File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true);
         }
         catch (UnauthorizedAccessException)
         {
@@ -224,14 +235,6 @@ public class StudentWorkController : ControllerBase
         });
     }
 
-    private static bool IsViewable(string contentType)
-    {
-        return contentType == "application/pdf" ||
-               contentType == "text/plain" ||
-               contentType.StartsWith(
-                   "image/",
-                   StringComparison.OrdinalIgnoreCase);
-    }
 
     private async Task<IActionResult> RunAsync(
         Func<Task<IActionResult>> action)

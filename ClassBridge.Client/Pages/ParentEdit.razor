@@ -1,0 +1,110 @@
+@page "/parents/{Id}/edit"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Parents
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits ParentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Edit parent - ClassBridge</PageTitle>
+<PortalPageHeader Title="@(_parent?.FullName ?? "Edit parent")" Section="Parent management"
+                  Description="Update the parent's details and contact information.">
+    <Actions><a class="cb-button is-secondary" href="/parents">Back to parents</a></Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(_notice))
+{ <div class="alert alert-success" role="status">@_notice</div> }
+@if (_loading)
+{ <p role="status">Loading parent…</p> }
+else if (_parent is not null && _model is not null)
+{
+    <PortalPanel Title="Parent details" Description="Fields marked * are required.">
+        <Actions>
+            <PortalStatusBadge Text="@(_parent.IsActivated ? "Active" : "Invited")"
+                               Tone="@(_parent.IsActivated ? "success" : "info")" />
+        </Actions>
+        <ChildContent>
+            <ParentEditor @key="_model" Model="@_model" Busy="@Busy" SubmitLabel="Save changes"
+                          EmailEditable="@_parent.CanChangeEmail" OnSave="SaveAsync" Cancel="Back" />
+            @if (!_parent.IsActivated)
+            {
+                <div class="cb-note mt-3">
+                    This parent has not chosen a password yet.
+                    <button class="btn btn-link p-0 align-baseline" type="button" disabled="@Busy" @onclick="ResendAsync">Resend the invitation email</button>
+                </div>
+            }
+        </ChildContent>
+    </PortalPanel>
+
+    <PortalPanel Title="Linked children" Description="Children in your workspace linked to this parent.">
+        <Actions><a class="cb-button is-secondary" href="/parents/links">Manage links</a></Actions>
+        <ChildContent>
+            @if (_parent.Children.Count == 0)
+            {
+                <p class="text-muted mb-0">No children are linked yet.</p>
+            }
+            else
+            {
+                <ul class="list-unstyled mb-0">
+                    @foreach (var child in _parent.Children)
+                    {
+                        <li class="mb-2">
+                            <a href="@($"/students/{child.StudentId}")">@child.FullName</a>
+                            <small class="text-muted">(@child.StudentCode)</small>
+                            <PortalStatusBadge Text="@ParentLinkStatus.Label(child.LinkStatus)" Tone="@LinkTone(child.LinkStatus)" />
+                        </li>
+                    }
+                </ul>
+            }
+        </ChildContent>
+    </PortalPanel>
+}
+else
+{ <a class="cb-button is-secondary" href="/parents">Back to parents</a> }
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+    private bool _loading;
+    private string? _notice;
+    private ParentDetailsResponse? _parent;
+    private SaveParentRequest? _model;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        _loading = true;
+        try
+        {
+            _parent = await Gateway.GetParentAsync(Id);
+            _model = new SaveParentRequest
+            {
+                FullName = _parent.FullName,
+                Email = _parent.Email ?? string.Empty,
+                PhoneNumber = _parent.PhoneNumber ?? string.Empty
+            };
+        }
+        finally { _loading = false; }
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (_model is null) return;
+        await Gateway.UpdateParentAsync(Id, _model);
+        Navigation.NavigateTo("/parents?notice=updated");
+    });
+
+    private Task ResendAsync() => RunAsync(async () =>
+    {
+        var result = await Gateway.ResendInvitationAsync(Id);
+        if (!result.InvitationSent)
+            throw new ParentOperationException(500, "The invitation email could not be sent. Please try again later.");
+        _notice = $"A new invitation was sent to {_parent?.Email}.";
+    });
+
+    private void Back() => Navigation.NavigateTo("/parents");
+}

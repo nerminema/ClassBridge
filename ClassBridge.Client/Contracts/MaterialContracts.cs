@@ -3,16 +3,33 @@
 namespace ClassBridge.Client.Contracts;
 
 // Shared by the server (validation) and the browser (early feedback).
+// Lesson materials have no size limit: teachers upload full lesson videos.
 public static class MaterialLimits
 {
-    public const long MaxSizeBytes = 20 * 1024 * 1024; // 20 MB
+    public static readonly string[] VideoExtensions =
+    [
+        ".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi"
+    ];
 
     public static readonly string[] AllowedExtensions =
     [
         ".pdf", ".doc", ".docx", ".ppt", ".pptx",
         ".xls", ".xlsx", ".txt",
-        ".png", ".jpg", ".jpeg"
+        ".png", ".jpg", ".jpeg",
+        .. VideoExtensions
     ];
+
+    // Formats every major browser plays in a <video> tag.
+    public static readonly string[] PlayableVideoExtensions =
+    [
+        ".mp4", ".m4v", ".webm", ".mov"
+    ];
+
+    public static bool IsVideo(string fileName) =>
+        VideoExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant());
+
+    public static bool IsPlayableVideo(string fileName) =>
+        PlayableVideoExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant());
 
     public static string AcceptAttribute =>
         string.Join(",", AllowedExtensions);

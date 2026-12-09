@@ -66,6 +66,11 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 
+// Re-check the security stamp every minute, so an account an admin
+// disables (or whose role changes) is signed out quickly.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.FromMinutes(1));
+
 // Authorization.
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
@@ -84,11 +89,19 @@ builder.Services.AddScoped<GroupJoinService>();
 builder.Services.AddSingleton<HomeworkFileStorage>();
 builder.Services.AddScoped<QuizResultsService>();
 builder.Services.AddHostedService<QuizResultsPublisher>();
+builder.Services.AddHostedService<SubscriptionReminderService>();
 builder.Services.AddScoped<StudentWorkService>();
+builder.Services.AddScoped<StudentProgressService>();
 builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();
 builder.Services.AddScoped<IGroupGateway, ServerGroupGateway>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
+builder.Services.AddScoped<WorkspaceService>();
+builder.Services.AddScoped<IWorkspaceGateway, ServerWorkspaceGateway>();
+builder.Services.AddScoped<ParentService>();
+builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<IAssignmentGateway, ServerAssignmentGateway>();
 builder.Services.AddScoped<SubmissionService>();

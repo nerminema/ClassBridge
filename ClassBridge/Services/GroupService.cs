@@ -28,7 +28,9 @@ public sealed class GroupService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        return await context.GroupMembers
+        var now = DateTime.UtcNow;
+
+        var rows = await context.GroupMembers
             .AsNoTracking()
             .Where(member =>
                 member.UserId == userId &&
@@ -37,17 +39,61 @@ public sealed class GroupService
                  member.Group.OwnerUserId == userId))
             .OrderBy(member => member.Group.IsArchived)
             .ThenBy(member => member.Group.Name)
-            .Select(member => new GroupCard
+            .Select(member => new
             {
-                Id = member.GroupId,
-                Name = member.Group.Name,
-                Description = member.Group.Description,
-                Role = member.Role,
-                IsArchived = member.Group.IsArchived,
-                MemberCount = member.Group.Members.Count(item =>
-                    item.Status == GroupMemberStatus.Active)
+                Card = new GroupCard
+                {
+                    Id = member.GroupId,
+                    Name = member.Group.Name,
+                    Description = member.Group.Description,
+                    SubjectId = member.Group.SubjectId,
+                    SubjectName = member.Group.Subject != null ? member.Group.Subject.Name : null,
+                    TermId = member.Group.TermId,
+                    TermName = member.Group.Term != null ? member.Group.Term.Name : null,
+                    Role = member.Role,
+                    IsArchived = member.Group.IsArchived,
+                    IsSuspended = member.Group.SuspendedAtUtc != null,
+                    FeeEgp = member.Group.JoinFeeEgp,
+                    BillingInterval = member.Group.BillingInterval,
+                    PaidUntilUtc = member.Role == GroupRole.Student ? member.PaidUntilUtc : null,
+                    MemberCount = member.Group.Members.Count(item =>
+                        item.Status == GroupMemberStatus.Active),
+
+                    // Counted for staff only; students don't see others' billing.
+                    ActiveStudents = member.Role == GroupRole.Student ? 0 :
+                        member.Group.Members.Count(item =>
+                            item.Status == GroupMemberStatus.Active &&
+                            item.Role == GroupRole.Student),
+                    PaidUpStudents = member.Role == GroupRole.Student ? 0 :
+                        member.Group.Members.Count(item =>
+                            item.Status == GroupMemberStatus.Active &&
+                            item.Role == GroupRole.Student &&
+                            item.PaidUntilUtc > now)
+                },
+                member.Group.RenewalDay
             })
             .ToListAsync();
+
+        foreach (var row in rows)
+        {
+            var card = row.Card;
+            card.NextRenewalUtc = BillingCycle.PeriodEndAfter(
+                card.BillingInterval,
+                row.RenewalDay,
+                now);
+            card.PaidUntilUtc = card.PaidUntilUtc is { } paid
+                ? DateTime.SpecifyKind(paid, DateTimeKind.Utc)
+                : null;
+
+            if (card.Role == GroupRole.Student)
+            {
+                card.SubscriptionExpired =
+                    GroupBilling.IsLapsed(card.Role, card.PaidUntilUtc, now);
+                card.CanRenew = GroupBilling.CanRenew(card.PaidUntilUtc, now);
+            }
+        }
+
+        return rows.Select(row => row.Card).ToList();
     }
 
     // Active groups of the teacher's workspace, for the group pickers.
@@ -67,7 +113,9 @@ public sealed class GroupService
             .Select(group => new GroupOption
             {
                 Id = group.Id,
-                Name = group.Name
+                Name = group.Name,
+                BillingInterval = group.BillingInterval,
+                FeeEgp = group.JoinFeeEgp
             })
             .ToListAsync();
     }
@@ -85,15 +133,22 @@ public sealed class GroupService
 
         var workspaceId = await GetTeacherWorkspaceIdAsync(context, user);
 
+        var (subjectName, termName) = await CheckCatalogAsync(
+            context, workspaceId, input, current: null);
+
         var group = new Group
         {
             WorkspaceId = workspaceId,
             OwnerUserId = userId,
             Name = input.Name,
             Description = input.Description,
+            SubjectId = input.SubjectId,
+            TermId = input.TermId,
             JoinFeeEgp = input.JoinFeeEgp,
+            BillingInterval = input.BillingInterval,
             RenewalDay = input.RenewalDay,
-            MinStudentsForPayout = input.MinStudentsForPayout,
+            // Not the teacher's choice: ClassBridge sets it, admins change it.
+            MinStudentsForPayout = GroupPricing.DefaultMinStudents,
             JoinToken = GroupBilling.NewJoinToken()
         };
 
@@ -105,7 +160,25 @@ public sealed class GroupService
         });
 
         context.Groups.Add(group);
+
+        // Saved first so the audit entries below can carry the group id;
+        // the transaction drops the group again if an assistant is refused.
+        await using var transaction = await context.Database.BeginTransactionAsync();
         await context.SaveChangesAsync();
+
+        WorkspaceAudit.Add(context, workspaceId, user, "group.create", "Group",
+            Id(group.Id), group.Name,
+            Join(BillingCycle.PriceText(group.BillingInterval, group.JoinFeeEgp),
+                subjectName is null ? null : "subject " + subjectName,
+                termName is null ? null : "term " + termName));
+
+        if (input.AssistantUserIds is { } assistants)
+        {
+            await SyncAssistantsAsync(context, user, group, assistants, DateTime.UtcNow);
+        }
+
+        await context.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return await GetGroupAsync(user, group.Id)
             ?? throw new InvalidOperationException(
@@ -138,13 +211,20 @@ public sealed class GroupService
                 Id = group.Id,
                 Name = group.Name,
                 Description = group.Description,
+                SubjectId = group.SubjectId,
+                SubjectName = group.Subject != null ? group.Subject.Name : null,
+                TermId = group.TermId,
+                TermName = group.Term != null ? group.Term.Name : null,
                 IsArchived = group.IsArchived,
+                IsSuspended = group.SuspendedAtUtc != null,
+                SuspensionReason = group.SuspensionReason,
                 CreatedAtUtc = group.CreatedAtUtc,
                 MyRole = viewer.Role,
                 IsOwner = group.OwnerUserId == userId,
                 MemberCount = group.Members.Count(member =>
                     member.Status == GroupMemberStatus.Active),
                 JoinFeeEgp = group.JoinFeeEgp,
+                BillingInterval = group.BillingInterval,
                 RenewalDay = group.RenewalDay,
                 MinStudentsForPayout = group.MinStudentsForPayout,
 
@@ -162,12 +242,36 @@ public sealed class GroupService
 
         var now = DateTime.UtcNow;
 
-        details.NextRenewalUtc =
-            GroupBilling.NextRenewalAfter(now, details.RenewalDay);
+        details.NextRenewalUtc = BillingCycle.PeriodEndAfter(
+            details.BillingInterval,
+            details.RenewalDay,
+            now);
+
+        if (GroupAccess.IsStaff(viewer.Role))
+        {
+            var students = context.GroupMembers.Where(member =>
+                member.GroupId == groupId &&
+                member.Role == GroupRole.Student &&
+                member.Status == GroupMemberStatus.Active);
+
+            details.ActiveStudents = await students.CountAsync();
+            details.PaidUpStudents =
+                await students.CountAsync(member => member.PaidUntilUtc > now);
+
+            details.AssistantUserIds = await context.GroupMembers
+                .Where(member =>
+                    member.GroupId == groupId &&
+                    member.Role == GroupRole.Assistant &&
+                    member.Status == GroupMemberStatus.Active)
+                .Select(member => member.UserId)
+                .ToListAsync();
+        }
 
         if (viewer.Role == GroupRole.Student)
         {
-            details.PaidUntilUtc = viewer.PaidUntilUtc;
+            details.PaidUntilUtc = viewer.PaidUntilUtc is { } paid
+                ? DateTime.SpecifyKind(paid, DateTimeKind.Utc)
+                : null;
             details.SubscriptionExpired = GroupBilling.IsLapsed(
                 viewer.Role,
                 viewer.PaidUntilUtc,
@@ -206,18 +310,68 @@ public sealed class GroupService
 
         var now = DateTime.UtcNow;
 
+        var (subjectName, termName) = await CheckCatalogAsync(
+            context, group.WorkspaceId, input, group);
+
+        var changes = new List<string>();
+
+        if (group.Name != input.Name)
+            changes.Add($"name \"{group.Name}\" → \"{input.Name}\"");
+        if (group.BillingInterval != input.BillingInterval || group.JoinFeeEgp != input.JoinFeeEgp)
+            changes.Add($"plan {BillingCycle.PriceText(group.BillingInterval, group.JoinFeeEgp)} → " +
+                        BillingCycle.PriceText(input.BillingInterval, input.JoinFeeEgp));
+        if (group.RenewalDay != input.RenewalDay && BillingCycle.IsRecurring(input.BillingInterval))
+            changes.Add($"renewal day {group.RenewalDay} → {input.RenewalDay}");
+        if (group.SubjectId != input.SubjectId)
+            changes.Add("subject → " + (subjectName ?? "none"));
+        if (group.TermId != input.TermId)
+            changes.Add("term → " + (termName ?? "none"));
+        if (group.Description != input.Description)
+            changes.Add("description");
+
         // A new fee only applies to future payments; a new renewal day
-        // only moves future renewals. Paid periods that exist stay as is.
+        // only moves future renewals. Paid periods that exist stay as is,
+        // except when the plan switches between recurring and "for good".
+        if (group.BillingInterval != input.BillingInterval)
+        {
+            var students = await context.GroupMembers
+                .Where(member =>
+                    member.GroupId == groupId &&
+                    member.Role == GroupRole.Student &&
+                    member.Status == GroupMemberStatus.Active)
+                .ToListAsync();
+
+            foreach (var student in students)
+            {
+                student.PaidUntilUtc = GroupBilling.ConvertPaidUntil(
+                    student.PaidUntilUtc,
+                    input.BillingInterval,
+                    input.RenewalDay,
+                    now);
+            }
+        }
+
         group.Name = input.Name;
         group.Description = input.Description;
+        group.SubjectId = input.SubjectId;
+        group.TermId = input.TermId;
         group.JoinFeeEgp = input.JoinFeeEgp;
+        group.BillingInterval = input.BillingInterval;
         group.RenewalDay = input.RenewalDay;
-        group.MinStudentsForPayout = input.MinStudentsForPayout;
         group.UpdatedAtUtc = now;
 
-        // Lowering the minimum can release earnings straight away.
-        await GroupBilling.RefreshPayoutUnlockAsync(context, group, now);
+        if (changes.Count > 0)
+        {
+            WorkspaceAudit.Add(context, group.WorkspaceId, user, "group.update", "Group",
+                Id(group.Id), group.Name, string.Join("; ", changes));
+        }
 
+        if (input.AssistantUserIds is { } assistants)
+        {
+            await SyncAssistantsAsync(context, user, group, assistants, now);
+        }
+
+        // MinStudentsForPayout is left alone: only platform admins change it.
         await context.SaveChangesAsync();
 
         return await GetGroupAsync(user, groupId);
@@ -246,6 +400,12 @@ public sealed class GroupService
         if (group.OwnerUserId != userId)
         {
             throw new UnauthorizedAccessException();
+        }
+
+        if (group.IsArchived != archived)
+        {
+            WorkspaceAudit.Add(context, group.WorkspaceId, user,
+                archived ? "group.archive" : "group.restore", "Group", Id(group.Id), group.Name);
         }
 
         group.IsArchived = archived;
@@ -285,6 +445,13 @@ public sealed class GroupService
         }
 
         var isStaff = GroupAccess.IsStaff(viewer.Role);
+
+        // A student whose subscription ended is locked out of the group
+        // until they pay; the page shows the payment prompt instead.
+        if (GroupBilling.IsLapsed(viewer.Role, viewer.PaidUntilUtc, DateTime.UtcNow))
+        {
+            return [];
+        }
 
         filter = (filter ?? "all").Trim().ToLowerInvariant();
 
@@ -330,12 +497,20 @@ public sealed class GroupService
                 Email = isStaff ? member.User.Email : null,
                 Role = member.Role,
                 Status = member.Status,
-                JoinedAtUtc = member.JoinedAtUtc
+                JoinedAtUtc = member.JoinedAtUtc,
+                PaidUntilUtc = isStaff && member.Role == GroupRole.Student
+                    ? member.PaidUntilUtc
+                    : null
             })
             .ToListAsync();
 
         foreach (var row in rows)
         {
+            if (row.PaidUntilUtc is { } paid)
+            {
+                row.PaidUntilUtc = DateTime.SpecifyKind(paid, DateTimeKind.Utc);
+            }
+
             row.CanManage = isStaff && GroupAccess.CanManage(
                 viewer.Role,
                 userId,
@@ -460,11 +635,12 @@ public sealed class GroupService
                 member.UserId == targetId);
 
         // A student the teacher adds by hand is covered until the next
-        // renewal day, then pays like everyone else. Assistants don't pay.
+        // renewal day, then pays like everyone else (for good in one-time
+        // and per-lesson groups). Assistants don't pay.
         var now = DateTime.UtcNow;
 
         DateTime? paidUntil = request.Role == GroupRole.Student
-            ? GroupBilling.NextRenewalAfter(now, group.RenewalDay)
+            ? GroupBilling.PeriodEndAfter(group, now)
             : null;
 
         if (existing is null)
@@ -494,10 +670,16 @@ public sealed class GroupService
                     existing.Role = request.Role;
                     existing.Status = GroupMemberStatus.Active;
                     existing.JoinedAtUtc = now;
+                    existing.LeftAtUtc = null;
                     existing.PaidUntilUtc = paidUntil;
                     break;
             }
         }
+
+        WorkspaceAudit.Add(context, group.WorkspaceId, user,
+            request.Role == GroupRole.Assistant ? "staff.assign" : "member.add",
+            "Member", targetId, await NameOfAsync(context, targetId),
+            $"{request.Role} in {group.Name}");
 
         await context.SaveChangesAsync();
 
@@ -608,8 +790,12 @@ public sealed class GroupService
         var now = DateTime.UtcNow;
 
         // The time already paid for, or a later one left over from an
-        // earlier stay in the new group.
-        var paidUntil = Later(from.PaidUntilUtc, to?.PaidUntilUtc);
+        // earlier stay in the new group, fitted to the new group's plan.
+        var paidUntil = GroupBilling.ConvertPaidUntil(
+            Later(from.PaidUntilUtc, to?.PaidUntilUtc),
+            target.BillingInterval,
+            target.RenewalDay,
+            now);
 
         if (to is null)
         {
@@ -639,6 +825,7 @@ public sealed class GroupService
                     to.Role = GroupRole.Student;
                     to.Status = GroupMemberStatus.Active;
                     to.JoinedAtUtc = now;
+                    to.LeftAtUtc = null;
                     to.PaidUntilUtc = paidUntil;
                     break;
             }
@@ -647,7 +834,12 @@ public sealed class GroupService
         // Out of the old group. The paid period moved with them, so it is
         // cleared here and cannot be used twice.
         from.Status = GroupMemberStatus.Removed;
+        from.LeftAtUtc = now;
         from.PaidUntilUtc = null;
+
+        WorkspaceAudit.Add(context, source.WorkspaceId, user, "member.transfer", "Member",
+            studentUserId, await NameOfAsync(context, studentUserId),
+            $"{source.Name} → {target.Name}");
 
         await context.SaveChangesAsync();
 
@@ -691,12 +883,12 @@ public sealed class GroupService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var archived = await context.Groups
+        var groupInfo = await context.Groups
             .Where(group => group.Id == groupId)
-            .Select(group => (bool?)group.IsArchived)
+            .Select(group => new { group.IsArchived, group.WorkspaceId, group.Name })
             .FirstOrDefaultAsync();
 
-        if (archived is not false)
+        if (groupInfo is null || groupInfo.IsArchived)
         {
             return false;
         }
@@ -747,6 +939,18 @@ public sealed class GroupService
                     return false;
                 }
 
+                // Removing a banned member would quietly lift the ban.
+                if (action == GroupMemberAction.Remove &&
+                    target.Status != GroupMemberStatus.Active)
+                {
+                    return false;
+                }
+
+                if (target.Status == GroupMemberStatus.Active)
+                {
+                    target.LeftAtUtc = DateTime.UtcNow;
+                }
+
                 target.Status = action == GroupMemberAction.Ban
                     ? GroupMemberStatus.Banned
                     : GroupMemberStatus.Removed;
@@ -760,11 +964,25 @@ public sealed class GroupService
                 }
 
                 target.Status = GroupMemberStatus.Active;
+                target.LeftAtUtc = null;
                 break;
 
             default:
                 return false;
         }
+
+        var auditAction = (action, target.Role) switch
+        {
+            (GroupMemberAction.Remove, GroupRole.Assistant) => "staff.unassign",
+            (GroupMemberAction.MakeAssistant, _) => "member.make-assistant",
+            (GroupMemberAction.RemoveAssistant, _) => "member.remove-assistant",
+            (GroupMemberAction.Remove, _) => "member.remove",
+            (GroupMemberAction.Ban, _) => "member.ban",
+            _ => "member.unban"
+        };
+
+        WorkspaceAudit.Add(context, groupInfo.WorkspaceId, user, auditAction, "Member",
+            targetUserId, await NameOfAsync(context, targetUserId), groupInfo.Name);
 
         await context.SaveChangesAsync();
 
@@ -800,12 +1018,26 @@ public sealed class GroupService
             return new ClassroomResponse();
         }
 
-        var workspaceId = await context.Groups
+        var groupInfo = await context.Groups
             .Where(group => group.Id == groupId)
-            .Select(group => group.WorkspaceId)
+            .Select(group => new
+            {
+                group.WorkspaceId,
+                Suspended = group.SuspendedAtUtc != null,
+                group.BillingInterval,
+                group.JoinFeeEgp
+            })
             .FirstAsync();
 
-        var lessons = await context.Lessons
+        // A suspended group is closed to its students; staff still see it.
+        if (groupInfo.Suspended && !isStaff)
+        {
+            return new ClassroomResponse();
+        }
+
+        var workspaceId = groupInfo.WorkspaceId;
+
+        var lessonRows = await context.Lessons
             .AsNoTracking()
             .Where(lesson =>
                 lesson.GroupId == groupId &&
@@ -813,16 +1045,47 @@ public sealed class GroupService
                 !lesson.IsArchived)
             .OrderByDescending(lesson => lesson.CreatedAtUtc)
             .ThenByDescending(lesson => lesson.Id)
-            .Select(lesson => new ClassroomLesson
+            .Select(lesson => new
             {
-                Id = lesson.Id,
-                Title = lesson.Title,
-                Summary = lesson.Summary,
-                CreatedAtUtc = lesson.CreatedAtUtc,
-                MaterialCount = lesson.Materials.Count(material =>
-                    isStaff || material.IsPublished)
+                Item = new ClassroomLesson
+                {
+                    Id = lesson.Id,
+                    Title = lesson.Title,
+                    Summary = lesson.Summary,
+                    CreatedAtUtc = lesson.CreatedAtUtc,
+                    MaterialCount = lesson.Materials.Count(material =>
+                        isStaff || material.IsPublished),
+                    BuyerCount = !isStaff ? 0 : context.GroupPayments
+                        .Where(payment =>
+                            payment.LessonId == lesson.Id &&
+                            payment.Kind == GroupPaymentKind.Lesson &&
+                            payment.Status == GroupPaymentStatus.Paid)
+                        .Select(payment => payment.StudentUserId)
+                        .Distinct()
+                        .Count()
+                },
+                lesson.PriceEgp
             })
             .ToListAsync();
+
+        List<int> bought = isStaff
+            ? []
+            : await GroupBilling.BoughtLessonIdsAsync(
+                context,
+                userId,
+                lessonRows.Select(row => row.Item.Id));
+
+        var lessons = lessonRows.Select(row =>
+        {
+            row.Item.PriceEgp = LessonPricing.EffectivePrice(
+                row.PriceEgp,
+                groupInfo.BillingInterval,
+                groupInfo.JoinFeeEgp);
+            row.Item.IsUnlocked = isStaff ||
+                row.Item.PriceEgp <= 0 ||
+                bought.Contains(row.Item.Id);
+            return row.Item;
+        }).ToList();
 
         // From the start of today, so a session in progress still shows.
         var from = DateTime.UtcNow.Date;
@@ -997,13 +1260,25 @@ public sealed class GroupService
             Description = string.IsNullOrWhiteSpace(request.Description)
                 ? null
                 : request.Description.Trim(),
+            SubjectId = request.SubjectId is > 0 ? request.SubjectId : null,
+            TermId = request.TermId is > 0 ? request.TermId : null,
+            AssistantUserIds = request.AssistantUserIds?
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct()
+                .ToList(),
 
             // Whole piastres only; the range check below sees the rounded fee.
             JoinFeeEgp = Math.Round(
                 request.JoinFeeEgp,
                 2,
                 MidpointRounding.AwayFromZero),
-            RenewalDay = request.RenewalDay,
+            BillingInterval = request.BillingInterval,
+
+            // One-time and per-lesson groups never renew.
+            RenewalDay = BillingCycle.IsRecurring(request.BillingInterval)
+                ? request.RenewalDay
+                : GroupPricing.MinRenewalDay,
             MinStudentsForPayout = request.MinStudentsForPayout
         };
 
@@ -1014,6 +1289,172 @@ public sealed class GroupService
 
         return input;
     }
+
+    // The subject and term must be the workspace's own. An archived one
+    // may stay on a group that already has it, but cannot be newly picked.
+    // Returns their names for the audit log.
+    private static async Task<(string? Subject, string? Term)> CheckCatalogAsync(
+        ApplicationDbContext context,
+        int workspaceId,
+        SaveGroupRequest input,
+        Group? current)
+    {
+        string? subjectName = null;
+        string? termName = null;
+
+        if (input.SubjectId is { } subjectId)
+        {
+            var subject = await context.Subjects
+                .AsNoTracking()
+                .Where(item => item.Id == subjectId && item.WorkspaceId == workspaceId)
+                .Select(item => new { item.Name, item.IsArchived })
+                .FirstOrDefaultAsync()
+                ?? throw new ValidationException("Choose a subject from your workspace.");
+
+            if (subject.IsArchived && current?.SubjectId != subjectId)
+            {
+                throw new ValidationException(
+                    $"The subject \"{subject.Name}\" is archived. Restore it first.");
+            }
+
+            subjectName = subject.Name;
+        }
+
+        if (input.TermId is { } termId)
+        {
+            var term = await context.AcademicTerms
+                .AsNoTracking()
+                .Where(item => item.Id == termId && item.WorkspaceId == workspaceId)
+                .Select(item => new { item.Name, item.IsArchived })
+                .FirstOrDefaultAsync()
+                ?? throw new ValidationException("Choose a term from your workspace.");
+
+            if (term.IsArchived && current?.TermId != termId)
+            {
+                throw new ValidationException(
+                    $"The term \"{term.Name}\" is archived. Restore it first.");
+            }
+
+            termName = term.Name;
+        }
+
+        return (subjectName, termName);
+    }
+
+    // Makes the group's active assistants exactly the given accounts:
+    // adds (or brings back) the missing ones and removes the others. Every
+    // account must hold the Assistant role. The caller saves.
+    private static async Task SyncAssistantsAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal user,
+        Group group,
+        List<string> wanted,
+        DateTime now)
+    {
+        wanted = wanted.Where(id => id != group.OwnerUserId).Distinct().ToList();
+
+        if (wanted.Count > 50)
+        {
+            throw new ValidationException("A group can have at most 50 assistants.");
+        }
+
+        var rows = await context.GroupMembers
+            .Where(member => member.GroupId == group.Id)
+            .ToListAsync();
+
+        // Assistants who are already in the group stay as they are; only
+        // the new ones must (still) hold the Assistant role.
+        var toAdd = wanted
+            .Where(id => !rows.Any(member =>
+                member.UserId == id &&
+                member.Role == GroupRole.Assistant &&
+                member.Status == GroupMemberStatus.Active))
+            .ToList();
+
+        var assistantRoleId = await context.Roles
+            .Where(role => role.Name == AppRoles.Assistant)
+            .Select(role => role.Id)
+            .FirstOrDefaultAsync();
+
+        var accounts = await context.Users
+            .Where(account =>
+                toAdd.Contains(account.Id) &&
+                context.UserRoles.Any(link =>
+                    link.UserId == account.Id &&
+                    link.RoleId == assistantRoleId))
+            .Select(account => new { account.Id, account.FullName, account.Email })
+            .ToListAsync();
+
+        if (accounts.Count != toAdd.Count)
+        {
+            throw new ValidationException(
+                "One of the chosen assistants no longer has the Assistant role. Reload the page.");
+        }
+
+        foreach (var account in accounts)
+        {
+            var name = string.IsNullOrWhiteSpace(account.FullName) ? account.Email : account.FullName;
+            var row = rows.FirstOrDefault(member => member.UserId == account.Id);
+
+            if (row is { Status: GroupMemberStatus.Active })
+            {
+                throw new ValidationException(
+                    $"{name} is a student in this group. Make them an assistant from the Members tab.");
+            }
+
+            if (row is { Status: GroupMemberStatus.Banned })
+            {
+                throw new ValidationException(
+                    $"{name} is banned from this group. Unban them first.");
+            }
+
+            if (row is null)
+            {
+                context.GroupMembers.Add(new GroupMember
+                {
+                    GroupId = group.Id,
+                    UserId = account.Id,
+                    Role = GroupRole.Assistant,
+                    Status = GroupMemberStatus.Active,
+                    JoinedAtUtc = now
+                });
+            }
+            else
+            {
+                row.Role = GroupRole.Assistant;
+                row.Status = GroupMemberStatus.Active;
+                row.JoinedAtUtc = now;
+                row.LeftAtUtc = null;
+                row.PaidUntilUtc = null;
+            }
+
+            WorkspaceAudit.Add(context, group.WorkspaceId, user, "staff.assign", "Member",
+                account.Id, name, $"Assistant in {group.Name}");
+        }
+
+        foreach (var row in rows.Where(member =>
+                     member.Role == GroupRole.Assistant &&
+                     member.Status == GroupMemberStatus.Active &&
+                     !wanted.Contains(member.UserId)))
+        {
+            row.Status = GroupMemberStatus.Removed;
+            row.LeftAtUtc = now;
+
+            WorkspaceAudit.Add(context, group.WorkspaceId, user, "staff.unassign", "Member",
+                row.UserId, await NameOfAsync(context, row.UserId), group.Name);
+        }
+    }
+
+    private static async Task<string?> NameOfAsync(ApplicationDbContext context, string userId) =>
+        await context.Users
+            .Where(account => account.Id == userId)
+            .Select(account => string.IsNullOrEmpty(account.FullName) ? account.Email : account.FullName)
+            .FirstOrDefaultAsync();
+
+    private static string Id(int id) => id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Join(params string?[] parts) =>
+        string.Join("; ", parts.Where(part => !string.IsNullOrEmpty(part)));
 
     private static string GetUserId(ClaimsPrincipal user)
     {

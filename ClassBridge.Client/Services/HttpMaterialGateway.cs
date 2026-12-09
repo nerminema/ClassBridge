@@ -117,7 +117,7 @@ public sealed class HttpMaterialGateway : IMaterialGateway
 
             case HttpStatusCode.RequestEntityTooLarge:
                 throw new ValidationException(
-                    "The file is larger than 20 MB.");
+                    "The server refused a file this large.");
 
             case HttpStatusCode.BadRequest:
                 ProblemResponse? problem = null;

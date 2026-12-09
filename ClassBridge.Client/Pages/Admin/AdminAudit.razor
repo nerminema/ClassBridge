@@ -1,0 +1,75 @@
+@page "/admin/audit"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Audit log - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Audit log" Section="Platform admin"
+                  Description="Every change an admin makes is recorded here: who did it, when, and to what." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+<PortalPanel Title="Admin actions">
+    <form class="cb-toolbar flex-wrap mb-3" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="audit-search">Search</label>
+        <input id="audit-search" class="form-control" type="search" maxlength="100" style="max-width: 20rem"
+               placeholder="Action, admin email or details" @bind="_search" disabled="@Busy" />
+        <button class="cb-button" type="submit" disabled="@Busy">Search</button>
+    </form>
+
+    @if (_result is not null)
+    {
+        @if (_result.Items.Count == 0)
+        {
+            <PortalEmptyState Icon="approval" Title="Nothing recorded" Description="Admin actions appear here as they happen." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Audit log</caption>
+                    <thead><tr><th scope="col">When</th><th scope="col">Admin</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Details</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in _result.Items)
+                        {
+                            <tr @key="a.Id">
+                                <td>@DateTimeText(a.CreatedAtUtc)</td>
+                                <td>@(a.ActorEmail ?? "—")</td>
+                                <td><code>@a.Action</code></td>
+                                <td>
+                                    @if (a.TargetType == "User" && a.TargetId is not null)
+                                    { <a href="@($"/admin/users/{a.TargetId}")">User</a> }
+                                    else if (a.TargetType == "Group" && a.TargetId is not null)
+                                    { <a href="@($"/admin/groups/{a.TargetId}")">Group @a.TargetId</a> }
+                                    else { <span>@a.TargetType @a.TargetId</span> }
+                                </td>
+                                <td>@(a.Details ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (_result.TotalCount > _result.PageSize)
+            {
+                <nav class="cb-toolbar mt-3" aria-label="Audit pages">
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                    <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+                </nav>
+            }
+        }
+    }
+</PortalPanel>
+
+@code {
+    private string? _search;
+    private AdminAuditListResponse? _result;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () => _result = await Gateway.GetAuditAsync(_search, page));
+}
