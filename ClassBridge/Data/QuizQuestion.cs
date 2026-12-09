@@ -20,6 +20,9 @@ public class QuizQuestion
 
     public decimal Points { get; set; }
 
+    // The bank question this one was copied from (null for manual questions).
+    public int? BankItemId { get; set; }
+
     public int SortOrder { get; set; }
 
     // For written questions only. Visible to the teacher only.

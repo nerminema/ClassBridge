@@ -68,6 +68,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<QuizAttemptAnswer> QuizAttemptAnswers => Set<QuizAttemptAnswer>();
 
+    public DbSet<QuestionBankItem> QuestionBankItems => Set<QuestionBankItem>();
+
+    public DbSet<QuestionBankOption> QuestionBankOptions => Set<QuestionBankOption>();
+
     public DbSet<GradeRevision> GradeRevisions => Set<GradeRevision>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -432,6 +436,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.ApplyConfiguration(new QuizQuestionOptionConfiguration());
         builder.ApplyConfiguration(new QuizAttemptConfiguration());
         builder.ApplyConfiguration(new QuizAttemptAnswerConfiguration());
+        builder.ApplyConfiguration(new QuestionBankItemConfiguration());
+        builder.ApplyConfiguration(new QuestionBankOptionConfiguration());
         builder.ApplyConfiguration(new GradeRevisionConfiguration());
 
         // Assignments.
