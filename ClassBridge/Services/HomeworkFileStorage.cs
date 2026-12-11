@@ -3,9 +3,9 @@ using ClassBridge.Client.Contracts;
 
 namespace ClassBridge.Services;
 
-// Where student homework files live on disk, and the rules for them.
-// Outside wwwroot: a file is only reachable through the API, which checks
-// the user and the submission first.
+// Student homework files and the rules for them. The bytes live in the
+// database (StoredFiles, see DbFileStore); a file is only reachable through
+// the API, which checks the user and the submission first.
 public sealed class HomeworkFileStorage
 {
     private static readonly Dictionary<string, string> ContentTypes =
@@ -28,19 +28,11 @@ public sealed class HomeworkFileStorage
             [".zip"] = "application/zip"
         };
 
-    private readonly string _root;
+    private readonly DbFileStore _files;
 
-    public HomeworkFileStorage(IWebHostEnvironment environment)
-        : this(Path.Combine(
-            environment.ContentRootPath,
-            "App_Data",
-            "homework"))
+    public HomeworkFileStorage(DbFileStore files)
     {
-    }
-
-    public HomeworkFileStorage(string root)
-    {
-        _root = root;
+        _files = files;
     }
 
     // The clean name and the content type for an allowed upload; throws a
@@ -69,105 +61,38 @@ public sealed class HomeworkFileStorage
         return (name, extension, contentType);
     }
 
-    // Copies the upload to disk, stopping as soon as it is too big.
-    // Returns the stored name and the size.
+    // Copies the upload into the database, stopping as soon as it is too
+    // big. Returns the stored name and the size.
     public async Task<(string StoredName, long Size)> SaveAsync(
         int workspaceId,
         string extension,
         Stream content,
         CancellationToken cancellationToken)
     {
-        var folder = Path.Combine(_root, workspaceId.ToString());
-        Directory.CreateDirectory(folder);
-
         var storedName = $"{Guid.NewGuid():N}{extension}";
-        var fullPath = Path.Combine(folder, storedName);
 
-        long total = 0;
-        var buffer = new byte[81920];
+        var total = await _files.SaveAsync(
+            KeyOf(workspaceId, storedName),
+            content,
+            HomeworkFileLimits.MaxFileBytes,
+            "Each file must be 10 MB or smaller.",
+            cancellationToken);
 
-        try
-        {
-            await using (var output = new FileStream(
-                             fullPath,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             bufferSize: 81920,
-                             useAsync: true))
-            {
-                int read;
-
-                while ((read = await content.ReadAsync(
-                           buffer,
-                           cancellationToken)) > 0)
-                {
-                    total += read;
-
-                    if (total > HomeworkFileLimits.MaxFileBytes)
-                    {
-                        throw new ValidationException(
-                            "Each file must be 10 MB or smaller.");
-                    }
-
-                    await output.WriteAsync(
-                        buffer.AsMemory(0, read),
-                        cancellationToken);
-                }
-            }
-
-            if (total == 0)
-            {
-                throw new ValidationException("A file is empty.");
-            }
-        }
-        catch
+        if (total == 0)
         {
             TryDelete(workspaceId, storedName);
-            throw;
+            throw new ValidationException("A file is empty.");
         }
 
         return (storedName, total);
     }
 
-    public Stream? Open(int workspaceId, string storedName)
-    {
-        var path = GetPath(workspaceId, storedName);
+    public Stream? Open(int workspaceId, string storedName) =>
+        _files.Open(KeyOf(workspaceId, storedName));
 
-        return File.Exists(path)
-            ? new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 81920,
-                useAsync: true)
-            : null;
-    }
+    public void TryDelete(int workspaceId, string storedName) =>
+        _files.TryDelete(KeyOf(workspaceId, storedName));
 
-    public void TryDelete(int workspaceId, string storedName)
-    {
-        try
-        {
-            var path = GetPath(workspaceId, storedName);
-
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
-
-    // The stored name is ours, but never trust a path blindly.
-    private string GetPath(int workspaceId, string storedName) =>
-        Path.Combine(
-            _root,
-            workspaceId.ToString(),
-            Path.GetFileName(storedName));
+    private static string KeyOf(int workspaceId, string storedName) =>
+        DbFileStore.Key(DbFileStore.HomeworkArea, workspaceId, storedName);
 }

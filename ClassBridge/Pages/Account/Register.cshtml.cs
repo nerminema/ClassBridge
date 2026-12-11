@@ -183,12 +183,13 @@ public class RegisterModel : PageModel
         public string FullName { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your email address.")]
-        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        [ClassBridge.Client.Contracts.EmailFormat]
+        [StringLength(ClassBridge.Client.Contracts.EmailFormatAttribute.MaxLength)]
         [Display(Name = "Email address")]
         public string Email { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your phone number.")]
-        [Phone(ErrorMessage = "Enter a valid phone number.")]
+        [ClassBridge.Client.Contracts.PhoneNumber]
         [StringLength(30)]
         [Display(Name = "Phone number")]
         public string PhoneNumber { get; set; } = string.Empty;

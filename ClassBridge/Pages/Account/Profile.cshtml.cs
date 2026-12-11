@@ -19,18 +19,18 @@ public class ProfileModel : PageModel
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly ApplicationDbContext _context;
-    private readonly IWebHostEnvironment _environment;
+    private readonly DbFileStore _files;
 
     public ProfileModel(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         ApplicationDbContext context,
-        IWebHostEnvironment environment)
+        DbFileStore files)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
-        _environment = environment;
+        _files = files;
     }
 
     // Not [BindProperty]: each handler binds only its own form, so one form's
@@ -337,16 +337,22 @@ public class ProfileModel : PageModel
             return Page();
         }
 
-        var folder = ProfilePictureStorage.GetFolder(_environment);
-        Directory.CreateDirectory(folder);
-
         // The name is generated here; the uploaded file name is never used.
         var fileName = $"{Guid.NewGuid():N}{extension}";
-        var fullPath = Path.Combine(folder, fileName);
+        var key = ProfilePictureStorage.Key(fileName);
 
-        await using (var stream = System.IO.File.Create(fullPath))
+        try
         {
-            await picture!.CopyToAsync(stream);
+            await using var upload = picture!.OpenReadStream();
+            await _files.SaveAsync(
+                key, upload, MaxPictureBytes, "The image must be 2 MB or smaller.");
+        }
+        catch (ValidationException exception)
+        {
+            ModelState.AddModelError("PictureError", exception.Message);
+            FillDetails(user);
+            await LoadDisplayAsync(user);
+            return Page();
         }
 
         var oldFileName = user.ProfilePictureFileName;
@@ -356,7 +362,7 @@ public class ProfileModel : PageModel
 
         if (!result.Succeeded)
         {
-            System.IO.File.Delete(fullPath);
+            _files.TryDelete(key);
 
             ModelState.AddModelError(
                 "PictureError", "Could not save the picture. Please try again.");
@@ -566,25 +572,18 @@ public class ProfileModel : PageModel
             return;
         }
 
-        var path = Path.Combine(
-            ProfilePictureStorage.GetFolder(_environment),
-            Path.GetFileName(fileName));
-
-        if (System.IO.File.Exists(path))
-        {
-            System.IO.File.Delete(path);
-        }
+        _files.TryDelete(ProfilePictureStorage.Key(fileName));
     }
 
     public sealed class DetailsInput
     {
         [Required(ErrorMessage = "Enter your phone number.")]
-        [Phone(ErrorMessage = "Enter a valid phone number.")]
+        [ClassBridge.Client.Contracts.PhoneNumber]
         [StringLength(30)]
         [Display(Name = "Phone number")]
         public string PhoneNumber { get; set; } = string.Empty;
 
-        [Phone(ErrorMessage = "Enter a valid phone number.")]
+        [ClassBridge.Client.Contracts.PhoneNumber]
         [StringLength(30)]
         [Display(Name = "Parent's phone number")]
         public string? ParentPhoneNumber { get; set; }

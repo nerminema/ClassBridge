@@ -97,8 +97,8 @@ public sealed class AssignStaffRequest
     public string? UserId { get; set; }
 
     // ...or the email of an account with the Assistant role.
-    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
-    [StringLength(256)]
+    [EmailFormat]
+    [StringLength(EmailFormatAttribute.MaxLength)]
     public string? Email { get; set; }
 
     [Range(1, int.MaxValue, ErrorMessage = "Choose a group.")]

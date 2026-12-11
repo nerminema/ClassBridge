@@ -13,11 +13,8 @@ namespace ClassBridge.Controllers;
 [Authorize(Roles = AppRoles.Admin)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [TypeFilter(typeof(AdminOperationExceptionFilter))]
-public sealed class AdminController(AdminService admin, IWebHostEnvironment environment) : ControllerBase
+public sealed class AdminController(AdminService admin, DbFileStore files) : ControllerBase
 {
-    // Same folder MaterialService stores lesson files in.
-    private string MaterialRoot => Path.Combine(environment.ContentRootPath, "App_Data", "materials");
-
     private string BaseUri => $"{Request.Scheme}://{Request.Host}{Request.PathBase}/";
 
     [HttpGet("overview")]
@@ -69,10 +66,10 @@ public sealed class AdminController(AdminService admin, IWebHostEnvironment envi
     [HttpGet("materials/{id:int}/file")]
     public async Task<IActionResult> MaterialFile(int id)
     {
-        var file = await admin.FindMaterialFileAsync(User, id, MaterialRoot);
-        if (file is not { } f) return NotFound();
-        var stream = new FileStream(f.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        return File(stream, string.IsNullOrWhiteSpace(f.ContentType) ? "application/octet-stream" : f.ContentType, f.FileName);
+        var file = await admin.FindMaterialFileAsync(User, id);
+        if (file is not { } f || files.Open(f.Key) is not { } stream) return NotFound();
+        return File(stream, string.IsNullOrWhiteSpace(f.ContentType) ? "application/octet-stream" : f.ContentType, f.FileName,
+            enableRangeProcessing: true);
     }
 
     [HttpPost("groups/{id:int}/payout-minimum"), ValidateAntiForgeryToken]

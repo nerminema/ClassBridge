@@ -77,13 +77,24 @@ else
         <div class="row">
             <div class="col-12 col-md-6 mb-3">
                 <label for="due" class="form-label">
-                    Due date (UTC)
+                    Due date
                 </label>
                 <InputDate id="due"
                            class="form-control"
                            Type="InputDateType.DateTimeLocal"
-                           @bind-Value="_model.DueAtUtc" />
+                           @bind-Value="DueLocal" />
+                <div class="form-text">
+                    Times are in your local time (Cairo).
+                </div>
                 <ValidationMessage For="() => _model.DueAtUtc" />
+                @if (DueHasPassed)
+                {
+                    <div class="alert alert-warning mt-2 mb-0" role="alert">
+                        This due date has already passed, so students would
+                        see the homework as overdue straight away. Pick a
+                        time in the future.
+                    </div>
+                }
             </div>
 
             <div class="col-12 col-md-6 mb-3">
@@ -154,15 +165,37 @@ else
     private bool _notFound;
     private string? _error;
 
+    private DateTime? _savedDueAtUtc;
+
     private bool IsEdit => Id.HasValue;
 
     private string PageHeading =>
         IsEdit ? "Edit assignment" : "New assignment";
 
+    // The form shows Cairo time; the request keeps UTC.
+    private DateTime DueLocal
+    {
+        get => WorkspaceTime.ToLocal(_model.DueAtUtc);
+        set => _model.DueAtUtc = WorkspaceTime.ToUtc(value);
+    }
+
+    // Same rule as the server: a past due date is refused when it is new or
+    // changed, or when a draft is being published. An old assignment can
+    // still be edited without moving its date.
+    private bool DueHasPassed =>
+        _model.DueAtUtc <= DateTime.UtcNow &&
+        (_model.DueAtUtc != _savedDueAtUtc ||
+         (_model.IsPublished && !_savedPublished));
+
+    private bool _savedPublished;
+
     protected override async Task OnInitializedAsync()
     {
         if (!IsEdit)
         {
+            // Default: a week from today at 23:59 Cairo time.
+            DueLocal = WorkspaceTime.ToLocal(DateTime.UtcNow).Date
+                .AddDays(7).AddHours(23).AddMinutes(59);
             _model.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
             _loading = false;
             return;
@@ -190,6 +223,8 @@ else
                     LatePenaltyPercent = assignment.LatePenaltyPercent,
                     IsPublished = assignment.IsPublished
                 };
+                _savedDueAtUtc = assignment.DueAtUtc;
+                _savedPublished = assignment.IsPublished;
             }
         }
         catch (UnauthorizedAccessException)

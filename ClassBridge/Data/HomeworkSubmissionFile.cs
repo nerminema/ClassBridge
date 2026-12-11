@@ -1,7 +1,7 @@
 namespace ClassBridge.Models;
 
 // A file a student attached to their homework submission. The bytes live
-// on disk (see HomeworkFileStorage); only the metadata is in the database.
+// in the StoredFiles table (see HomeworkFileStorage and DbFileStore).
 public class HomeworkSubmissionFile
 {
     public int Id { get; set; }

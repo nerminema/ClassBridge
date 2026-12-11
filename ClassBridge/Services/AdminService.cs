@@ -532,9 +532,10 @@ public sealed class AdminService(
         };
     }
 
-    // The file behind a lesson material, for the group inspector.
-    public async Task<(string FullPath, string FileName, string ContentType)?> FindMaterialFileAsync(
-        ClaimsPrincipal admin, int materialId, string storageRoot)
+    // The file behind a lesson material, for the group inspector. Returns the
+    // StoredFiles key; the caller opens it with DbFileStore.
+    public async Task<(string Key, string FileName, string ContentType)?> FindMaterialFileAsync(
+        ClaimsPrincipal admin, int materialId)
     {
         RequireAdmin(admin);
         await using var db = await contextFactory.CreateDbContextAsync();
@@ -543,8 +544,7 @@ public sealed class AdminService(
             .FirstOrDefaultAsync();
         if (m is null) return null;
 
-        var path = Path.Combine(storageRoot, m.WorkspaceId.ToString(CultureInfo.InvariantCulture), Path.GetFileName(m.StoredFileName));
-        return File.Exists(path) ? (path, m.FileName, m.ContentType) : null;
+        return (DbFileStore.Key(DbFileStore.MaterialsArea, m.WorkspaceId, m.StoredFileName), m.FileName, m.ContentType);
     }
 
     // ================================================================ payments

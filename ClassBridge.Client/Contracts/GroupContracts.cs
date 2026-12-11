@@ -510,8 +510,8 @@ public sealed class AddGroupMemberRequest
     public string? UserId { get; set; }
 
     // ...or type the email of an existing account.
-    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
-    [StringLength(256)]
+    [EmailFormat]
+    [StringLength(EmailFormatAttribute.MaxLength)]
     public string? Email { get; set; }
 
     public GroupRole Role { get; set; } = GroupRole.Student;

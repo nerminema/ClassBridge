@@ -17,6 +17,9 @@ builder.Services
 
 // Razor Pages and API controllers.
 builder.Services.AddRazorPages();
+builder.Services.AddSingleton<
+    Microsoft.AspNetCore.Mvc.DataAnnotations.IValidationAttributeAdapterProvider,
+    PatternClientValidation>();
 builder.Services
     .AddControllers()
     .AddApplicationPart(
@@ -86,7 +89,10 @@ builder.Services.AddScoped<GroupService>();
 // Swap FakePaymentGateway for a real provider before going live.
 builder.Services.AddScoped<IPaymentGateway, FakePaymentGateway>();
 builder.Services.AddScoped<GroupJoinService>();
+// Uploaded files (materials, homework, profile pictures) live in the database.
+builder.Services.AddSingleton<DbFileStore>();
 builder.Services.AddSingleton<HomeworkFileStorage>();
+builder.Services.AddHostedService<StoredFileImporter>();
 builder.Services.AddScoped<QuizResultsService>();
 builder.Services.AddHostedService<QuizResultsPublisher>();
 builder.Services.AddHostedService<SubscriptionReminderService>();
@@ -251,11 +257,11 @@ app.MapControllers();
 // Map account pages.
 app.MapRazorPages();
 
-// Serve profile pictures to signed-in users only (files live outside wwwroot).
+// Serve profile pictures to signed-in users only (bytes are in the database).
 app.MapGet("/profile-pictures/{fileName}", (
     string fileName,
     HttpContext http,
-    IWebHostEnvironment env) =>
+    DbFileStore files) =>
 {
     // Only names we generate ourselves are allowed (blocks path tricks).
     if (!System.Text.RegularExpressions.Regex.IsMatch(
@@ -264,24 +270,17 @@ app.MapGet("/profile-pictures/{fileName}", (
         return Results.NotFound();
     }
 
-    var path = Path.Combine(ProfilePictureStorage.GetFolder(env), fileName);
+    var stream = files.Open(ProfilePictureStorage.Key(fileName));
 
-    if (!File.Exists(path))
+    if (stream is null)
     {
         return Results.NotFound();
     }
 
-    var contentType = Path.GetExtension(fileName) switch
-    {
-        ".png" => "image/png",
-        ".webp" => "image/webp",
-        _ => "image/jpeg"
-    };
-
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     http.Response.Headers.CacheControl = "private, max-age=86400";
 
-    return Results.File(path, contentType);
+    return Results.File(stream, ProfilePictureStorage.ContentType(fileName));
 })
 .RequireAuthorization();
 
@@ -289,7 +288,7 @@ app.MapGet("/profile-pictures/{fileName}", (
 app.MapGet("/profile-pictures/me", async (
     HttpContext http,
     UserManager<ApplicationUser> userManager,
-    IWebHostEnvironment env) =>
+    DbFileStore files) =>
 {
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
 
@@ -299,22 +298,10 @@ app.MapGet("/profile-pictures/me", async (
     var user = await userManager.GetUserAsync(http.User);
     var fileName = user?.ProfilePictureFileName;
 
-    if (!string.IsNullOrEmpty(fileName))
+    if (!string.IsNullOrEmpty(fileName) &&
+        files.Open(ProfilePictureStorage.Key(fileName)) is { } stream)
     {
-        fileName = Path.GetFileName(fileName);
-        var path = Path.Combine(ProfilePictureStorage.GetFolder(env), fileName);
-
-        if (File.Exists(path))
-        {
-            var contentType = Path.GetExtension(fileName) switch
-            {
-                ".png" => "image/png",
-                ".webp" => "image/webp",
-                _ => "image/jpeg"
-            };
-
-            return Results.File(path, contentType);
-        }
+        return Results.File(stream, ProfilePictureStorage.ContentType(fileName));
     }
 
     // No picture: return an empty transparent image so the initials show through.

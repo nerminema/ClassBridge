@@ -38,20 +38,16 @@ public sealed class MaterialService
         };
 
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
-    private readonly string _storageRoot;
+    private readonly DbFileStore _files;
 
+    // The bytes live in the database (StoredFiles); files are only reachable
+    // through the API, which checks the user and the workspace first.
     public MaterialService(
         IDbContextFactory<ApplicationDbContext> contextFactory,
-        IWebHostEnvironment environment)
+        DbFileStore files)
     {
         _contextFactory = contextFactory;
-
-        // Outside wwwroot: files are only reachable through the API,
-        // which checks the user and the workspace first.
-        _storageRoot = Path.Combine(
-            environment.ContentRootPath,
-            "App_Data",
-            "materials");
+        _files = files;
     }
 
     // Returns null when the lesson is not found in the workspace.
@@ -152,21 +148,25 @@ public sealed class MaterialService
             return null;
         }
 
-        var folder = Path.Combine(
-            _storageRoot,
-            workspaceId.ToString());
-
-        Directory.CreateDirectory(folder);
-
-        // A random name: the original name is never used on disk.
+        // A random name: the original name is never used as the key.
         var storedFileName = $"{Guid.NewGuid():N}{extension}";
-        var fullPath = Path.Combine(folder, storedFileName);
+        var key = DbFileStore.Key(DbFileStore.MaterialsArea, workspaceId, storedFileName);
 
-        long size;
+        // Lesson videos can be large; the only cap is the database's own
+        // 2 GB per file.
+        var size = await _files.SaveAsync(
+            key,
+            content,
+            MaterialLimits.MaxFileBytes,
+            "Each file must be 2 GB or smaller. Compress the video or split it into parts.",
+            cancellationToken);
 
         try
         {
-            size = await SaveFileAsync(content, fullPath, cancellationToken);
+            if (size == 0)
+            {
+                throw new ValidationException("The file is empty.");
+            }
 
             var now = DateTime.UtcNow;
 
@@ -193,7 +193,7 @@ public sealed class MaterialService
         catch
         {
             // Do not leave an orphan file when something fails.
-            TryDelete(fullPath);
+            _files.TryDelete(key);
             throw;
         }
     }
@@ -268,13 +268,14 @@ public sealed class MaterialService
             return false;
         }
 
-        var fullPath = GetFullPath(workspaceId, material.StoredFileName);
+        var key = DbFileStore.Key(
+            DbFileStore.MaterialsArea, workspaceId, material.StoredFileName);
 
         context.LessonMaterials.Remove(material);
         await context.SaveChangesAsync();
 
         // The row is gone; a leftover file is harmless, so ignore errors.
-        TryDelete(fullPath);
+        _files.TryDelete(key);
 
         return true;
     }
@@ -307,20 +308,13 @@ public sealed class MaterialService
             return null;
         }
 
-        var fullPath = GetFullPath(workspaceId, material.StoredFileName);
+        var stream = _files.Open(DbFileStore.Key(
+            DbFileStore.MaterialsArea, workspaceId, material.StoredFileName));
 
-        if (!File.Exists(fullPath))
+        if (stream is null)
         {
             return null;
         }
-
-        var stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            useAsync: true);
 
         return new MaterialDownload(
             stream,
@@ -378,92 +372,18 @@ public sealed class MaterialService
             return null;
         }
 
-        var fullPath = GetFullPath(
-            material.WorkspaceId,
-            material.StoredFileName);
+        var stream = _files.Open(DbFileStore.Key(
+            DbFileStore.MaterialsArea, material.WorkspaceId, material.StoredFileName));
 
-        if (!File.Exists(fullPath))
+        if (stream is null)
         {
             return null;
         }
-
-        var stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            useAsync: true);
 
         return new MaterialDownload(
             stream,
             material.FileName,
             material.ContentType);
-    }
-
-    // Copies the upload to disk. There is no size limit (lesson videos can
-    // be several GB); a cancelled upload throws and the caller removes the
-    // partial file.
-    private static async Task<long> SaveFileAsync(
-        Stream content,
-        string fullPath,
-        CancellationToken cancellationToken)
-    {
-        long total = 0;
-        var buffer = new byte[1024 * 1024];
-
-        await using var output = new FileStream(
-            fullPath,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 1024 * 1024,
-            useAsync: true);
-
-        int read;
-
-        while ((read = await content.ReadAsync(
-                   buffer, cancellationToken)) > 0)
-        {
-            total += read;
-
-            await output.WriteAsync(
-                buffer.AsMemory(0, read),
-                cancellationToken);
-        }
-
-        if (total == 0)
-        {
-            throw new ValidationException("The file is empty.");
-        }
-
-        return total;
-    }
-
-    // StoredFileName is generated by us, but never trust a path blindly.
-    private string GetFullPath(int workspaceId, string storedFileName)
-    {
-        return Path.Combine(
-            _storageRoot,
-            workspaceId.ToString(),
-            Path.GetFileName(storedFileName));
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
     }
 
     private static MaterialListItem ToItem(LessonMaterial material)

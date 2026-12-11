@@ -18,7 +18,7 @@ public sealed class ForgotPasswordModel(
 {
     [BindProperty]
     [Required(ErrorMessage = "Enter your email address.")]
-    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+    [ClassBridge.Client.Contracts.EmailFormat]
     [Display(Name = "Email address")]
     public string Email { get; set; } = string.Empty;
 

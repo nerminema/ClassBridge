@@ -3,9 +3,13 @@
 namespace ClassBridge.Client.Contracts;
 
 // Shared by the server (validation) and the browser (early feedback).
-// Lesson materials have no size limit: teachers upload full lesson videos.
 public static class MaterialLimits
 {
+    // Files are stored in the database, where one value can be at most
+    // 2^31 - 1 bytes (about 2 GB). Long lesson videos must be compressed or
+    // split below that.
+    public const long MaxFileBytes = int.MaxValue;
+
     public static readonly string[] VideoExtensions =
     [
         ".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi"

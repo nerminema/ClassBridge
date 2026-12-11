@@ -10,10 +10,10 @@ public class CreateStudentRequest
     [Required, StringLength(150, MinimumLength = 2), Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
 
-    [EmailAddress, StringLength(256)]
+    [EmailFormat, StringLength(EmailFormatAttribute.MaxLength)]
     public string? Email { get; set; }
 
-    [StringLength(30), Display(Name = "Phone number")]
+    [StringLength(30), PhoneNumber, Display(Name = "Phone number")]
     public string? PhoneNumber { get; set; }
 
     [Display(Name = "Date of birth")]

@@ -71,7 +71,7 @@ else
                         <th>Student</th>
                         <th>Type</th>
                         <th>Title</th>
-                        <th>Submitted (UTC)</th>
+                        <th>Submitted</th>
                         <th>Score</th>
                         <th>Status</th>
                         <th></th>
@@ -85,7 +85,7 @@ else
                             <td>@row.Type</td>
                             <td dir="auto">@row.Title</td>
                             <td>
-                                @row.SubmittedAtUtc.ToString("yyyy-MM-dd HH:mm")
+                                @WorkspaceTime.Format(row.SubmittedAtUtc)
                                 @if (row.IsLate)
                                 {
                                     <span class="badge bg-danger ms-1">Late</span>

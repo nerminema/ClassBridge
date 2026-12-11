@@ -112,7 +112,7 @@ else
 
             <div class="form-text">
                 Allowed: videos (MP4, WebM, MOV, M4V, MKV, AVI), PDF, Word,
-                PowerPoint, Excel, text and images. No size limit. MP4 and
+                PowerPoint, Excel, text and images, up to 2 GB each. MP4 and
                 WebM play right in the browser. New files start as a draft:
                 students cannot see them until you publish.
             </div>
@@ -301,6 +301,14 @@ else
         if (file.Size == 0)
         {
             _error = "The file is empty.";
+            return;
+        }
+
+        // Checked here so a teacher is not left waiting for a 3 GB upload
+        // that the server would refuse at the end.
+        if (file.Size > MaterialLimits.MaxFileBytes)
+        {
+            _error = "Each file must be 2 GB or smaller. Compress the video or split it into parts.";
             return;
         }
 

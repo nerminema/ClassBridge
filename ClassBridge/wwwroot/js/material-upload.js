@@ -1,6 +1,6 @@
 // Uploads a lesson material straight from the browser's file input.
-// The browser streams the file from disk, so there is no size limit and
-// nothing is held in memory (Blazor would otherwise copy the whole file
+// The browser streams the file from disk, so nothing is held in memory
+// (Blazor would otherwise copy the whole file
 // through .NET first). Progress is reported back to the component.
 
 let current = null;

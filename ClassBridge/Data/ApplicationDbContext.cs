@@ -33,6 +33,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<LessonMaterial> LessonMaterials =>
         Set<LessonMaterial>();
 
+    // File bytes are read and written by DbFileStore, never through EF.
+    public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+
     public DbSet<Announcement> Announcements => Set<Announcement>();
 
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -509,6 +512,24 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 lesson.GroupId,
                 lesson.CreatedAtUtc
             });
+        });
+
+        // Uploaded file bytes (see DbFileStore).
+        builder.Entity<StoredFile>(entity =>
+        {
+            entity.ToTable("StoredFiles");
+            entity.HasKey(file => file.Id);
+
+            entity.Property(file => file.Key)
+                .HasMaxLength(300)
+                .IsRequired();
+
+            entity.HasIndex(file => file.Key).IsUnique();
+
+            // Shadow property: EF never loads it, so listing files stays cheap.
+            entity.Property<byte[]>("Content")
+                .HasColumnType("varbinary(max)")
+                .IsRequired();
         });
 
         // Lesson materials.
