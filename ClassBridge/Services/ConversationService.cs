@@ -211,6 +211,12 @@ public class ConversationService
             return null;
         }
 
+        if (!access.IsStaff)
+        {
+            await MessagingLimitService.EnsureCanSendAsync(
+                context, conversation.WorkspaceId, access.UserId, cancellationToken);
+        }
+
         var message = AddMessage(context, conversation, access, body);
         await context.SaveChangesAsync(cancellationToken);
 

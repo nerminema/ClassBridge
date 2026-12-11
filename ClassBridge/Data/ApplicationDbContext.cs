@@ -88,6 +88,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<WorkspaceAuditEntry> WorkspaceAuditEntries => Set<WorkspaceAuditEntry>();
 
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+
+    public DbSet<AttendanceChange> AttendanceChanges => Set<AttendanceChange>();
+
+    public DbSet<MessagingLimit> MessagingLimits => Set<MessagingLimit>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -681,5 +687,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.ApplyConfiguration(new ConversationConfiguration());
 
         builder.ApplyConfiguration(new ComplaintConfiguration());
+
+        builder.ApplyConfiguration(new AttendanceRecordConfiguration());
+
+        builder.ApplyConfiguration(new AttendanceChangeConfiguration());
+
+        builder.ApplyConfiguration(new MessagingLimitConfiguration());
     }
 }

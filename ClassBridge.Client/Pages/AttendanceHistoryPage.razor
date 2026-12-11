@@ -1,0 +1,397 @@
+﻿@page "/attendance/history"
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+@inject IAttendanceGateway Gateway
+
+<PageTitle>Attendance history</PageTitle>
+
+<a class="btn btn-link ps-0" href="/attendance">&larr; Back to sessions</a>
+<h1 class="h3 mb-3">Attendance history &amp; corrections</h1>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-3">
+                <label class="form-label" for="group">Group</label>
+                <select id="group" class="form-select" value="@groupId" @onchange="OnGroupChangedAsync">
+                    <option value="">All groups</option>
+                    @foreach (var group in groups)
+                    {
+                        <option value="@group.Id">@group.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label" for="student">Student</label>
+                <select id="student" class="form-select" @bind="studentId">
+                    <option value="">All students</option>
+                    @foreach (var student in students)
+                    {
+                        <option value="@student.StudentId">@student.StudentName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="from">From</label>
+                <input id="from" type="date" class="form-control" @bind="fromDate" />
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="to">To</label>
+                <input id="to" type="date" class="form-control" @bind="toDate" />
+            </div>
+            <div class="col-12 col-md-2">
+                <button class="btn btn-primary w-100" @onclick="SearchAsync" disabled="@loading">Show</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-success" role="status">@message</div>
+}
+
+@if (editing is not null)
+{
+    <div class="card border-primary mb-3">
+        <div class="card-body">
+            <h2 class="h5">Correct: @editing.StudentName &middot; @editing.SessionTitle</h2>
+            <div class="row g-2">
+                <div class="col-12 col-md-3">
+                    <label class="form-label" for="newStatus">Status</label>
+                    <select id="newStatus" class="form-select" @bind="editStatus">
+                        @foreach (var status in Enum.GetValues<AttendanceStatus>())
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="newNote">Note</label>
+                    <input id="newNote" class="form-control" maxlength="@AttendanceLimits.MaxNoteLength" @bind="editNote" />
+                </div>
+                <div class="col-12 col-md-5">
+                    <label class="form-label" for="editReason">Reason (required)</label>
+                    <input id="editReason" class="form-control" maxlength="@AttendanceLimits.MaxReasonLength" @bind="editReason" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="SaveCorrectionAsync" disabled="@(saving || string.IsNullOrWhiteSpace(editReason))">
+                    @(saving ? "Saving..." : "Save correction")
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="CancelEdit" disabled="@saving">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (logFor is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="d-flex justify-content-between">
+                <h2 class="h5">Change log: @logFor.StudentName &middot; @logFor.SessionTitle</h2>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => logFor = null">Close</button>
+            </div>
+            @if (changes.Count == 0)
+            {
+                <p class="text-muted mb-0">No changes were made to this record.</p>
+            }
+            else
+            {
+                <ul class="list-group list-group-flush">
+                    @foreach (var change in changes)
+                    {
+                        <li class="list-group-item px-0">
+                            <strong>@change.OldStatus &rarr; @change.NewStatus</strong>
+                            <span class="text-muted">
+                                by @change.ChangedByName on
+                                @WorkspaceTime.ToLocal(change.ChangedAtUtc).ToString("dd MMM yyyy, HH:mm")
+                            </span>
+                            <div>Reason: @change.Reason</div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+}
+
+@if (loading)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (items.Count == 0)
+{
+    <div class="alert alert-info">No attendance records found.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Session</th>
+                    <th>Student</th>
+                    <th>Status</th>
+                    <th>Note</th>
+                    <th>Marked by</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in items)
+                {
+                    var current = item;
+                    <tr>
+                        <td>@WorkspaceTime.ToLocal(item.SessionStartsAtUtc).ToString("dd MMM yyyy, HH:mm")</td>
+                        <td>
+                            @item.SessionTitle
+                            <div class="small text-muted">@(item.GroupName ?? "All students")</div>
+                        </td>
+                        <td>@item.StudentName</td>
+                        <td>
+                            <span class="badge @BadgeClass(item.Status)">@item.Status</span>
+                            @if (item.WasCorrected)
+                            {
+                                <span class="badge bg-light text-dark border">Corrected</span>
+                            }
+                        </td>
+                        <td>@item.Note</td>
+                        <td>@item.MarkedByName</td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(current)">Correct</button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => ShowLogAsync(current)">Log</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center">
+        <span class="text-muted">@total records &middot; page @(page) of @TotalPages</span>
+        <div class="btn-group">
+            <button class="btn btn-outline-secondary" @onclick="PreviousAsync" disabled="@(page <= 1 || loading)">Previous</button>
+            <button class="btn btn-outline-secondary" @onclick="NextAsync" disabled="@(page >= TotalPages || loading)">Next</button>
+        </div>
+    </div>
+}
+
+@code {
+    private List<GroupOption> groups = [];
+    private List<AttendanceSummaryRow> students = [];
+    private List<AttendanceHistoryItem> items = [];
+    private List<AttendanceChangeItem> changes = [];
+
+    private string groupId = string.Empty;
+    private string studentId = string.Empty;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+
+    private int page = 1;
+    private int pageSize = 30;
+    private int total;
+
+    private AttendanceHistoryItem? editing;
+    private AttendanceHistoryItem? logFor;
+    private AttendanceStatus editStatus;
+    private string? editNote;
+    private string editReason = string.Empty;
+
+    private bool loading = true;
+    private bool saving;
+    private string? error;
+    private string? message;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
+        fromDate = today.AddDays(-30);
+        toDate = today;
+
+        try
+        {
+            groups = await Gateway.GetGroupsAsync();
+        }
+        catch (Exception)
+        {
+        }
+
+        await LoadStudentsAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnGroupChangedAsync(ChangeEventArgs args)
+    {
+        groupId = args.Value?.ToString() ?? string.Empty;
+        studentId = string.Empty;
+        await LoadStudentsAsync();
+    }
+
+    private async Task LoadStudentsAsync()
+    {
+        students = [];
+
+        try
+        {
+            int? group = int.TryParse(groupId, out var id) ? id : null;
+            students = (await Gateway.GetSummaryAsync(group, null, null)).Rows;
+        }
+        catch (Exception)
+        {
+            // Assistants must choose a group first; the student filter stays empty until then.
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task PreviousAsync()
+    {
+        page--;
+        await LoadAsync();
+    }
+
+    private async Task NextAsync()
+    {
+        page++;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
+            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+            int? group = int.TryParse(groupId, out var g) ? g : null;
+            int? student = int.TryParse(studentId, out var s) ? s : null;
+
+            var response = await Gateway.GetHistoryAsync(group, student, fromUtc, toUtc, page);
+            items = response.Items;
+            total = response.TotalCount;
+            pageSize = response.PageSize;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to attendance history.";
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception)
+        {
+            error = "Unable to load attendance history. Please try again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void StartEdit(AttendanceHistoryItem item)
+    {
+        editing = item;
+        editStatus = item.Status;
+        editNote = item.Note;
+        editReason = string.Empty;
+        message = null;
+        error = null;
+    }
+
+    private void CancelEdit() => editing = null;
+
+    private async Task SaveCorrectionAsync()
+    {
+        if (editing is null)
+        {
+            return;
+        }
+
+        saving = true;
+        error = null;
+        message = null;
+
+        try
+        {
+            var updated = await Gateway.CorrectAsync(editing.RecordId, new CorrectAttendanceRequest
+            {
+                Status = editStatus,
+                Note = editNote,
+                Reason = editReason.Trim()
+            });
+
+            var index = items.FindIndex(i => i.RecordId == updated.RecordId);
+
+            if (index >= 0)
+            {
+                items[index] = updated;
+            }
+
+            editing = null;
+            message = "Correction saved.";
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (KeyNotFoundException)
+        {
+            error = "This record no longer exists.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to this record.";
+        }
+        catch (Exception)
+        {
+            error = "Unable to save the correction. Please try again.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task ShowLogAsync(AttendanceHistoryItem item)
+    {
+        error = null;
+
+        try
+        {
+            changes = await Gateway.GetChangesAsync(item.RecordId);
+            logFor = item;
+        }
+        catch (Exception)
+        {
+            error = "Unable to load the change log. Please try again.";
+        }
+    }
+
+    private static string BadgeClass(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "bg-success",
+        AttendanceStatus.Absent => "bg-danger",
+        AttendanceStatus.Late => "bg-warning text-dark",
+        _ => "bg-info text-dark"
+    };
+}

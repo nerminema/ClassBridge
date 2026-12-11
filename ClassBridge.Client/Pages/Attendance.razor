@@ -1,0 +1,166 @@
+﻿@page "/attendance"
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+@inject IAttendanceGateway Gateway
+
+<PageTitle>Attendance</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h1 class="h3 mb-0">Attendance</h1>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="/attendance/history">History &amp; corrections</a>
+        <a class="btn btn-outline-secondary" href="/attendance/summary">Summary</a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label" for="group">Group</label>
+                <select id="group" class="form-select" @bind="groupId">
+                    <option value="">All groups</option>
+                    @foreach (var group in groups)
+                    {
+                        <option value="@group.Id">@group.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="from">From</label>
+                <input id="from" type="date" class="form-control" @bind="fromDate" />
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="to">To</label>
+                <input id="to" type="date" class="form-control" @bind="toDate" />
+            </div>
+            <div class="col-12 col-md-2">
+                <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@loading">Show</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+@if (loading)
+{
+    <p class="text-muted">Loading sessions...</p>
+}
+else if (sessions.Count == 0)
+{
+    <div class="alert alert-info">No sessions found for this period.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Session</th>
+                    <th>Group</th>
+                    <th>Date</th>
+                    <th>Marked</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var session in sessions)
+                {
+                    <tr>
+                        <td>@session.Title</td>
+                        <td>@(session.GroupName ?? "All students")</td>
+                        <td>@WorkspaceTime.ToLocal(session.StartsAtUtc).ToString("ddd dd MMM yyyy, HH:mm")</td>
+                        <td>
+                            @if (session.IsCancelled)
+                            {
+                                <span class="badge bg-secondary">Cancelled</span>
+                            }
+                            else if (session.MarkedCount == 0)
+                            {
+                                <span class="badge bg-warning text-dark">Not taken (@session.StudentCount students)</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">@session.MarkedCount / @session.StudentCount</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            @if (!session.IsCancelled)
+                            {
+                                <a class="btn btn-sm btn-primary" href="/attendance/@session.SessionId">
+                                    @(session.MarkedCount == 0 ? "Take attendance" : "Open")
+                                </a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<GroupOption> groups = [];
+    private List<AttendanceSessionItem> sessions = [];
+    private string groupId = string.Empty;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
+        fromDate = today.AddDays(-30);
+        toDate = today.AddDays(7);
+
+        try
+        {
+            groups = await Gateway.GetGroupsAsync();
+        }
+        catch (Exception)
+        {
+            // The list still works without the group filter.
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
+            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+            int? group = int.TryParse(groupId, out var id) ? id : null;
+
+            sessions = await Gateway.GetSessionsAsync(fromUtc, toUtc, group);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to attendance.";
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception)
+        {
+            error = "Unable to load sessions. Please try again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

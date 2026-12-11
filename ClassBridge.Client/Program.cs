@@ -38,5 +38,7 @@ builder.Services.AddScoped<INotificationPreferenceGateway, HttpNotificationPrefe
 builder.Services.AddScoped<INotificationDeliveryGateway, HttpNotificationDeliveryGateway>();
 builder.Services.AddScoped<IConversationGateway, HttpConversationGateway>();
 builder.Services.AddScoped<IComplaintGateway, HttpComplaintGateway>();
+builder.Services.AddScoped<IAttendanceGateway, HttpAttendanceGateway>();
+builder.Services.AddScoped<IMessagingLimitGateway, HttpMessagingLimitGateway>();
 
 await builder.Build().RunAsync();

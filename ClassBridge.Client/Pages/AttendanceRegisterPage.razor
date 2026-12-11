@@ -1,0 +1,247 @@
+﻿@page "/attendance/{SessionId:int}"
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+@inject IAttendanceGateway Gateway
+
+<PageTitle>Take attendance</PageTitle>
+
+<a class="btn btn-link ps-0" href="/attendance">&larr; Back to sessions</a>
+
+@if (loading)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (register is null)
+{
+    <div class="alert alert-danger" role="alert">@(error ?? "Session not found.")</div>
+}
+else
+{
+    <h1 class="h3 mb-1">@register.Title</h1>
+    <p class="text-muted">
+        @(register.GroupName ?? "All students") &middot;
+        @WorkspaceTime.ToLocal(register.StartsAtUtc).ToString("ddd dd MMM yyyy, HH:mm")
+    </p>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert alert-success" role="status">@message</div>
+    }
+
+    @if (register.IsCancelled)
+    {
+        <div class="alert alert-warning">This session is cancelled, so attendance cannot be taken.</div>
+    }
+    else if (rows.Count == 0)
+    {
+        <div class="alert alert-info">There are no students in this group yet.</div>
+    }
+    else
+    {
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <span class="text-muted">@rows.Count(r => r.Status is not null) of @rows.Count marked</span>
+            <button class="btn btn-sm btn-outline-success" @onclick="MarkAllPresent" disabled="@saving">
+                Mark all present
+            </button>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Status</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>
+                                @row.Name
+                                @if (!string.IsNullOrEmpty(row.Code))
+                                {
+                                    <div class="small text-muted">@row.Code</div>
+                                }
+                            </td>
+                            <td>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Status for @row.Name">
+                                    @foreach (var status in Statuses)
+                                    {
+                                        var current = status;
+                                        <button type="button"
+                                                class="btn @(row.Status == current ? ActiveClass(current) : "btn-outline-secondary")"
+                                                @onclick="() => row.Status = current"
+                                                disabled="@saving">
+                                            @current
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <input class="form-control form-control-sm"
+                                       maxlength="@AttendanceLimits.MaxNoteLength"
+                                       placeholder="Optional note"
+                                       @bind="row.Note"
+                                       @bind:event="oninput"
+                                       disabled="@saving" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (NeedsReason)
+        {
+            <div class="mb-3">
+                <label class="form-label" for="reason">Reason for changing saved attendance (required)</label>
+                <input id="reason" class="form-control"
+                       maxlength="@AttendanceLimits.MaxReasonLength"
+                       @bind="reason" @bind:event="oninput" />
+            </div>
+        }
+
+        <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(saving || !CanSave)">
+            @(saving ? "Saving..." : "Save attendance")
+        </button>
+    }
+}
+
+@code {
+    [Parameter] public int SessionId { get; set; }
+
+    private static readonly AttendanceStatus[] Statuses =
+        [AttendanceStatus.Present, AttendanceStatus.Absent, AttendanceStatus.Late, AttendanceStatus.Excused];
+
+    private sealed class Row
+    {
+        public int StudentId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string? Code { get; set; }
+        public AttendanceStatus? Status { get; set; }
+        public AttendanceStatus? Original { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private AttendanceRegister? register;
+    private List<Row> rows = [];
+    private string reason = string.Empty;
+    private string? error;
+    private string? message;
+    private bool loading = true;
+    private bool saving;
+
+    private bool NeedsReason =>
+        rows.Any(r => r.Original is not null && r.Status is not null && r.Status != r.Original);
+
+    private bool CanSave =>
+        rows.Any(r => r.Status is not null) &&
+        (!NeedsReason || !string.IsNullOrWhiteSpace(reason));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Apply(await Gateway.GetRegisterAsync(SessionId));
+        }
+        catch (KeyNotFoundException)
+        {
+            error = "Session not found.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to this session.";
+        }
+        catch (Exception)
+        {
+            error = "Unable to load the register. Please try again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void Apply(AttendanceRegister value)
+    {
+        register = value;
+        reason = string.Empty;
+        rows = value.Students.Select(s => new Row
+        {
+            StudentId = s.StudentId,
+            Name = s.StudentName,
+            Code = s.StudentCode,
+            Status = s.Status,
+            Original = s.Status,
+            Note = s.Note
+        }).ToList();
+    }
+
+    private void MarkAllPresent()
+    {
+        foreach (var row in rows.Where(r => r.Status is null))
+        {
+            row.Status = AttendanceStatus.Present;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        message = null;
+
+        try
+        {
+            var request = new SaveAttendanceRequest
+            {
+                Entries = rows
+                    .Where(r => r.Status is not null)
+                    .Select(r => new AttendanceEntry
+                    {
+                        StudentId = r.StudentId,
+                        Status = r.Status!.Value,
+                        Note = r.Note
+                    }).ToList(),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            };
+
+            Apply(await Gateway.SaveRegisterAsync(SessionId, request));
+            message = "Attendance saved.";
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to this session.";
+        }
+        catch (Exception)
+        {
+            error = "Unable to save attendance. Please try again.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private static string ActiveClass(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "btn-success",
+        AttendanceStatus.Absent => "btn-danger",
+        AttendanceStatus.Late => "btn-warning",
+        _ => "btn-info"
+    };
+}

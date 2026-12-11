@@ -143,6 +143,10 @@ builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<IConversationGateway, ServerConversationGateway>();
 builder.Services.AddScoped<ComplaintService>();
 builder.Services.AddScoped<IComplaintGateway, ServerComplaintGateway>();
+builder.Services.AddScoped<AttendanceService>();
+builder.Services.AddScoped<IAttendanceGateway, ServerAttendanceGateway>();
+builder.Services.AddScoped<MessagingLimitService>();
+builder.Services.AddScoped<IMessagingLimitGateway, ServerMessagingLimitGateway>();
 
 // Email sending.
 builder.Services.AddClassBridgeEmail(builder.Configuration);

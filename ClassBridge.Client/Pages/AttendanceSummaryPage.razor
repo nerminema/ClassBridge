@@ -1,0 +1,179 @@
+﻿@page "/attendance/summary"
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize]
+@inject IAttendanceGateway Gateway
+
+<PageTitle>Attendance summary</PageTitle>
+
+<h1 class="h3 mb-3">Attendance summary</h1>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            @if (groups.Count > 0)
+            {
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="group">Group</label>
+                    <select id="group" class="form-select" @bind="groupId">
+                        <option value="">All groups</option>
+                        @foreach (var group in groups)
+                        {
+                            <option value="@group.Id">@group.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="from">From</label>
+                <input id="from" type="date" class="form-control" @bind="fromDate" />
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="to">To</label>
+                <input id="to" type="date" class="form-control" @bind="toDate" />
+            </div>
+            <div class="col-12 col-md-2">
+                <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@loading">Show</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+@if (loading)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (summary is null || summary.Rows.Count == 0)
+{
+    <div class="alert alert-info">No students to show.</div>
+}
+else
+{
+    <p class="text-muted">
+        @summary.SessionCount sessions with attendance taken. Late counts as attended.
+        Excused sessions are not included in the percentage.
+        Attendance below @AttendanceLimits.LowAttendancePercent.ToString("0")% is highlighted.
+    </p>
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th class="text-center">Present</th>
+                    <th class="text-center">Late</th>
+                    <th class="text-center">Absent</th>
+                    <th class="text-center">Excused</th>
+                    <th class="text-end">Attendance</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in summary.Rows)
+                {
+                    <tr class="@(row.IsLow ? "table-danger" : null)">
+                        <td>
+                            @row.StudentName
+                            @if (!string.IsNullOrEmpty(row.StudentCode))
+                            {
+                                <div class="small text-muted">@row.StudentCode</div>
+                            }
+                        </td>
+                        <td class="text-center">@row.Present</td>
+                        <td class="text-center">@row.Late</td>
+                        <td class="text-center">@row.Absent</td>
+                        <td class="text-center">@row.Excused</td>
+                        <td class="text-end">
+                            @if (row.Percent is null)
+                            {
+                                <span class="text-muted">No data</span>
+                            }
+                            else
+                            {
+                                <strong>@row.Percent.Value.ToString("0.#")%</strong>
+                                @if (row.IsLow)
+                                {
+                                    <span class="badge bg-danger ms-1">Low</span>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<GroupOption> groups = [];
+    private AttendanceSummaryResponse? summary;
+    private string groupId = string.Empty;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            groups = await Gateway.GetGroupsAsync();
+        }
+        catch (Exception)
+        {
+            // Students and parents have no group filter.
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            try
+            {
+                summary = await Gateway.GetSummaryAsync(CurrentGroup(), FromUtc(), ToUtc());
+            }
+            catch (ValidationException) when (groups.Count > 0 && CurrentGroup() is null)
+            {
+                // Assistants must pick one of their groups, so start with the first one.
+                groupId = groups[0].Id.ToString();
+                summary = await Gateway.GetSummaryAsync(CurrentGroup(), FromUtc(), ToUtc());
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "You do not have access to attendance.";
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception)
+        {
+            error = "Unable to load the summary. Please try again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private int? CurrentGroup() => int.TryParse(groupId, out var id) ? id : null;
+
+    private DateTime? FromUtc() =>
+        fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
+
+    private DateTime? ToUtc() =>
+        toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+}
