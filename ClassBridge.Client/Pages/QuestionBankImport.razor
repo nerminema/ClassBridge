@@ -1,0 +1,272 @@
+﻿@page "/lessons/{LessonId:int}/bank/import"
+
+@using System.ComponentModel.DataAnnotations
+@using System.IO
+@using System.Text
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IQuestionBankImportGateway ImportGateway
+
+<PageTitle>Import questions - ClassBridge</PageTitle>
+
+<h1 class="mb-1">Import questions from a file</h1>
+
+<p class="text-muted">
+    Upload your question bank as a CSV file, check the preview, then confirm.
+</p>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h2 class="h5">How it works</h2>
+
+        <ol class="mb-3">
+            <li>Download the template and fill it in Excel (one question per row).</li>
+            <li>Save it as <strong>CSV UTF-8</strong>, so Arabic text stays correct.</li>
+            <li>Upload the file here and check the preview.</li>
+            <li>Confirm to import the rows that are ready.</li>
+        </ol>
+
+        <p class="mb-2">
+            Rows whose question starts with <code>[EXAMPLE]</code> are ignored.
+            In <strong>Correct</strong>, write the number of the correct option
+            (for example <code>2</code>, or <code>1|3</code> for several),
+            or <code>True</code> / <code>False</code> for true or false questions.
+            For matching write each pair as <code>left => right</code>,
+            and for ordering write the items in the correct order.
+        </p>
+
+        <a class="btn btn-outline-primary"
+           href="api/lessons/@LessonId/bank/template"
+           download="question-bank-template.csv">
+            Download the template
+        </a>
+    </div>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+
+@if (_result is not null)
+{
+    <div class="alert alert-success" role="status">
+        Imported <strong>@_result.Imported</strong> question(s).
+        Skipped @_result.SkippedDuplicates duplicate(s)
+        and @_result.SkippedErrors row(s) with errors.
+    </div>
+}
+
+<div class="mb-3">
+    <label for="bank-file" class="form-label">CSV file</label>
+
+    <InputFile id="bank-file"
+               class="form-control"
+               accept=".csv,text/csv"
+               OnChange="OnFileChosen"
+               disabled="@_busy" />
+</div>
+
+@if (_busy)
+{
+    <p role="status">Working...</p>
+}
+
+@if (_preview is not null)
+{
+    <h2 class="h5">Preview of @_fileName</h2>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <span class="badge bg-secondary">Rows: @_preview.TotalRows</span>
+        <span class="badge bg-success">Ready: @_preview.ValidCount</span>
+        <span class="badge bg-warning text-dark">Duplicates: @_preview.DuplicateCount</span>
+        <span class="badge bg-danger">Errors: @_preview.ErrorCount</span>
+    </div>
+
+    <div class="table-responsive mb-3">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Row</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Question</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Details</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var row in _preview.Rows)
+                {
+                    <tr @key="row.RowNumber">
+                        <td>@row.RowNumber</td>
+                        <td>@TypeName(row.Type)</td>
+                        <td dir="auto">@row.Text</td>
+                        <td>
+                            <span class="badge @BadgeClass(row.Status)">
+                                @row.Status
+                            </span>
+                        </td>
+                        <td>@row.Message</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <button type="button"
+            class="btn btn-primary"
+            disabled="@(_busy || _preview.ValidCount == 0)"
+            @onclick="ConfirmAsync">
+        Import @_preview.ValidCount question(s)
+    </button>
+}
+
+<div class="mt-4">
+    <a href="lessons/@LessonId/bank" class="btn btn-outline-secondary">
+        Back to the question bank
+    </a>
+</div>
+
+@code {
+    private const long MaxBytes = 1_000_000;
+
+    [Parameter]
+    public int LessonId { get; set; }
+
+    private string? _csv;
+    private string? _fileName;
+    private BankImportPreview? _preview;
+    private BankImportResult? _result;
+    private bool _busy;
+    private string? _error;
+
+    private async Task OnFileChosen(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _result = null;
+        _preview = null;
+        _csv = null;
+
+        var file = e.File;
+
+        if (file.Size > MaxBytes)
+        {
+            _error = "The file is too large (1 MB at most).";
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxBytes);
+
+            using var reader = new StreamReader(
+                stream,
+                Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true);
+
+            _csv = await reader.ReadToEndAsync();
+            _fileName = file.Name;
+
+            _preview = await ImportGateway.PreviewAsync(LessonId, _csv);
+
+            if (_preview is null)
+            {
+                _error = "This lesson was not found.";
+            }
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception ex)
+        {
+            _error = "Unable to read the file: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_busy || _csv is null || _preview is null ||
+            _preview.ValidCount == 0)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            _result = await ImportGateway.ImportAsync(LessonId, _csv);
+
+            if (_result is null)
+            {
+                _error = "This lesson was not found.";
+            }
+            else
+            {
+                _preview = null;
+                _csv = null;
+            }
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception ex)
+        {
+            _error = "Unable to import the questions: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string BadgeClass(BankImportStatus status)
+    {
+        return status switch
+        {
+            BankImportStatus.Valid => "bg-success",
+            BankImportStatus.Duplicate => "bg-warning text-dark",
+            _ => "bg-danger"
+        };
+    }
+
+    private static string TypeName(QuestionType? type)
+    {
+        return type switch
+        {
+            QuestionType.SingleChoice => "Single choice",
+            QuestionType.MultipleChoice => "Multiple choice",
+            QuestionType.TrueFalse => "True or false",
+            QuestionType.FillBlank => "Fill in the blank",
+            QuestionType.Matching => "Matching",
+            QuestionType.Ordering => "Ordering",
+            QuestionType.Written => "Written",
+            _ => "-"
+        };
+    }
+}
