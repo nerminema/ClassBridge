@@ -65,23 +65,6 @@ public abstract class GroupPageBase : ComponentBase
     // After a locked student pays: load the group (and the page) again.
     protected Task ReloadAfterPaymentAsync() => OnParametersSetAsync();
 
-    // Re-read the group's details (member counts, paid-up numbers in the
-    // header) after a change on the page, without the loading state, so the
-    // page doesn't flash. A failed refresh keeps the details already shown.
-    protected async Task RefreshGroupAsync()
-    {
-        try
-        {
-            if (await Groups.GetGroupAsync(Id) is { } fresh)
-            {
-                Group = fresh;
-            }
-        }
-        catch (Exception)
-        {
-        }
-    }
-
     // Override to load the page's own data once the group is known.
     protected virtual Task OnGroupLoadedAsync() => Task.CompletedTask;
 

@@ -13,7 +13,7 @@ public class CreateStudentRequest
     [EmailAddress, StringLength(256)]
     public string? Email { get; set; }
 
-    [StringLength(30), PhoneNumber, Display(Name = "Phone number")]
+    [StringLength(30), Display(Name = "Phone number")]
     public string? PhoneNumber { get; set; }
 
     [Display(Name = "Date of birth")]

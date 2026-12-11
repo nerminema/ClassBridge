@@ -69,7 +69,7 @@ public class SaveParentRequest
     public string Email { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Enter the parent's phone number.")]
-    [PhoneNumber]
+    [Phone(ErrorMessage = "Enter a valid phone number.")]
     [StringLength(30)]
     [Display(Name = "Phone number")]
     public string PhoneNumber { get; set; } = string.Empty;

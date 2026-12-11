@@ -39,7 +39,7 @@ else
     <h1 class="mb-1">@_result.AssignmentTitle</h1>
 
     <p class="text-muted">
-        Due: @WorkspaceTime.Format(_result.DueAtUtc)
+        Due (UTC): @_result.DueAtUtc.ToString("yyyy-MM-dd HH:mm")
         &middot; Max score: @_result.MaxScore.ToString("0.##")
     </p>
 
@@ -73,7 +73,7 @@ else
                         <th scope="col">Code</th>
                         <th scope="col">Student</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Submitted at</th>
+                        <th scope="col">Submitted at (UTC)</th>
                         <th scope="col">Score</th>
                     </tr>
                 </thead>
@@ -92,7 +92,7 @@ else
                                 </span>
                             </td>
                             <td>
-                                @(item.SubmittedAtUtc is { } submitted ? WorkspaceTime.Format(submitted) : "-")
+                                @(item.SubmittedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")
                             </td>
                             <td>
                                 @(item.Score is { } score

@@ -188,7 +188,7 @@ public class RegisterModel : PageModel
         public string Email { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your phone number.")]
-        [ClassBridge.Client.Contracts.PhoneNumber]
+        [Phone(ErrorMessage = "Enter a valid phone number.")]
         [StringLength(30)]
         [Display(Name = "Phone number")]
         public string PhoneNumber { get; set; } = string.Empty;

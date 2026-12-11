@@ -96,7 +96,6 @@ public sealed class SessionService
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
         await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
-        await EnsureNoOverlapAsync(context, workspaceId, input, exceptId: null);
 
         var session = new ClassSession
         {
@@ -153,8 +152,6 @@ public sealed class SessionService
                 workspaceId,
                 input.GroupId);
         }
-
-        await EnsureNoOverlapAsync(context, workspaceId, input, exceptId: session.Id);
 
         session.GroupId = input.GroupId;
         session.Title = input.Title;
@@ -213,44 +210,6 @@ public sealed class SessionService
         await context.SaveChangesAsync();
 
         return ToItem(session);
-    }
-
-    // A group cannot have two sessions running at the same time. Back-to-back
-    // sessions (one ends at 12:00, the next starts at 12:00) are fine, and
-    // cancelled sessions free their slot.
-    private static async Task EnsureNoOverlapAsync(
-        ApplicationDbContext context,
-        int workspaceId,
-        SaveSessionRequest input,
-        int? exceptId)
-    {
-        var clash = await context.ClassSessions
-            .AsNoTracking()
-            .Where(other =>
-                other.WorkspaceId == workspaceId &&
-                other.GroupId == input.GroupId &&
-                other.Status != SessionStatus.Cancelled &&
-                (exceptId == null || other.Id != exceptId) &&
-                other.StartsAtUtc < input.EndsAtUtc &&
-                other.EndsAtUtc > input.StartsAtUtc)
-            .OrderBy(other => other.StartsAtUtc)
-            .Select(other => new { other.Title, other.StartsAtUtc, other.EndsAtUtc })
-            .FirstOrDefaultAsync();
-
-        if (clash is null)
-        {
-            return;
-        }
-
-        var start = Client.Services.WorkspaceTime.ToLocal(clash.StartsAtUtc);
-        var end = Client.Services.WorkspaceTime.ToLocal(clash.EndsAtUtc);
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
-
-        throw new ValidationException(
-            $"This group already has \"{clash.Title}\" on " +
-            $"{start.ToString("ddd d MMM", culture)} from " +
-            $"{start.ToString("HH:mm", culture)} to {end.ToString("HH:mm", culture)}. " +
-            "Pick a time that does not overlap it.");
     }
 
     private static SaveSessionRequest Normalize(SaveSessionRequest request)

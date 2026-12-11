@@ -76,13 +76,13 @@ else
     {
         <table class="table table-sm">
             <thead>
-                <tr><th>Date</th><th>Old</th><th>New</th><th>Reason</th></tr>
+                <tr><th>Date (UTC)</th><th>Old</th><th>New</th><th>Reason</th></tr>
             </thead>
             <tbody>
                 @foreach (var item in _history)
                 {
                     <tr>
-                        <td>@WorkspaceTime.Format(item.ChangedAtUtc)</td>
+                        <td>@item.ChangedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
                         <td>@item.OldScore.ToString("0.##")</td>
                         <td>@item.NewScore.ToString("0.##")</td>
                         <td dir="auto">@item.Reason</td>

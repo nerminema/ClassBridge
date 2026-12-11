@@ -123,7 +123,6 @@ public sealed class AssignmentService
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
         Validate(request);
-        EnsureDueInFuture(request.DueAtUtc);
 
         await GroupAccess.EnsureGroupAsync(
             context,
@@ -169,16 +168,6 @@ public sealed class AssignmentService
             return null;
         }
 
-        // An old assignment can be edited without moving its date, but a
-        // new or changed date, or publishing a draft, needs a future date.
-        var dueChanged = AsUtc(request.DueAtUtc) != assignment.DueAtUtc;
-        var publishing = request.IsPublished && !assignment.IsPublished;
-
-        if (dueChanged || publishing)
-        {
-            EnsureDueInFuture(request.DueAtUtc);
-        }
-
         // An unchanged group may stay even if it was archived since.
         if (assignment.GroupId != NormalizeGroupId(request.GroupId))
         {
@@ -204,20 +193,6 @@ public sealed class AssignmentService
             validateAllProperties: true);
     }
 
-    private static DateTime AsUtc(DateTime value) =>
-        DateTime.SpecifyKind(value, DateTimeKind.Utc);
-
-    // A minute of slack for clocks and the time it takes to submit the form.
-    private static void EnsureDueInFuture(DateTime dueAtUtc)
-    {
-        if (AsUtc(dueAtUtc) <= DateTime.UtcNow.AddMinutes(-1))
-        {
-            throw new ValidationException(
-                "This due date has already passed, so students would see " +
-                "the homework as overdue straight away. Pick a time in the future.");
-        }
-    }
-
     private static void Apply(
         Assignment assignment,
         SaveAssignmentRequest request)
@@ -227,7 +202,8 @@ public sealed class AssignmentService
         assignment.Instructions = (request.Instructions ?? string.Empty).Trim();
 
         // Dates are always stored as UTC.
-        assignment.DueAtUtc = AsUtc(request.DueAtUtc);
+        assignment.DueAtUtc =
+            DateTime.SpecifyKind(request.DueAtUtc, DateTimeKind.Utc);
 
         assignment.MaxScore = request.MaxScore;
         assignment.AllowLateSubmissions = request.AllowLateSubmissions;

@@ -477,12 +477,8 @@ else
         }
     }
 
-    // After add, remove, ban, unban, role change or transfer: the header's
-    // counts ("1 of 1 student(s) paid up") come from the group details, so
-    // refresh those too, not just the member list.
     private async Task ReloadAsync()
     {
-        await RefreshGroupAsync();
         await LoadMembersAsync();
         await LoadCandidatesAsync();
     }

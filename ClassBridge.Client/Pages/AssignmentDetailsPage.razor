@@ -69,9 +69,9 @@ else
             }
         </dd>
 
-        <dt class="col-sm-3">Due date</dt>
+        <dt class="col-sm-3">Due date (UTC)</dt>
         <dd class="col-sm-9">
-            @WorkspaceTime.Format(_assignment.DueAtUtc)
+            @_assignment.DueAtUtc.ToString("yyyy-MM-dd HH:mm")
         </dd>
 
         <dt class="col-sm-3">Max score</dt>

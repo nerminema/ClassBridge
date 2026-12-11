@@ -17,9 +17,6 @@ builder.Services
 
 // Razor Pages and API controllers.
 builder.Services.AddRazorPages();
-builder.Services.AddSingleton<
-    Microsoft.AspNetCore.Mvc.DataAnnotations.IValidationAttributeAdapterProvider,
-    PhoneNumberClientValidation>();
 builder.Services
     .AddControllers()
     .AddApplicationPart(

@@ -12,12 +12,6 @@ public static class WorkspaceTime
             Zone);
     }
 
-    // "2026-12-11 14:30" in workspace (Cairo) time, as the quiz pages show it.
-    public static string Format(DateTime utc) =>
-        ToLocal(utc).ToString(
-            "yyyy-MM-dd HH:mm",
-            System.Globalization.CultureInfo.InvariantCulture);
-
     public static DateTime ToUtc(DateTime local)
     {
         var unspecified = DateTime.SpecifyKind(

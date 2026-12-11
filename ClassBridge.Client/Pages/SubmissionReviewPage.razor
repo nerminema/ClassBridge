@@ -53,14 +53,14 @@ else
             </span>
         </dd>
 
-        <dt class="col-sm-3">Due date</dt>
+        <dt class="col-sm-3">Due date (UTC)</dt>
         <dd class="col-sm-9">
-            @WorkspaceTime.Format(_details.DueAtUtc)
+            @_details.DueAtUtc.ToString("yyyy-MM-dd HH:mm")
         </dd>
 
-        <dt class="col-sm-3">Submitted at</dt>
+        <dt class="col-sm-3">Submitted at (UTC)</dt>
         <dd class="col-sm-9">
-            @(_details.SubmittedAtUtc is { } submitted ? WorkspaceTime.Format(submitted) : "-")
+            @(_details.SubmittedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")
         </dd>
 
         <dt class="col-sm-3">Max score</dt>
