@@ -34,8 +34,8 @@ else if (_student is not null)
                 <div><dt>Phone number</dt><dd>@(_student.PhoneNumber ?? "Not provided")</dd></div>
                 <div><dt>Date of birth</dt><dd>@(_student.DateOfBirth?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "Not provided")</dd></div>
                 <div><dt>Login account</dt><dd>@(_student.HasLoginAccount ? "Linked" : "Not linked")</dd></div>
-                <div><dt>Created (UTC)</dt><dd>@FormatDate(_student.CreatedAtUtc)</dd></div>
-                <div><dt>Last updated (UTC)</dt><dd>@(_student.UpdatedAtUtc.HasValue ? FormatDate(_student.UpdatedAtUtc.Value) : "Not updated yet")</dd></div>
+                <div><dt>Created</dt><dd>@FormatDate(_student.CreatedAtUtc)</dd></div>
+                <div><dt>Last updated</dt><dd>@(_student.UpdatedAtUtc.HasValue ? FormatDate(_student.UpdatedAtUtc.Value) : "Not updated yet")</dd></div>
             </dl>
             @if (!_confirming)
             {
@@ -249,5 +249,6 @@ else if (_student is not null)
         _confirming = false;
         _notice = restoring ? "Student restored successfully." : "Student archived successfully.";
     });
-    private static string FormatDate(DateTime value) => value.ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+    private static string FormatDate(DateTime utc) =>
+        ClassBridge.Client.Services.WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
 }

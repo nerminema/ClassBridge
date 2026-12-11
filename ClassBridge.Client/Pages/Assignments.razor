@@ -90,7 +90,7 @@ else if (_result is not null)
                     <tr>
                         <th scope="col">Title</th>
                         <th scope="col">Group</th>
-                        <th scope="col">Due date (UTC)</th>
+                        <th scope="col">Due date</th>
                         <th scope="col">Max score</th>
                         <th scope="col">Status</th>
                         <th scope="col">Actions</th>
@@ -105,7 +105,7 @@ else if (_result is not null)
                                 <a href="assignments/@assignment.Id">@assignment.Title</a>
                             </td>
                             <td>@GroupLabel(assignment.GroupId, assignment.GroupName)</td>
-                            <td>@assignment.DueAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@WorkspaceTime.Format(assignment.DueAtUtc)</td>
                             <td>@assignment.MaxScore.ToString("0.##")</td>
                             <td>
                                 @if (assignment.IsPublished)

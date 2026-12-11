@@ -579,12 +579,12 @@ public class ProfileModel : PageModel
     public sealed class DetailsInput
     {
         [Required(ErrorMessage = "Enter your phone number.")]
-        [Phone(ErrorMessage = "Enter a valid phone number.")]
+        [ClassBridge.Client.Contracts.PhoneNumber]
         [StringLength(30)]
         [Display(Name = "Phone number")]
         public string PhoneNumber { get; set; } = string.Empty;
 
-        [Phone(ErrorMessage = "Enter a valid phone number.")]
+        [ClassBridge.Client.Contracts.PhoneNumber]
         [StringLength(30)]
         [Display(Name = "Parent's phone number")]
         public string? ParentPhoneNumber { get; set; }
