@@ -66,8 +66,15 @@ else
 
     @if (_quiz.CanStart)
     {
+        var retake = _quiz.InProgressAttemptId is null && _quiz.Attempts.Count > 0;
+        @if (retake)
+        {
+            <div class="alert alert-info" role="status">
+                You haven't passed yet. Your next attempt is available until the quiz closes.
+            </div>
+        }
         <button type="button" class="btn btn-primary mb-3" disabled="@_busy" @onclick="StartAsync">
-            @(_busy ? "Opening..." : _quiz.InProgressAttemptId is not null ? "Continue your attempt" : "Start the quiz")
+            @(_busy ? "Opening..." : _quiz.InProgressAttemptId is not null ? "Continue your attempt" : retake ? "Retake quiz" : "Start the quiz")
         </button>
 
         @if (_quiz.InProgressAttemptId is null && _quiz.DurationMinutes > 0)

@@ -88,6 +88,11 @@ public class LoginModel : PageModel
 
     private string GetDestination(ClaimsPrincipal principal)
     {
+        if (principal.IsInRole(AppRoles.Teacher))
+        {
+            return "/teacher/dashboard";
+        }
+
         if (Url.IsLocalUrl(ReturnUrl))
         {
             return ReturnUrl!;
@@ -96,11 +101,6 @@ public class LoginModel : PageModel
         if (principal.IsInRole(AppRoles.Admin))
         {
             return "/admin";
-        }
-
-        if (principal.IsInRole(AppRoles.Teacher))
-        {
-            return "/teacher/dashboard";
         }
 
         if (principal.IsInRole(AppRoles.Assistant))

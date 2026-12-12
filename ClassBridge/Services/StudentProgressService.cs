@@ -178,7 +178,8 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             .Select(q => new
             {
                 q.Id, q.WorkspaceId, q.GroupId, q.Title, q.AvailableFromUtc, q.AvailableUntilUtc,
-                q.DurationMinutes, q.MaxAttempts, q.PassingPercent
+                q.DurationMinutes, q.MaxAttempts, q.PassingPercent,
+                HasQuestions = context.QuizQuestions.Any(question => question.QuizId == q.Id)
             })
             .ToListAsync();
 
@@ -186,11 +187,6 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
         var attempts = await context.QuizAttempts
             .AsNoTracking()
             .Where(t => quizIds.Contains(t.QuizId) && studentIds.Contains(t.StudentId))
-            .Select(t => new
-            {
-                t.Id, t.QuizId, t.Status, t.StartedAtUtc, t.SubmittedAtUtc, t.Score, t.MaxScore,
-                t.PassingPercent, t.PublishedAtUtc
-            })
             .ToListAsync();
 
         var quizItems = new List<StudentQuizListItem>();
@@ -275,9 +271,13 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                     StudentWorkStatus.Missed;
             }
 
+            item.CanRetake = !item.IsLocked && now >= from && !closed &&
+                q.HasQuestions && mine.Count > 0 &&
+                StudentWorkService.RetakeBlockReason(mine, q.MaxAttempts) is null;
+
             if (mine.Count > 0) group.QuizzesTaken++;
             else if (item.Status == StudentWorkStatus.Missed) group.QuizzesMissed++;
-            if (item.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress) group.QuizzesOpen++;
+            if (item.CanRetake || item.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress) group.QuizzesOpen++;
 
             quizItems.Add(item);
         }

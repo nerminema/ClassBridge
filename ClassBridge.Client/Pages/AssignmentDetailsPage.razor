@@ -50,13 +50,18 @@ else
             }
         </div>
 
-        <a href="assignments/@_assignment.Id/edit"
+        <div class="d-flex gap-2 flex-wrap">
+        <a href="/assignments/@_assignment.Id/submissions" class="btn btn-outline-primary">Submissions</a>
+        <a href="/assignments/@_assignment.Id/edit"
            class="btn btn-primary">
             Edit
         </a>
+        </div>
     </div>
 
     <dl class="row">
+        <dt class="col-sm-3">Assignment ID</dt>
+        <dd class="col-sm-9">@_assignment.Id</dd>
         <dt class="col-sm-3">Group</dt>
         <dd class="col-sm-9">
             @if (_assignment.GroupId is null)
@@ -100,9 +105,8 @@ else
     }
     else
     {
-        <div class="border rounded p-3 mb-4"
-             style="white-space: pre-wrap;">
-            @_assignment.Instructions
+        <div class="border rounded p-3 mb-4">
+            <AssignmentInstructions Instructions="@_assignment.Instructions" />
         </div>
     }
 

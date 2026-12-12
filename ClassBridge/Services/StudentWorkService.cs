@@ -342,6 +342,7 @@ public sealed class StudentWorkService
 
         // A new answer counts as handed in now, so it is late if the
         // deadline passed in the meantime.
+        submission.GoogleResponseKey = null;
         submission.ResponseText = responseText;
         submission.SubmittedAtUtc = now;
 
@@ -835,7 +836,7 @@ public sealed class StudentWorkService
             return "This quiz is not open yet.";
         }
 
-        if (now > quiz.AvailableUntilUtc)
+        if (now >= quiz.AvailableUntilUtc)
         {
             return "This quiz is closed.";
         }
@@ -845,7 +846,27 @@ public sealed class StudentWorkService
             return "This quiz has no questions yet.";
         }
 
-        if (quiz.MaxAttempts is { } max && attempts.Count >= max)
+        return RetakeBlockReason(attempts, quiz.MaxAttempts);
+    }
+
+    // A retake is an entitlement, not a running attempt. Only StartAttemptAsync
+    // consumes it. Never infer a result from an unpublished score.
+    internal static string? RetakeBlockReason(List<QuizAttempt> attempts, int? limit)
+    {
+        if (attempts.Count == 0) return null;
+
+        var waiting = false;
+        foreach (var attempt in attempts)
+        {
+            var passed = ToSummary(attempt, quizClosed: false).Passed;
+            if (passed == true) return "You have already passed this quiz.";
+            if (passed is null) waiting = true;
+        }
+
+        if (waiting)
+            return "Waiting for your published result before another attempt.";
+
+        if (limit is { } max && attempts.Count >= max)
         {
             return max == 1
                 ? "You have already taken this quiz."

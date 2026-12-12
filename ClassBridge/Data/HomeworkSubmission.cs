@@ -16,6 +16,7 @@ public class HomeworkSubmission
 
     public Student Student { get; set; } = null!;
 
+    public string? GoogleResponseKey { get; set; }
     public string ResponseText { get; set; } = string.Empty;
 
     public DateTime SubmittedAtUtc { get; set; }

@@ -1,0 +1,136 @@
+@page "/teacher/dashboard"
+@page "/teacher/assessments"
+@using Microsoft.AspNetCore.Authorization
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize(Roles = "Teacher")]
+@inject NavigationManager Navigation
+@inject IAssignmentGateway Assignments
+@inject IQuizGateway Quizzes
+@inject IStudentGateway Students
+
+<PageTitle>@Title · ClassBridge</PageTitle>
+<div class="teacher">
+    <header class="intro">
+        <div>
+            <a class="eyebrow" href="@(AssessmentsOnly ? "/teacher/dashboard" : "/teacher/assessments")">
+                @(AssessmentsOnly ? "← Teacher dashboard" : "Teaching workspace")
+            </a>
+            <h1>@Title</h1>
+        </div>
+        <div class="actions">
+            <a class="primary" href="/assignments/new">+ New assignment</a>
+            <a href="/quizzes/new">+ New quiz</a>
+        </div>
+    </header>
+    @if (!AssessmentsOnly)
+    {
+        <nav class="tiles" aria-label="Workspace overview">
+            <a href="/teacher/assessments" class="featured">
+                <PortalIcon Name="grades" Size="26" />
+                <strong>Assessments →</strong>
+                <span>Assignments, quizzes and grading</span>
+            </a>
+            <a href="/students"><PortalIcon Name="students" /><strong>@Count(studentCount)</strong>Students</a>
+            <a href="/assignments"><PortalIcon Name="homework" /><strong>@Count(work?.TotalCount)</strong>Assignments</a>
+            <a href="/quizzes"><PortalIcon Name="quiz" /><strong>@Count(tests?.TotalCount)</strong>Quizzes</a>
+        </nav>
+    }
+    <div class="section-title">
+        <h2>@(AssessmentsOnly ? "Review student work" : "Assessments")</h2>
+        @if (!AssessmentsOnly) { <a href="/teacher/assessments">All assessment tools →</a> }
+    </div>
+    @if (loading) { <p role="status">Loading your workspace…</p> }
+    else if (failed)
+    {
+        <p role="alert">Some data could not be loaded. <button class="btn btn-link" @onclick="Load">Try again</button></p>
+    }
+    <div class="panels">
+        <section>
+            <div class="line"><h3><a href="/assignments">Assignments</a></h3><a href="/assignments">View all →</a></div>
+            <p>Homework and Google Forms · Due dates in Cairo time</p>
+            @if (work?.TotalCount == 0) { <p>No assignments yet. <a href="/assignments/new">Create your first assignment</a></p> }
+            @foreach (var a in work?.Items.Take(Limit) ?? Enumerable.Empty<AssignmentListItem>())
+            {
+                <div class="line entry" @key="a.Id">
+                    <div>
+                        <a class="name" href="@($"/assignments/{a.Id}")">@a.Title</a>
+                        <small>#@a.Id · @(a.IsPublished ? "Published" : "Draft") · Due @WorkspaceTime.Format(a.DueAtUtc)</small>
+                    </div>
+                    <a href="@($"/assignments/{a.Id}/submissions")">Submissions</a>
+                </div>
+            }
+            <a class="foot" href="/assignments/new">+ Create assignment with Google Form</a>
+        </section>
+        <section>
+            <div class="line"><h3><a href="/quizzes">Quizzes</a></h3><a href="/quizzes">View all →</a></div>
+            <p>Questions, attempts and results</p>
+            @if (tests?.TotalCount == 0) { <p>No quizzes yet. <a href="/quizzes/new">Create your first quiz</a></p> }
+            @foreach (var q in tests?.Items.Take(Limit) ?? Enumerable.Empty<QuizListItem>())
+            {
+                <div class="line entry" @key="q.Id">
+                    <div>
+                        <a class="name" href="@($"/quizzes/{q.Id}/edit")">@q.Title</a>
+                        <small>@q.Status · @(q.GroupName ?? "All students")</small>
+                    </div>
+                    <a href="@($"/quizzes/{q.Id}/questions")">Questions</a>
+                    <a href="@($"/quizzes/{q.Id}/attempts")">Attempts</a>
+                </div>
+            }
+            <a class="foot" href="/quizzes/new">+ Create quiz</a>
+        </section>
+    </div>
+    <h2>Grades</h2>
+    <nav class="tools" aria-label="Grades">
+        <a href="/teacher/gradebook"><PortalIcon Name="grades" />Gradebook</a>
+        <a href="/teacher/grade-publication"><PortalIcon Name="announcement" />Publish grades</a>
+        <a href="/teacher/grade-revisions"><PortalIcon Name="approval" />Grade revisions</a>
+    </nav>
+    @if (!AssessmentsOnly)
+    {
+        <h2>Teaching and communication</h2>
+        <nav class="tools" aria-label="Teaching and communication">
+            @foreach (var link in Links)
+            {
+                <a href="@link.Path"><PortalIcon Name="@link.Icon" />@link.Title</a>
+            }
+        </nav>
+    }
+</div>
+
+@code {
+    private bool AssessmentsOnly => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').EndsWith("/teacher/assessments", StringComparison.OrdinalIgnoreCase);
+    private string Title => AssessmentsOnly ? "Assessments" : "Teacher dashboard";
+    private int Limit => AssessmentsOnly ? 10 : 3;
+    private bool loading, failed;
+    private int? studentCount;
+    private AssignmentListResponse? work;
+    private QuizListResponse? tests;
+    private static string Count(int? n) => n?.ToString() ?? "—";
+    private static readonly (string Title, string Path, string Icon)[] Links = [
+        ("Students", "/students", "students"), ("Teaching groups", "/groups", "groups"),
+        ("Parents", "/parents", "students"), ("Lessons and materials", "/lessons", "materials"),
+        ("Schedule", "/sessions", "calendar"), ("Attendance", "/attendance", "attendance"),
+        ("Announcements", "/announcements", "announcement"), ("Messages", "/conversations", "message"),
+        ("Notifications", "/notifications", "notification")
+    ];
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        failed = false;
+        try { work = await Assignments.GetAssignmentsAsync(null); }
+        catch (Exception) { work = null; failed = true; }
+        try { tests = await Quizzes.GetQuizzesAsync(null, null); }
+        catch (Exception) { tests = null; failed = true; }
+        if (!AssessmentsOnly)
+        {
+            try { studentCount = (await Students.GetStudentsAsync(null)).TotalCount; }
+            catch (Exception) { studentCount = null; failed = true; }
+        }
+        loading = false;
+    }
+}

@@ -46,21 +46,21 @@ public static class PortalNavigation
 
         new("Workspace", "Dashboard", "dashboard", null, Everyone, Everyone),
 
-        new("Administration", "Registration approvals", "approval", "/registration-approvals", Staff, NotBuilt),
         new("Administration", "Users and permissions", "students", "/users", Teacher, NotBuilt),
         new("Administration", "Students", "students", "/students", Teacher, Teacher),
         new("Administration", "Parents", "students", "/parents", Teacher, Teacher),
         new("Administration", "Parent links", "approval", "/parents/links", Teacher, Teacher),
-        new("Administration", "Staff and assignments", "students", "/staff", Teacher, Teacher),
+        new("Administration", "Staff", "students", "/staff", Teacher, Teacher),
         new("Administration", "Teaching groups", "groups", "/groups", Staff, Staff, ["/join"]),
         new("Administration", "Subjects", "materials", "/subjects", Teacher, Teacher),
         new("Administration", "Academic terms", "calendar", "/terms", Teacher, Teacher),
         new("Administration", "Academic schedule", "calendar", "/sessions", Staff, Teacher),
 
         new("Teaching", "Learning materials", "materials", "/lessons", Staff, Teacher),
-        new("Teaching", "Homework", "homework", "/assignments", Staff, Teacher),
+        new("Teaching", "Assessments", "grades", "/teacher/assessments", Teacher, Teacher),
+        new("Teaching", "Assignments", "homework", "/assignments", Staff, Teacher),
         new("Teaching", "Quizzes", "quiz", "/quizzes", Staff, Teacher, ["/attempts"]),
-        new("Teaching", "Attendance", "attendance", "/teacher/attendance", Staff, NotBuilt),
+        new("Teaching", "Attendance", "attendance", "/attendance", Staff, Staff),
         new("Teaching", "Gradebook", "grades", "/teacher/gradebook", Teacher, Teacher),
         new("Teaching", "Grade publication", "grades", "/teacher/grade-publication", Teacher, Teacher),
         new("Teaching", "Grade revisions", "grades", "/teacher/grade-revisions", Teacher, Teacher),
@@ -90,7 +90,6 @@ public static class PortalNavigation
         new("Settings", "Audit log", "approval", "/audit", Teacher, Teacher),
         new("Settings", "Archived records", "report", "/archive", Teacher, Teacher),
         new("Settings", "Workspace settings", "settings", "/settings", Teacher, NotBuilt),
-        new("Settings", "Google Forms", "quiz", "/settings/google-forms", Teacher, NotBuilt)
     ];
 
     public static IEnumerable<PortalNavigationItem> ForUser(ClaimsPrincipal user) =>

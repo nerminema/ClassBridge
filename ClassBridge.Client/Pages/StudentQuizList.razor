@@ -126,6 +126,10 @@ else
                                     {
                                         <a class="cb-button" href="@($"/student/attempts/{attemptId}")">Continue</a>
                                     }
+                                    else if (q.CanRetake)
+                                    {
+                                        <a class="cb-button" href="@($"/student/quizzes/{q.Id}")">Retake quiz</a>
+                                    }
                                     else if (!q.IsLocked && q.Status == StudentWorkStatus.Open)
                                     {
                                         <a class="cb-button" href="@($"/student/quizzes/{q.Id}")">Start</a>
@@ -170,7 +174,7 @@ else
     }
 
     private static bool IsOpen(StudentQuizListItem q) =>
-        q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress;
+        q.CanRetake || q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress;
 
     private static bool InTab(StudentQuizListItem q, string tab) => tab switch
     {
