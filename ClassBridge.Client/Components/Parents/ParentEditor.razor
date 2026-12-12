@@ -1,0 +1,53 @@
+@namespace ClassBridge.Client.Components.Parents
+@using ClassBridge.Client.Contracts
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+
+<EditForm Model="@Model" OnValidSubmit="SubmitAsync" FormName="ParentEditor">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+    <fieldset disabled="@Busy">
+        <legend class="visually-hidden">Parent details</legend>
+        <div class="cb-form-grid">
+            <div class="cb-field">
+                <label for="parent-name">Full name <span aria-hidden="true">*</span></label>
+                <InputText id="parent-name" @bind-Value="Model.FullName"
+                           maxlength="150" aria-required="true" autocomplete="off" />
+                <ValidationMessage For="@(() => Model.FullName)" />
+            </div>
+            <div class="cb-field">
+                <label for="parent-email">Email <span aria-hidden="true">*</span></label>
+                <InputText id="parent-email" type="email" @bind-Value="Model.Email"
+                           maxlength="256" aria-required="true" autocomplete="off"
+                           readonly="@(!EmailEditable)" />
+                <ValidationMessage For="@(() => Model.Email)" />
+                <small>@(EmailEditable
+                    ? "The parent signs in with this address. We email them a link to choose a password."
+                    : "The parent has activated the account, so only they can change the sign-in email.")</small>
+            </div>
+            <div class="cb-field">
+                <label for="parent-phone">Phone number <span aria-hidden="true">*</span></label>
+                <InputText id="parent-phone" type="tel" @bind-Value="Model.PhoneNumber"
+                           maxlength="30" aria-required="true" autocomplete="off" />
+                <ValidationMessage For="@(() => Model.PhoneNumber)" />
+                <small>Students who enter this number on their profile are matched to this parent.</small>
+            </div>
+            @ExtraFields
+        </div>
+        <div class="cb-toolbar mt-4">
+            <button type="submit" class="cb-button">@(Busy ? "Saving…" : SubmitLabel)</button>
+            <button type="button" class="cb-button is-secondary" @onclick="Cancel">Cancel</button>
+        </div>
+    </fieldset>
+</EditForm>
+
+@code {
+    [Parameter, EditorRequired] public SaveParentRequest Model { get; set; } = new();
+    [Parameter] public string SubmitLabel { get; set; } = "Save parent";
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool EmailEditable { get; set; } = true;
+    [Parameter] public RenderFragment? ExtraFields { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    private Task SubmitAsync() => Busy ? Task.CompletedTask : OnSave.InvokeAsync();
+}

@@ -1,0 +1,86 @@
+@page "/admin/providers"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Payment settings - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Payment settings" Section="Platform admin"
+                  Description="The ClassBridge fee taken from each payment, and the payment methods students can use." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_form is not null && _data is not null)
+{
+    <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <PortalPanel Title="Platform fee" Description="Taken from every new paid payment. Payments already made keep the fee they were charged.">
+            <div class="cb-field" style="max-width: 14rem">
+                <label class="form-label" for="fee-percent">Fee (%)</label>
+                <input id="fee-percent" class="form-control" type="number" min="0" max="50" step="0.5" @bind="_form.PlatformFeePercent" disabled="@Busy" />
+                <small class="text-muted">Between 0 and 50.</small>
+            </div>
+        </PortalPanel>
+
+        <PortalPanel Title="Payment methods"
+                     Description="Keys are encrypted before they are saved and are never shown again. Leave a key field empty to keep the saved one.">
+            <p class="cb-note is-warning">Payments currently run through the built-in test gateway. These keys are stored ready for when a real provider is connected.</p>
+            @foreach (var (provider, saved) in _form.Providers.Zip(_data.Providers))
+            {
+                <fieldset class="border rounded p-3 mb-3" @key="provider.MethodId">
+                    <legend class="float-none w-auto px-2 fs-6 fw-semibold">@saved.Label</legend>
+                    <div class="form-check form-switch mb-3">
+                        <input id="@($"enabled-{provider.MethodId}")" class="form-check-input" type="checkbox" @bind="provider.IsEnabled" disabled="@Busy" />
+                        <label class="form-check-label" for="@($"enabled-{provider.MethodId}")">Students can pay with @saved.Label</label>
+                    </div>
+                    <div class="cb-form-grid">
+                        <div class="cb-field">
+                            <label class="form-label" for="@($"merchant-{provider.MethodId}")">Merchant ID @(saved.HasMerchantId ? "(saved)" : "")</label>
+                            <input id="@($"merchant-{provider.MethodId}")" class="form-control" autocomplete="off" maxlength="500" @bind="provider.MerchantId" disabled="@Busy" />
+                        </div>
+                        <div class="cb-field">
+                            <label class="form-label" for="@($"api-{provider.MethodId}")">API key @(saved.HasApiKey ? "(saved)" : "")</label>
+                            <input id="@($"api-{provider.MethodId}")" class="form-control" type="password" autocomplete="new-password" maxlength="500" @bind="provider.ApiKey" disabled="@Busy" />
+                        </div>
+                        <div class="cb-field">
+                            <label class="form-label" for="@($"secret-{provider.MethodId}")">Secret key @(saved.HasSecretKey ? "(saved)" : "")</label>
+                            <input id="@($"secret-{provider.MethodId}")" class="form-control" type="password" autocomplete="new-password" maxlength="500" @bind="provider.SecretKey" disabled="@Busy" />
+                        </div>
+                    </div>
+                    @if (saved.UpdatedAtUtc is { } updated) { <small class="text-muted">Last changed @DateTimeText(updated)</small> }
+                </fieldset>
+            }
+        </PortalPanel>
+
+        <div class="cb-toolbar">
+            <button class="cb-button" type="submit" disabled="@Busy">Save payment settings</button>
+        </div>
+    </form>
+}
+
+@code {
+    private AdminProvidersResponse? _data;
+    private SaveProvidersRequest? _form;
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        _data = await Gateway.GetProvidersAsync();
+        _form = new SaveProvidersRequest
+        {
+            PlatformFeePercent = _data.PlatformFeePercent,
+            Providers = _data.Providers.Select(p => new SaveProviderRequest { MethodId = p.MethodId, IsEnabled = p.IsEnabled }).ToList()
+        };
+    }
+
+    private Task SaveAsync()
+    {
+        var request = _form!;
+        return ActAsync(() => Gateway.SaveProvidersAsync(request), LoadAsync);
+    }
+}

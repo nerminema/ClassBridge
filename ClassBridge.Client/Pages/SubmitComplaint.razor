@@ -1,0 +1,213 @@
+﻿@page "/complaints/new"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject IComplaintGateway ComplaintGateway
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>New complaint - ClassBridge</PageTitle>
+
+<p>
+    <a href="/complaints">&larr; Back to complaints</a>
+</p>
+
+<h1>New complaint</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else
+{
+    @if (_isTeacher)
+    {
+        <p class="text-muted">
+            Send a complaint to a parent, for example about their child.
+        </p>
+    }
+    else
+    {
+        <p class="text-muted">
+            Your complaint will be sent to your teacher.
+        </p>
+    }
+
+    @if (_submitError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_submitError
+        </div>
+    }
+
+    <EditForm Model="_request" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
+
+        @if (_isTeacher)
+        {
+            <div class="mb-3">
+                <label for="parent" class="form-label">Parent</label>
+
+                <InputSelect id="parent"
+                             class="form-select"
+                             @bind-Value="_request.RecipientUserId">
+                    <option value="">Select a parent...</option>
+
+                    @foreach (var parent in Parents)
+                    {
+                        <option value="@parent.UserId">
+                            @parent.Name@(parent.Detail is null ? "" : " - " + parent.Detail)
+                        </option>
+                    }
+                </InputSelect>
+            </div>
+
+            <div class="mb-3">
+                <label for="student" class="form-label">
+                    About student (optional)
+                </label>
+
+                <InputSelect id="student"
+                             class="form-select"
+                             @bind-Value="_request.AboutStudentUserId">
+                    <option value="">Not about a specific student</option>
+
+                    @foreach (var student in Students)
+                    {
+                        <option value="@student.UserId">
+                            @student.Name (@student.Detail)
+                        </option>
+                    }
+                </InputSelect>
+
+                <div class="form-text">
+                    The student must be linked to the selected parent.
+                </div>
+            </div>
+        }
+
+        <div class="mb-3">
+            <label for="subject" class="form-label">Subject</label>
+
+            <InputText id="subject"
+                       class="form-control"
+                       maxlength="@ComplaintLimits.MaxSubjectLength"
+                       @bind-Value="_request.Subject" />
+
+            <ValidationMessage For="() => _request.Subject" />
+        </div>
+
+        <div class="mb-3">
+            <label for="description" class="form-label">Description</label>
+
+            <InputTextArea id="description"
+                           class="form-control"
+                           rows="5"
+                           maxlength="@ComplaintLimits.MaxDescriptionLength"
+                           @bind-Value="_request.Description" />
+
+            <ValidationMessage For="() => _request.Description" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_submitting">
+            @(_submitting ? "Sending..." : "Send complaint")
+        </button>
+    </EditForm>
+}
+
+@code {
+    private readonly SubmitComplaintRequest _request = new();
+    private List<ConversationRecipient> _recipients = [];
+
+    private bool _isTeacher;
+    private bool _loading = true;
+    private bool _submitting;
+    private string? _error;
+    private string? _submitError;
+
+    private IEnumerable<ConversationRecipient> Parents =>
+        _recipients.Where(r => r.Role == "Parent");
+
+    private IEnumerable<ConversationRecipient> Students =>
+        _recipients.Where(r => r.Role == "Student");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            _isTeacher = state.User.IsInRole("Teacher");
+
+            if (_isTeacher)
+            {
+                _recipients = await ComplaintGateway.GetRecipientsAsync();
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You do not have access to complaints.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the form. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting)
+        {
+            return;
+        }
+
+        if (_isTeacher && string.IsNullOrWhiteSpace(_request.RecipientUserId))
+        {
+            _submitError = "Select a parent.";
+            return;
+        }
+
+        _submitting = true;
+        _submitError = null;
+
+        try
+        {
+            var complaint = await ComplaintGateway.SubmitComplaintAsync(_request);
+
+            Navigation.NavigateTo($"/complaints/{complaint.Id}");
+        }
+        catch (ValidationException exception)
+        {
+            _submitError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _submitError = "You are not allowed to submit complaints.";
+        }
+        catch (Exception)
+        {
+            _submitError = "Unable to send the complaint. Please try again.";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

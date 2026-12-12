@@ -1,0 +1,122 @@
+@using ClassBridge.Client.Contracts
+
+@* The payment plan part of the create-group and group-settings forms.
+   Must sit inside an EditForm whose model is the same SaveGroupRequest. *@
+
+<div class="mb-3">
+    <label for="plan" class="form-label">Payment plan</label>
+    <InputSelect id="plan" class="form-select" @bind-Value="Form.BillingInterval" @bind-Value:after="PlanChanged"
+                 aria-describedby="planHelp">
+        @foreach (var plan in BillingCycle.All)
+        {
+            <option value="@plan">@BillingCycle.Name(plan)</option>
+        }
+    </InputSelect>
+    <div id="planHelp" class="form-text">@PlanHelp</div>
+</div>
+
+@if (CurrentInterval is { } current && current != Form.BillingInterval)
+{
+    <div class="alert alert-warning small" role="status">@SwitchWarning(current)</div>
+}
+
+<div class="mb-3">
+    <label for="fee" class="form-label">@BillingCycle.FeeLabel(Form.BillingInterval)</label>
+    <InputNumber id="fee"
+                 class="form-control"
+                 min="@MinFee"
+                 step="1"
+                 @bind-Value="Form.JoinFeeEgp" />
+    <div class="form-text">
+        At least @MinFee.ToString("0") EGP.
+        @(CurrentInterval is null ? "" : "A new price applies to future payments only.")
+    </div>
+</div>
+
+@if (Form.BillingInterval == BillingInterval.Weekly)
+{
+    <div class="mb-3">
+        <label for="renewalDay" class="form-label">Renews every</label>
+        <InputSelect id="renewalDay" class="form-select" @bind-Value="Form.RenewalDay">
+            @for (var day = 1; day <= 7; day++)
+            {
+                <option value="@day">@BillingCycle.WeekdayName(day)</option>
+            }
+        </InputSelect>
+        <div class="form-text">Every student renews on this weekday, every week.</div>
+    </div>
+}
+else if (BillingCycle.IsRecurring(Form.BillingInterval))
+{
+    <div class="mb-3">
+        <label for="renewalDay" class="form-label">Renewal day of the month</label>
+        <InputSelect id="renewalDay" class="form-select" @bind-Value="Form.RenewalDay">
+            @for (var day = GroupPricing.MinRenewalDay; day <= GroupPricing.MaxRenewalDay; day++)
+            {
+                <option value="@day">@day</option>
+            }
+        </InputSelect>
+        <div class="form-text">
+            @(Form.BillingInterval switch
+            {
+                BillingInterval.Quarterly => "Payments cover until this day, three months on.",
+                BillingInterval.Yearly => "Payments cover until this day, a year on.",
+                _ => "Every student renews on this day, every month."
+            })
+            @if (NextRenewalUtc is { } next)
+            {
+                <span> Current cycle ends @next.ToString("d MMM yyyy").</span>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public SaveGroupRequest Form { get; set; } = default!;
+
+    // Settings only: the plan the group has now, to warn about a switch.
+    [Parameter] public BillingInterval? CurrentInterval { get; set; }
+
+    [Parameter] public DateTime? NextRenewalUtc { get; set; }
+
+    private decimal MinFee => Form.BillingInterval == BillingInterval.PerLesson
+        ? LessonPricing.MinPriceEgp
+        : GroupPricing.MinFeeEgp;
+
+    private void PlanChanged()
+    {
+        if (Form.BillingInterval == BillingInterval.Weekly && Form.RenewalDay > 7)
+        {
+            Form.RenewalDay = 1;
+        }
+
+        if (Form.JoinFeeEgp < MinFee)
+        {
+            Form.JoinFeeEgp = MinFee;
+        }
+    }
+
+    private string PlanHelp => Form.BillingInterval switch
+    {
+        BillingInterval.Weekly => "Students pay every week. Unpaid students are locked out until they renew.",
+        BillingInterval.Monthly => "Students pay every month. Unpaid students are locked out until they renew.",
+        BillingInterval.Quarterly => "Students pay every three months.",
+        BillingInterval.Yearly => "Students pay once a year.",
+        BillingInterval.OneTime => "Students pay once and keep access for good.",
+        BillingInterval.PerLesson => "Joining is free. Students buy each lesson; you can set a different price, or make one free, on the lesson itself.",
+        _ => ""
+    };
+
+    private string SwitchWarning(BillingInterval current) =>
+        (BillingCycle.IsRecurring(current), Form.BillingInterval) switch
+        {
+            (_, BillingInterval.PerLesson) =>
+                "All current students keep access to the group for free; they will pay for each lesson instead.",
+            (_, BillingInterval.OneTime) =>
+                "Students who are paid up now keep access for good. Students whose subscription ended pay the one-time fee to get back in.",
+            (false, _) =>
+                "Current students keep access until the end of the current cycle, then pay the new fee.",
+            _ =>
+                "What students already paid for stays valid; the new plan applies from their next payment."
+        };
+}

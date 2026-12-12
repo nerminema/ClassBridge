@@ -1,0 +1,147 @@
+@page "/admin/payouts"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Payouts - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Teacher payouts" Section="Platform admin"
+                  Description="What each group has earned after the ClassBridge fee, what has been paid to the teacher, and what is still due. Record a payout after you transfer the money." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_data is not null)
+{
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Due now" Value="@Egp(_data.Groups.Where(g => g.PayoutUnlocked).Sum(g => g.DueEgp))"
+                          Warning="@(_data.Groups.Any(g => g.PayoutUnlocked && g.DueEgp > 0))" />
+        <PortalMetricCard Label="Held (payout not unlocked yet)" Value="@Egp(_data.Groups.Where(g => !g.PayoutUnlocked).Sum(g => g.DueEgp))"
+                          Footnote="Unlocks once the group reaches its student goal" />
+        <PortalMetricCard Label="Paid out so far" Value="@Egp(_data.Groups.Sum(g => g.PaidOutEgp))" />
+        <PortalMetricCard Label="ClassBridge fees" Value="@Egp(_data.Groups.Sum(g => g.FeesEgp))" />
+    </div>
+
+    <PortalPanel Title="Group balances" Description="Only groups that have taken payments are listed.">
+        @if (_data.Groups.Count == 0)
+        {
+            <PortalEmptyState Icon="report" Title="No balances yet" Description="Groups appear here once students pay to join." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Group balances</caption>
+                    <thead><tr><th scope="col">Group</th><th scope="col">Teacher</th><th scope="col">Collected</th><th scope="col">Fees</th>
+                        <th scope="col">Paid out</th><th scope="col">Due</th><th scope="col"></th></tr></thead>
+                    <tbody>
+                        @foreach (var g in _data.Groups)
+                        {
+                            <tr @key="g.GroupId">
+                                <td>@g.GroupName</td>
+                                <td>@(g.OwnerName ?? "—") @if (!string.IsNullOrWhiteSpace(g.OwnerEmail)) { <div><small class="text-muted">@g.OwnerEmail</small></div> }</td>
+                                <td>@Egp(g.CollectedEgp)</td>
+                                <td>@Egp(g.FeesEgp)</td>
+                                <td>@Egp(g.PaidOutEgp)</td>
+                                <td>
+                                    <strong>@Egp(g.DueEgp)</strong>
+                                    @if (!g.PayoutUnlocked) { <div><PortalStatusBadge Text="Held" Tone="neutral" /></div> }
+                                </td>
+                                <td>
+                                    @if (g.PayoutUnlocked && g.DueEgp > 0)
+                                    { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => StartPayout(g)">Record payout</button> }
+                                </td>
+                            </tr>
+                            @if (_form is not null && _form.GroupId == g.GroupId)
+                            {
+                                <tr>
+                                    <td colspan="7">
+                                        <EditForm Model="_form" OnValidSubmit="SaveAsync" FormName="record-payout">
+                                            <DataAnnotationsValidator />
+                                            <div class="cb-form-grid">
+                                                <div class="cb-field">
+                                                    <label class="form-label" for="payout-amount">Amount (EGP), up to @Egp(g.DueEgp)</label>
+                                                    <InputNumber id="payout-amount" class="form-control" @bind-Value="_form.AmountEgp" step="0.01" />
+                                                    <ValidationMessage For="() => _form.AmountEgp" />
+                                                </div>
+                                                <div class="cb-field">
+                                                    <label class="form-label" for="payout-ref">Transfer reference</label>
+                                                    <InputText id="payout-ref" class="form-control" @bind-Value="_form.Reference" maxlength="100" />
+                                                </div>
+                                                <div class="cb-field">
+                                                    <label class="form-label" for="payout-note">Note</label>
+                                                    <InputText id="payout-note" class="form-control" @bind-Value="_form.Note" maxlength="300" />
+                                                </div>
+                                            </div>
+                                            <div class="cb-toolbar mt-2">
+                                                <button class="cb-button" type="submit" disabled="@Busy">Save payout</button>
+                                                <button class="cb-button is-secondary" type="button" @onclick="() => _form = null">Cancel</button>
+                                            </div>
+                                        </EditForm>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+
+    <PortalPanel Title="Payout history" Description="The latest 100 recorded payouts.">
+        @if (_data.History.Count == 0)
+        {
+            <p class="text-muted mb-0">No payouts recorded yet.</p>
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Payout history</caption>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Group</th><th scope="col">Amount</th><th scope="col">Reference</th><th scope="col">Note</th><th scope="col">Recorded by</th></tr></thead>
+                    <tbody>
+                        @foreach (var h in _data.History)
+                        {
+                            <tr @key="h.Id">
+                                <td>@DateTimeText(h.PaidAtUtc)</td>
+                                <td>@h.GroupName</td>
+                                <td>@Egp(h.AmountEgp)</td>
+                                <td>@(h.Reference ?? "—")</td>
+                                <td>@(h.Note ?? "—")</td>
+                                <td>@(h.PaidByEmail ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+}
+
+@code {
+    private AdminPayoutsResponse? _data;
+    private RecordPayoutRequest? _form;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => _data = await Gateway.GetPayoutsAsync());
+
+    private void StartPayout(AdminPayoutGroupItem group)
+    {
+        Notice = null;
+        _form = new RecordPayoutRequest { GroupId = group.GroupId, AmountEgp = group.DueEgp };
+    }
+
+    private Task SaveAsync()
+    {
+        var request = _form!;
+        return ActAsync(() => Gateway.RecordPayoutAsync(request), async () =>
+        {
+            _form = null;
+            _data = await Gateway.GetPayoutsAsync();
+        });
+    }
+}

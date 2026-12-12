@@ -1,0 +1,170 @@
+﻿@page "/attempts/{AttemptId:int}/review"
+
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IAttemptReviewGateway Gateway
+
+<PageTitle>Attempt review - ClassBridge</PageTitle>
+
+<h1>Attempt review</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_data is null)
+{
+    <div class="alert alert-warning">@(_error ?? "This attempt was not found.")</div>
+    <a href="quizzes" class="btn btn-outline-secondary">Back to quizzes</a>
+}
+else
+{
+    <a href="quizzes/@_data.QuizId/attempts" class="btn btn-sm btn-outline-secondary mb-3">Back to attempts</a>
+
+    <p>
+        <strong>@_data.QuizTitle</strong> - @_data.StudentName (@_data.StudentCode),
+        attempt @_data.AttemptNumber - @_data.Status
+    </p>
+
+    @if (_data.Score is { } score)
+    {
+        <div class="alert @(_data.Passed == true ? "alert-success" : "alert-danger")">
+            Score: @score.ToString("0.##") / @_data.MaxScore.ToString("0.##")
+            - @(_data.Passed == true ? "Passed" : "Failed")
+        </div>
+    }
+
+    @foreach (var answer in _data.Answers)
+    {
+        <div class="card mb-3" @key="answer.QuestionId">
+            <div class="card-body">
+                <p class="fw-bold" dir="auto">@answer.QuestionText</p>
+                <p class="mb-1">Student answer:</p>
+                <p dir="auto" style="white-space: pre-wrap;">@answer.StudentAnswer</p>
+                <p class="mb-1 text-success">Answer key:</p>
+                <p dir="auto" style="white-space: pre-wrap;">@answer.CorrectAnswer</p>
+
+                @if (answer.NeedsMark && _data.Status == AttemptStatus.AwaitingMarking)
+                {
+                    <label class="form-label">Marks (out of @answer.Points.ToString("0.##"))</label>
+                    <input type="number" step="any" min="0" class="form-control mb-2" @bind="answer.PointsAwarded" />
+                    <label class="form-label">Feedback</label>
+                    <textarea class="form-control" maxlength="4000" dir="auto" @bind="answer.Feedback"></textarea>
+                }
+                else
+                {
+                    <p class="mb-0">
+                        Marks: @(answer.PointsAwarded?.ToString("0.##") ?? "-") / @answer.Points.ToString("0.##")
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(answer.Feedback))
+                    {
+                        <p class="mb-0" dir="auto">Feedback: @answer.Feedback</p>
+                    }
+                }
+            </div>
+        </div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    @if (_message is not null)
+    {
+        <div class="alert alert-info">@_message</div>
+    }
+
+    @if (_data.Status == AttemptStatus.AwaitingMarking)
+    {
+        <button type="button" class="btn btn-primary mb-4" disabled="@_saving" @onclick="SaveAsync">
+            @(_saving ? "Saving..." : "Save marks")
+        </button>
+    }
+}
+
+@code {
+    [Parameter]
+    public int AttemptId { get; set; }
+
+    private AttemptReviewDetails? _data;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _data = null;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            _data = await Gateway.GetAsync(AttemptId);
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the attempt.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _data is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            var request = new SaveMarksRequest
+            {
+                Marks = _data.Answers
+                    .Where(a => a.NeedsMark)
+                    .Select(a => new AnswerMark
+                    {
+                        QuestionId = a.QuestionId,
+                        Points = a.PointsAwarded,
+                        Feedback = a.Feedback
+                    })
+                    .ToList()
+            };
+
+            _data = await Gateway.SaveAsync(AttemptId, request);
+
+            if (_data is not null)
+            {
+                _message = _data.Status == AttemptStatus.Graded
+                    ? "Marking completed."
+                    : "Saved. Some answers still need marks.";
+            }
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the marks.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

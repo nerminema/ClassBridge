@@ -1,0 +1,224 @@
+﻿@page "/messaging-limits"
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@attribute [Authorize(Roles = "Teacher")]
+@inject IMessagingLimitGateway Gateway
+
+<PageTitle>Messaging limits</PageTitle>
+
+<h1 class="h3 mb-1">Messaging limits</h1>
+<p class="text-muted">
+    Students and parents can send a limited number of messages per day.
+    The count resets at midnight (Cairo time). Teachers have no limit.
+    A limit of 0 turns messaging off for that user.
+</p>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-success" role="status">@message</div>
+}
+
+@if (loading)
+{
+    <p class="text-muted">Loading...</p>
+}
+else if (settings is not null)
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <h2 class="h5">Default daily limit</h2>
+            <p class="text-muted mb-2">Applies to everyone who has no exception below.</p>
+            <div class="d-flex gap-2 align-items-end" style="max-width: 360px">
+                <div class="flex-grow-1">
+                    <label class="form-label" for="default">Messages per day</label>
+                    <input id="default" type="number" min="1" max="@MessagingLimitDefaults.MaxDailyLimit"
+                           class="form-control" @bind="defaultInput" disabled="@saving" />
+                </div>
+                <button class="btn btn-primary" @onclick="SaveDefaultAsync" disabled="@saving">Save</button>
+            </div>
+        </div>
+    </div>
+
+    @if (settings.Users.Count == 0)
+    {
+        <div class="alert alert-info">There are no students or linked parents with accounts yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th class="text-center">Sent today</th>
+                        <th>Daily limit</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in settings.Users)
+                    {
+                        var current = row;
+                        <tr>
+                            <td>
+                                @row.Name
+                                @if (!string.IsNullOrEmpty(row.Detail))
+                                {
+                                    <div class="small text-muted">@row.Detail</div>
+                                }
+                            </td>
+                            <td>@row.Role</td>
+                            <td class="text-center">
+                                <span class="@(row.SentToday >= row.DailyLimit ? "text-danger fw-bold" : null)">
+                                    @row.SentToday
+                                </span>
+                            </td>
+                            <td style="max-width: 160px">
+                                <input type="number" min="0" max="@MessagingLimitDefaults.MaxDailyLimit"
+                                       class="form-control form-control-sm"
+                                       value="@ValueFor(row)"
+                                       @onchange="e => OnLimitChanged(current.UserId, e)"
+                                       disabled="@saving" />
+                                @if (row.HasException)
+                                {
+                                    <span class="badge bg-info text-dark mt-1">Exception</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-outline-primary"
+                                        @onclick="() => SaveUserAsync(current)"
+                                        disabled="@(saving || !IsChanged(current))">
+                                    Save
+                                </button>
+                                @if (row.HasException)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary"
+                                            @onclick="() => ResetUserAsync(current)"
+                                            disabled="@saving">
+                                        Use default
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private MessagingLimitSettings? settings;
+    private readonly Dictionary<string, int> pending = [];
+    private int defaultInput;
+    private bool loading = true;
+    private bool saving;
+    private string? error;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            settings = await Gateway.GetSettingsAsync();
+            defaultInput = settings.DefaultLimit;
+            pending.Clear();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "Only teachers can manage messaging limits.";
+        }
+        catch (Exception)
+        {
+            error = "Unable to load messaging limits. Please try again.";
+        }
+    }
+
+    private int ValueFor(MessagingLimitUserRow row) =>
+        pending.TryGetValue(row.UserId, out var value) ? value : row.DailyLimit;
+
+    private bool IsChanged(MessagingLimitUserRow row) =>
+        pending.TryGetValue(row.UserId, out var value) && value != row.DailyLimit;
+
+    private void OnLimitChanged(string userId, ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var value))
+        {
+            pending[userId] = value;
+        }
+    }
+
+    private async Task SaveDefaultAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Gateway.SetDefaultAsync(defaultInput);
+            message = "Default limit saved.";
+        });
+    }
+
+    private async Task SaveUserAsync(MessagingLimitUserRow row)
+    {
+        await RunAsync(async () =>
+        {
+            await Gateway.SetUserLimitAsync(row.UserId, ValueFor(row));
+            message = $"Limit saved for {row.Name}.";
+        });
+    }
+
+    private async Task ResetUserAsync(MessagingLimitUserRow row)
+    {
+        await RunAsync(async () =>
+        {
+            await Gateway.RemoveUserLimitAsync(row.UserId);
+            message = $"{row.Name} now follows the default limit.";
+        });
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        saving = true;
+        error = null;
+        message = null;
+
+        try
+        {
+            await action();
+            await LoadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "Only teachers can manage messaging limits.";
+        }
+        catch (KeyNotFoundException)
+        {
+            error = "This user was not found.";
+        }
+        catch (Exception)
+        {
+            error = "Unable to save. Please try again.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

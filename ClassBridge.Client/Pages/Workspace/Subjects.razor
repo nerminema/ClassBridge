@@ -1,0 +1,133 @@
+@page "/subjects"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Subjects - ClassBridge</PageTitle>
+<PortalPageHeader Title="Subjects" Section="Core data"
+                  Description="The subjects you teach. Tag each group with one so groups are easy to find and filter." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+<PortalPanel Title="@(_editingId is null ? "Add a subject" : "Edit subject")">
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="row g-2 align-items-end" style="max-width: 44rem">
+        <DataAnnotationsValidator />
+        <div class="col-12 col-sm-6">
+            <label class="form-label" for="subject-name">Name</label>
+            <InputText id="subject-name" class="form-control" maxlength="100" placeholder="e.g. Mathematics" @bind-Value="_form.Name" />
+            <ValidationMessage For="() => _form.Name" class="text-danger small" />
+        </div>
+        <div class="col-6 col-sm-3">
+            <label class="form-label" for="subject-code">Code (optional)</label>
+            <InputText id="subject-code" class="form-control" maxlength="20" placeholder="MATH" @bind-Value="_form.Code" />
+        </div>
+        <div class="col-6 col-sm-3 d-flex gap-2">
+            <button class="cb-button" type="submit" disabled="@Busy">@(_editingId is null ? "Add" : "Save")</button>
+            @if (_editingId is not null)
+            { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="CancelEdit">Cancel</button> }
+        </div>
+    </EditForm>
+</PortalPanel>
+
+<PortalPanel Title="All subjects">
+    <Actions>
+        <label class="d-flex align-items-center gap-2 text-nowrap small">
+            <input type="checkbox" checked="@_showArchived" @onchange="ToggleArchivedAsync" disabled="@Busy" />
+            Show archived
+        </label>
+    </Actions>
+    <ChildContent>
+        @if (_subjects is null)
+        { <p role="status">Loading subjects…</p> }
+        else if (_subjects.Count == 0)
+        { <PortalEmptyState Icon="materials" Title="No subjects yet" Description="Add the subjects you teach above." /> }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Subjects</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col">Groups</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in _subjects)
+                        {
+                            <tr @key="s.Id">
+                                <td>@s.Name</td>
+                                <td>@(s.Code ?? "—")</td>
+                                <td>@s.GroupCount</td>
+                                <td><PortalStatusBadge Text="@(s.IsArchived ? "Archived" : "Active")" Tone="@(s.IsArchived ? "neutral" : "success")" /></td>
+                                <td>
+                                    <div class="cb-toolbar">
+                                        @if (!s.IsArchived)
+                                        {
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => Edit(s)">Edit</button>
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => SetArchivedAsync(s, true)">Archive</button>
+                                        }
+                                        else
+                                        { <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => SetArchivedAsync(s, false)">Restore</button> }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="small text-muted mt-2 mb-0">Archiving a subject keeps it on the groups that already use it, but it can no longer be picked for other groups.</p>
+        }
+    </ChildContent>
+</PortalPanel>
+
+@code {
+    private List<SubjectItem>? _subjects;
+    private SaveSubjectRequest _form = new();
+    private int? _editingId;
+    private bool _showArchived;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () => _subjects = await Gateway.GetSubjectsAsync(_showArchived));
+
+    private Task ToggleArchivedAsync(ChangeEventArgs args)
+    {
+        _showArchived = args.Value is true;
+        return LoadAsync();
+    }
+
+    private void Edit(SubjectItem subject)
+    {
+        _editingId = subject.Id;
+        _form = new SaveSubjectRequest { Name = subject.Name, Code = subject.Code };
+        Notice = null;
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        _form = new SaveSubjectRequest();
+    }
+
+    private async Task SaveAsync()
+    {
+        var adding = _editingId is null;
+        if (await RunAsync(async () => await Gateway.SaveSubjectAsync(_editingId, _form)))
+        {
+            Notice = adding ? $"Subject \"{_form.Name}\" added." : "Subject saved.";
+            CancelEdit();
+            await LoadAsync();
+        }
+    }
+
+    private async Task SetArchivedAsync(SubjectItem subject, bool archived)
+    {
+        if (await RunAsync(() => Gateway.SetSubjectArchivedAsync(subject.Id, archived)))
+        {
+            Notice = archived ? $"\"{subject.Name}\" archived." : $"\"{subject.Name}\" restored.";
+            await LoadAsync();
+        }
+    }
+}

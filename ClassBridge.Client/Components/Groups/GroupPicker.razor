@@ -1,0 +1,98 @@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+
+@inject IGroupGateway GroupGateway
+
+@* A drop-down of the teacher's active groups. Works inside and outside
+   an EditForm. Value is null when "EmptyLabel" is chosen. *@
+
+<select id="@InputId"
+        class="form-select"
+        value="@(Value?.ToString() ?? string.Empty)"
+        @onchange="OnChangedAsync"
+        disabled="@(Disabled || _loading)">
+    @if (!string.IsNullOrEmpty(EmptyLabel))
+    {
+        <option value="">@EmptyLabel</option>
+    }
+    else if (Value is null)
+    {
+        <option value="" disabled>Select a group</option>
+    }
+
+    @foreach (var group in _groups)
+    {
+        <option value="@group.Id">@group.Name</option>
+    }
+
+    @* Keep a value that is no longer in the list (archived group) visible. *@
+    @if (Value is { } current && _groups.All(group => group.Id != current) && !_loading)
+    {
+        <option value="@current">Group #@current (archived)</option>
+    }
+</select>
+
+@if (_error is not null)
+{
+    <div class="form-text text-danger">@_error</div>
+}
+else if (!_loading && _groups.Count == 0 && ShowCreateHint)
+{
+    <div class="form-text">
+        You have no groups yet. <a href="/groups/new">Create a group</a> first.
+    </div>
+}
+
+@code {
+    [Parameter] public int? Value { get; set; }
+
+    [Parameter] public EventCallback<int?> ValueChanged { get; set; }
+
+    // Label of the "no group" choice, e.g. "All groups". Leave empty when
+    // a group must be chosen.
+    [Parameter] public string? EmptyLabel { get; set; }
+
+    [Parameter] public string InputId { get; set; } = "group";
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public bool ShowCreateHint { get; set; } = true;
+
+    private List<GroupOption> _groups = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _groups = await GroupGateway.GetOptionsAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load your groups.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task OnChangedAsync(ChangeEventArgs args)
+    {
+        int? value = int.TryParse(args.Value?.ToString(), out var id) && id > 0
+            ? id
+            : null;
+
+        Value = value;
+
+        return ValueChanged.InvokeAsync(value);
+    }
+
+    // Name of a group id, for list pages that show the group column.
+    public static string NameOf(IEnumerable<GroupOption> groups, int? id) =>
+        id is null
+            ? "All groups"
+            : groups.FirstOrDefault(group => group.Id == id)?.Name
+              ?? $"Group #{id}";
+}

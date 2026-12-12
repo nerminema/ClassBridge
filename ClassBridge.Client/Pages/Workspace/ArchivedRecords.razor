@@ -1,0 +1,125 @@
+@page "/archive"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+@inject IJSRuntime JS
+
+<PageTitle>Archived records - ClassBridge</PageTitle>
+<PortalPageHeader Title="Archived records" Section="Settings"
+                  Description="Everything archived in your workspace, in one place. Nothing here was deleted: restore a record to bring it back." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+<PortalPanel Title="Archive">
+    <form class="cb-toolbar flex-wrap mb-3" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="archive-search">Search</label>
+        <input id="archive-search" class="form-control" type="search" maxlength="100" style="max-width: 20rem"
+               placeholder="Name, title, code or group" @bind="_search" disabled="@Busy" />
+        <button class="cb-button" type="submit" disabled="@Busy">Search</button>
+    </form>
+
+    <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Record type">
+        <button type="button" class="btn btn-sm @(_type is null ? "btn-primary" : "btn-outline-secondary")"
+                disabled="@Busy" @onclick="() => ChangeTypeAsync(null)">
+            All <span class="badge bg-light text-dark ms-1">@(_result?.Counts.Values.Sum() ?? 0)</span>
+        </button>
+        @foreach (var t in ArchivedRecordType.All)
+        {
+            var count = _result?.Counts.GetValueOrDefault(t) ?? 0;
+            if (count == 0 && _type != t) continue;
+            <button type="button" class="btn btn-sm @(_type == t ? "btn-primary" : "btn-outline-secondary")"
+                    disabled="@Busy" @onclick="() => ChangeTypeAsync(t)">
+                @Plural(t) <span class="badge bg-light text-dark ms-1">@count</span>
+            </button>
+        }
+    </div>
+
+    @if (_result is null)
+    { <p role="status">Loading…</p> }
+    else if (_result.Items.Count == 0)
+    {
+        <PortalEmptyState Icon="materials" Title="Nothing archived"
+                          Description="@(string.IsNullOrWhiteSpace(_search) && _type is null ? "Archived students, groups, announcements, subjects and terms appear here." : "No archived record matches your search.")" />
+    }
+    else
+    {
+        <div class="cb-table-wrap">
+            <table class="cb-table">
+                <caption class="visually-hidden">Archived records</caption>
+                <thead><tr><th scope="col">Type</th><th scope="col">Record</th><th scope="col">Last changed</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var r in _result.Items)
+                    {
+                        <tr @key="r.Type + r.Id">
+                            <td><PortalStatusBadge Text="@r.Type" Tone="neutral" /></td>
+                            <td>
+                                @if (r.Link is not null) { <a href="@r.Link">@r.Title</a> } else { <span>@r.Title</span> }
+                                @if (r.Detail is not null) { <small class="text-muted d-block">@r.Detail</small> }
+                            </td>
+                            <td class="text-nowrap">@(r.ChangedAtUtc is { } at ? DateTimeText(at) : "—")</td>
+                            <td>
+                                <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => RestoreAsync(r)">Restore</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (_result.TotalCount > _result.PageSize)
+        {
+            <nav class="cb-toolbar mt-3" aria-label="Archive pages">
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+            </nav>
+        }
+    }
+</PortalPanel>
+
+@code {
+    private string? _search;
+    private string? _type;
+    private ArchivedRecordsResponse? _result;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private Task LoadAsync(int page) => RunAsync(async () =>
+    {
+        _result = await Gateway.GetArchivedAsync(_search, _type, page);
+        // The last item of the last page was just restored: step back a page.
+        if (_result.Items.Count == 0 && page > 1)
+            _result = await Gateway.GetArchivedAsync(_search, _type, Pages(_result.TotalCount, _result.PageSize));
+    });
+
+    private Task ChangeTypeAsync(string? type)
+    {
+        _type = type;
+        Notice = null;
+        return LoadAsync(1);
+    }
+
+    private async Task RestoreAsync(ArchivedRecordItem record)
+    {
+        var warning = record.Type == ArchivedRecordType.Group
+            ? " Its members get access again."
+            : "";
+        if (!await JS.InvokeAsync<bool>("confirm", $"Restore {record.Type.ToLowerInvariant()} \"{record.Title}\"?{warning}")) return;
+
+        if (await RunAsync(() => Gateway.RestoreAsync(record.Type, record.Id)))
+        {
+            Notice = $"\"{record.Title}\" restored.";
+            await LoadAsync(_result?.Page ?? 1);
+        }
+    }
+
+    private static string Plural(string type) => type switch
+    {
+        ArchivedRecordType.Assignment => "Homework",
+        _ => type + "s"
+    };
+}

@@ -1,0 +1,82 @@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+
+@* Time left in the current billing cycle: a students' own paid period, or
+   the group's monthly cycle for the teacher. *@
+
+<div class="cb-billing @(Compact ? "is-compact" : "") @ToneClass" role="group" aria-label="@AriaLabel">
+    <div class="cb-billing-head">
+        <span class="cb-billing-title">@Title</span>
+        <span class="cb-billing-left">@LeftText</span>
+    </div>
+    <div class="progress" role="progressbar" aria-label="@AriaLabel"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+        <div class="progress-bar" style="width: @Percent%"></div>
+    </div>
+    @if (!Compact || !string.IsNullOrEmpty(Footnote))
+    {
+        <div class="cb-billing-foot">
+            @if (!Compact)
+            {
+                <span>@(Lapsed ? "Was due" : "Next billing"): @WorkspaceTime.ToLocal(End).ToString("ddd d MMM yyyy, HH:mm")</span>
+            }
+            @if (!string.IsNullOrEmpty(Footnote))
+            {
+                <span>@Footnote</span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    // End of the cycle: the student's PaidUntilUtc or the group's next renewal.
+    [Parameter, EditorRequired] public DateTime End { get; set; }
+
+    [Parameter] public BillingInterval Interval { get; set; } = BillingInterval.Monthly;
+
+    [Parameter] public string Title { get; set; } = "Billing cycle";
+
+    [Parameter] public string? Footnote { get; set; }
+
+    [Parameter] public bool Compact { get; set; }
+
+    private DateTime Now => DateTime.UtcNow;
+
+    private bool Lapsed => End <= Now;
+
+    private TimeSpan Left => End - Now;
+
+    private int Percent
+    {
+        get
+        {
+            if (Lapsed) return 100;
+            var start = BillingCycle.StartOf(Interval, End);
+            var total = (End - start).TotalSeconds;
+            var used = (Now - start).TotalSeconds;
+            return total <= 0 ? 100 : (int)Math.Clamp(Math.Round(used / total * 100), 0, 100);
+        }
+    }
+
+    private string ToneClass =>
+        Lapsed ? "is-overdue" :
+        Left.TotalDays <= 1 ? "is-urgent" :
+        Left.TotalDays <= BillingCycle.ReminderDaysFor(Interval) ? "is-soon" : "is-ok";
+
+    private string LeftText
+    {
+        get
+        {
+            if (Lapsed)
+            {
+                var ago = Now - End;
+                return ago.TotalDays >= 1 ? $"Overdue by {(int)ago.TotalDays} day(s)" : "Payment due now";
+            }
+            if (Left.TotalDays >= 2) return $"{(int)Left.TotalDays} days left";
+            if (Left.TotalHours >= 1) return $"{(int)Left.TotalHours} h {Left.Minutes} min left";
+            return $"{Math.Max(1, Left.Minutes)} min left";
+        }
+    }
+
+    private string AriaLabel => $"{Title}: {LeftText}";
+}

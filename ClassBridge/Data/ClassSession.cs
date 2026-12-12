@@ -14,8 +14,11 @@ public class ClassSession
 
     public Workspace Workspace { get; set; } = null!;
 
-    // Temporary: no foreign key until the Groups table exists.
-    public int GroupId { get; set; }
+    // The group that attends the session. Null only for sessions created
+    // before groups existed.
+    public int? GroupId { get; set; }
+
+    public Group? Group { get; set; }
 
     public string Title { get; set; } = string.Empty;
 

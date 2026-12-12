@@ -1,0 +1,24 @@
+@namespace ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+
+@if (User.IsDisabled)
+{
+    <PortalStatusBadge Text="Disabled" Tone="danger" />
+}
+else if (User.IsLockedOut)
+{
+    <PortalStatusBadge Text="Locked out" Tone="warning" />
+}
+else
+{
+    <PortalStatusBadge Text="Active" Tone="success" />
+}
+@if (User.Roles.Contains("Admin"))
+{
+    <PortalStatusBadge Text="Admin" Tone="info" />
+}
+
+@code {
+    [Parameter, EditorRequired] public AdminUserListItem User { get; set; } = default!;
+}

@@ -2,6 +2,7 @@ using ClassBridge.Components;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using ClassBridge.Services;
+using ClassBridge.Services.Payments;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using ClassBridge.Client.Services;
@@ -16,6 +17,9 @@ builder.Services
 
 // Razor Pages and API controllers.
 builder.Services.AddRazorPages();
+builder.Services.AddSingleton<
+    Microsoft.AspNetCore.Mvc.DataAnnotations.IValidationAttributeAdapterProvider,
+    PatternClientValidation>();
 builder.Services
     .AddControllers()
     .AddApplicationPart(
@@ -65,26 +69,97 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 
+// Re-check the security stamp every minute, so an account an admin
+// disables (or whose role changes) is signed out quickly.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.FromMinutes(1));
+
 // Authorization.
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
-
-// Application services.
-builder.Services.AddScoped<StudentService>();
 
 // Antiforgery header for API requests.
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
 });
+
+// Application services.
+builder.Services.AddScoped<GroupService>();
+// Swap FakePaymentGateway for a real provider before going live.
+builder.Services.AddScoped<IPaymentGateway, FakePaymentGateway>();
+builder.Services.AddScoped<GroupJoinService>();
+// Uploaded files (materials, homework, profile pictures) live in the database.
+builder.Services.AddSingleton<DbFileStore>();
+builder.Services.AddSingleton<HomeworkFileStorage>();
+builder.Services.AddHostedService<StoredFileImporter>();
+builder.Services.AddScoped<QuizResultsService>();
+builder.Services.AddHostedService<QuizResultsPublisher>();
+builder.Services.AddHostedService<SubscriptionReminderService>();
+builder.Services.AddScoped<StudentWorkService>();
+builder.Services.AddScoped<StudentProgressService>();
+builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();
+builder.Services.AddScoped<IGroupGateway, ServerGroupGateway>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
+builder.Services.AddScoped<WorkspaceService>();
+builder.Services.AddScoped<IWorkspaceGateway, ServerWorkspaceGateway>();
+builder.Services.AddScoped<ParentService>();
+builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
+builder.Services.AddScoped<AssignmentService>();
+builder.Services.AddScoped<IAssignmentGateway, ServerAssignmentGateway>();
+builder.Services.AddScoped<SubmissionService>();
+builder.Services.AddScoped<ISubmissionGateway, ServerSubmissionGateway>();
+builder.Services.AddScoped<QuizService>();
+builder.Services.AddScoped<IQuizGateway, ServerQuizGateway>();
+builder.Services.AddScoped<QuizQuestionService>();
+builder.Services.AddScoped<IQuizQuestionGateway, ServerQuizQuestionGateway>();
+builder.Services.AddScoped<QuizAttemptService>();
+builder.Services.AddScoped<IQuizAttemptGateway, ServerQuizAttemptGateway>();
+builder.Services.AddScoped<QuestionBankService>();
+builder.Services.AddScoped<IQuestionBankGateway, ServerQuestionBankGateway>();
+builder.Services.AddScoped<QuestionBankImportService>();
+builder.Services.AddScoped<IQuestionBankImportGateway, ServerQuestionBankImportGateway>();
+builder.Services.AddScoped<AttemptReviewService>();
+builder.Services.AddScoped<IAttemptReviewGateway, ServerAttemptReviewGateway>();
+builder.Services.AddScoped<GradebookService>();
+builder.Services.AddScoped<IGradebookGateway, ServerGradebookGateway>();
+builder.Services.AddScoped<GradePublishService>();
+builder.Services.AddScoped<IGradePublishGateway, ServerGradePublishGateway>();
+builder.Services.AddScoped<GradeRevisionService>();
+builder.Services.AddScoped<IGradeRevisionGateway, ServerGradeRevisionGateway>();
+builder.Services.AddScoped<QuizPublishService>();
+builder.Services.AddScoped<IQuizPublishGateway, ServerQuizPublishGateway>();
 builder.Services.AddScoped<SessionService>();
-builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ISessionGateway, ServerSessionGateway>();
+builder.Services.AddScoped<LessonService>();
 builder.Services.AddScoped<ILessonGateway, ServerLessonGateway>();
-// Build after registering all services.
+builder.Services.AddScoped<MaterialService>();
+builder.Services.AddScoped<IMaterialGateway, ServerMaterialGateway>();
+builder.Services.AddScoped<AnnouncementService>();
+builder.Services.AddScoped<IAnnouncementGateway, ServerAnnouncementGateway>();
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<INotificationGateway, ServerNotificationGateway>();
+builder.Services.AddScoped<NotificationPreferenceService>();
+builder.Services.AddScoped<INotificationPreferenceGateway, ServerNotificationPreferenceGateway>();
+builder.Services.AddScoped<NotificationEmailSender>();
+builder.Services.AddScoped<NotificationDeliveryService>();
+builder.Services.AddScoped<INotificationDeliveryGateway, ServerNotificationDeliveryGateway>();
+builder.Services.AddScoped<ConversationService>();
+builder.Services.AddScoped<IConversationGateway, ServerConversationGateway>();
+builder.Services.AddScoped<ComplaintService>();
+builder.Services.AddScoped<IComplaintGateway, ServerComplaintGateway>();
+builder.Services.AddScoped<AttendanceService>();
+builder.Services.AddScoped<IAttendanceGateway, ServerAttendanceGateway>();
+builder.Services.AddScoped<MessagingLimitService>();
+builder.Services.AddScoped<IMessagingLimitGateway, ServerMessagingLimitGateway>();
+
+// Email sending.
 builder.Services.AddClassBridgeEmail(builder.Configuration);
+
+// Build after registering all services.
 var app = builder.Build();
 
 // Development seed data.
@@ -181,6 +256,60 @@ app.MapControllers();
 
 // Map account pages.
 app.MapRazorPages();
+
+// Serve profile pictures to signed-in users only (bytes are in the database).
+app.MapGet("/profile-pictures/{fileName}", (
+    string fileName,
+    HttpContext http,
+    DbFileStore files) =>
+{
+    // Only names we generate ourselves are allowed (blocks path tricks).
+    if (!System.Text.RegularExpressions.Regex.IsMatch(
+            fileName, @"^[a-f0-9]{32}\.(jpg|png|webp)$"))
+    {
+        return Results.NotFound();
+    }
+
+    var stream = files.Open(ProfilePictureStorage.Key(fileName));
+
+    if (stream is null)
+    {
+        return Results.NotFound();
+    }
+
+    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    http.Response.Headers.CacheControl = "private, max-age=86400";
+
+    return Results.File(stream, ProfilePictureStorage.ContentType(fileName));
+})
+.RequireAuthorization();
+
+// The signed-in user's own picture (used by the top-bar avatar).
+app.MapGet("/profile-pictures/me", async (
+    HttpContext http,
+    UserManager<ApplicationUser> userManager,
+    DbFileStore files) =>
+{
+    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+    // Re-check on every load so a new picture shows up straight away.
+    http.Response.Headers.CacheControl = "private, no-cache";
+
+    var user = await userManager.GetUserAsync(http.User);
+    var fileName = user?.ProfilePictureFileName;
+
+    if (!string.IsNullOrEmpty(fileName) &&
+        files.Open(ProfilePictureStorage.Key(fileName)) is { } stream)
+    {
+        return Results.File(stream, ProfilePictureStorage.ContentType(fileName));
+    }
+
+    // No picture: return an empty transparent image so the initials show through.
+    return Results.Content(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>",
+        "image/svg+xml");
+})
+.RequireAuthorization();
 
 // Map Blazor components.
 app.MapRazorComponents<App>()

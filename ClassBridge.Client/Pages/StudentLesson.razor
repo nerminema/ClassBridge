@@ -1,0 +1,193 @@
+@page "/student/lessons/{Id:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Student")]
+
+@inject IStudentWorkGateway Work
+@inject IGroupGateway Groups
+
+<PageTitle>@(_lesson?.Title ?? "Lesson") - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading lesson...</p>
+}
+else if (_lesson is null)
+{
+    <div class="alert alert-warning" role="alert">
+        @(_error ?? "This lesson was not found, or you do not have access to it.")
+    </div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <nav aria-label="Back">
+        <a href="@BackUrl">&larr; Back to the classroom</a>
+    </nav>
+
+    <h1 class="mt-2">@_lesson.Title</h1>
+
+    @if (!string.IsNullOrWhiteSpace(_lesson.Summary))
+    {
+        <p class="lead">@_lesson.Summary</p>
+    }
+
+    @if (!_lesson.IsUnlocked)
+    {
+        <section class="card border-primary mt-3" style="max-width: 760px" aria-labelledby="buy-heading">
+            <div class="card-body">
+                <h2 id="buy-heading" class="h5">This lesson is sold separately</h2>
+                <p class="mb-3">
+                    It is not included in the group fee.
+                    @if (_lesson.LockedMaterialCount > 0)
+                    {
+                        <span>Buy it to open its @_lesson.LockedMaterialCount @(_lesson.LockedMaterialCount == 1 ? "file" : "files").</span>
+                    }
+                    else
+                    {
+                        <span>Buy it to get its materials as soon as the teacher shares them.</span>
+                    }
+                </p>
+
+                @if (_buyError is not null)
+                {
+                    <div class="alert alert-danger py-2" role="alert">@_buyError</div>
+                }
+
+                <button type="button" class="btn btn-primary" disabled="@_buying" @onclick="BuyAsync">
+                    @(_buying ? "Paying..." : $"Buy for {_lesson.PriceEgp:0.##} EGP")
+                </button>
+            </div>
+        </section>
+    }
+    else
+    {
+    @if (_lesson.PriceEgp > 0)
+    {
+        <p><span class="badge bg-success-subtle text-success-emphasis">Bought · @_lesson.PriceEgp.ToString("0.##") EGP</span></p>
+    }
+
+    <section class="card mt-3" style="max-width: 760px" aria-labelledby="materials-heading">
+        <div class="card-header">
+            <h2 id="materials-heading" class="h5 mb-0">Materials</h2>
+        </div>
+
+        @if (_lesson.Materials.Count == 0)
+        {
+            <div class="card-body text-muted">
+                Your teacher has not shared any materials for this lesson yet.
+            </div>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush">
+                @foreach (var material in _lesson.Materials)
+                {
+                    <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2" @key="material.Id">
+                        @if (material.IsPlayableVideo)
+                        {
+                            <video controls preload="metadata" class="w-100 d-block bg-black rounded" style="max-height: 70vh;"
+                                   aria-label="@material.Title"
+                                   src="@($"/api/student/materials/{material.Id}/download?inline=true")">
+                                Your browser cannot play this video. Use Download instead.
+                            </video>
+                        }
+                        <div>
+                            <div class="fw-semibold">@material.Title</div>
+                            <div class="small text-muted">@material.FileName - @FormatSize(material.SizeBytes)</div>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            @if (material.CanViewInBrowser && !material.IsPlayableVideo)
+                            {
+                                <a class="btn btn-sm btn-outline-primary"
+                                   href="@($"/api/student/materials/{material.Id}/download?inline=true")"
+                                   target="_blank"
+                                   rel="noopener"
+                                   data-enhance-nav="false">View</a>
+                            }
+
+                            <a class="btn btn-sm btn-primary"
+                               href="@($"/api/student/materials/{material.Id}/download")"
+                               data-enhance-nav="false">Download</a>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private StudentLessonView? _lesson;
+    private bool _loading = true;
+    private string? _error;
+    private bool _buying;
+    private string? _buyError;
+
+    private async Task BuyAsync()
+    {
+        _buying = true;
+        _buyError = null;
+
+        try
+        {
+            await Groups.BuyLessonAsync(Id);
+            _lesson = await Work.GetLessonAsync(Id);
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException exception)
+        {
+            _buyError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _buyError = "The payment could not be completed. Please try again.";
+        }
+        finally
+        {
+            _buying = false;
+        }
+    }
+
+    private string BackUrl => _lesson is { GroupId: > 0 }
+        ? $"/groups/{_lesson.GroupId}/classroom"
+        : "/groups";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _lesson = await Work.GetLessonAsync(Id);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _lesson = null;
+        }
+        catch (Exception)
+        {
+            _lesson = null;
+            _error = "Unable to load the lesson. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+        _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
+    };
+}

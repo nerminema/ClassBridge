@@ -1,0 +1,334 @@
+@page "/groups/{Id:int}/settings"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inherits GroupPageBase
+
+@inject IJSRuntime JS
+
+<PageTitle>@(Group?.Name ?? "Group") - Settings - ClassBridge</PageTitle>
+
+@if (Loading)
+{
+    <p role="status">Loading group...</p>
+}
+else if (LoadError is not null || Group is null)
+{
+    <div class="alert alert-warning" role="alert">@LoadError</div>
+    <a href="/groups">Back to my groups</a>
+}
+else if (!Group.IsOwner)
+{
+    <GroupHeader Group="Group" Active="settings" />
+    <div class="alert alert-warning">Only the teacher who owns the group can change its settings.</div>
+}
+else
+{
+    <GroupHeader Group="Group" Active="settings" />
+
+    @if (_saved)
+    {
+        <div class="alert alert-success" role="status">Settings saved.</div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="card card-body mb-4" style="max-width: 640px">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+
+        <h2 class="h5">Details</h2>
+
+        <div class="mb-3">
+            <label for="name" class="form-label">Group name</label>
+            <InputText id="name" class="form-control" maxlength="100" @bind-Value="_form.Name" />
+        </div>
+
+        <div class="mb-3">
+            <label for="description" class="form-label">Description (optional)</label>
+            <InputTextArea id="description" class="form-control" rows="3" maxlength="500" @bind-Value="_form.Description" />
+        </div>
+
+        <GroupCatalogFields Form="_form" CurrentAssistants="Group.AssistantUserIds" />
+
+        <h2 class="h5 mt-2">Payment plan</h2>
+
+        <GroupPlanFields Form="_form"
+                         CurrentInterval="Group.BillingInterval"
+                         NextRenewalUtc="@(Group.IsRecurring && Group.BillingInterval == _form.BillingInterval ? (DateTime?)WorkspaceTime.ToLocal(Group.NextRenewalUtc) : null)" />
+
+        <div class="mb-3">
+            <label for="minStudents" class="form-label">Minimum students before you are paid</label>
+            <input id="minStudents" class="form-control" value="@Group.MinStudentsForPayout" readonly aria-describedby="minStudentsHelp" />
+            <div id="minStudentsHelp" class="form-text">
+                Set by ClassBridge. Your earnings are held until this many
+                students have paid; once reached they stay released.
+                Contact ClassBridge support to change it.
+            </div>
+        </div>
+
+        <div>
+            <button type="submit" class="btn btn-primary" disabled="@_busy">
+                @(_busy ? "Saving..." : "Save")
+            </button>
+        </div>
+    </EditForm>
+
+    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="link-heading">
+        <h2 id="link-heading" class="h5">Group link</h2>
+        <p class="text-muted">
+            Send this link to students.
+            @(Group.BillingInterval == BillingInterval.PerLesson
+                ? "They join for free and buy lessons inside the group."
+                : $"When they open it and pay {BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)} they join the group.")
+        </p>
+
+        @if (Group.JoinPath is not null)
+        {
+            var link = Navigation.ToAbsoluteUri(Group.JoinPath).ToString();
+
+            <div class="input-group mb-2">
+                <input type="text"
+                       class="form-control"
+                       readonly
+                       aria-label="Group link"
+                       value="@link" />
+                <button type="button" class="btn btn-outline-primary" @onclick="() => CopyLinkAsync(link)">
+                    @(_copied ? "Copied" : "Copy")
+                </button>
+            </div>
+
+            <div>
+                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="RegenerateLinkAsync">
+                    Create a new link
+                </button>
+                <span class="form-text ms-2">The old link stops working.</span>
+            </div>
+        }
+    </section>
+
+    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="earnings-heading">
+        <h2 id="earnings-heading" class="h5">Earnings</h2>
+
+        @if (_earnings is null)
+        {
+            <p class="text-muted mb-0">@(_earningsError ?? "Loading earnings...")</p>
+        }
+        else
+        {
+            <dl class="row mb-2">
+                <dt class="col-7">Collected</dt>
+                <dd class="col-5 text-end">@_earnings.TotalCollectedEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">ClassBridge fee</dt>
+                <dd class="col-5 text-end">− @_earnings.PlatformFeesEgp.ToString("N2") EGP</dd>
+
+                @if (_earnings.PaidOutEgp > 0)
+                {
+                    <dt class="col-7">Already paid out to you</dt>
+                    <dd class="col-5 text-end">− @_earnings.PaidOutEgp.ToString("N2") EGP</dd>
+                }
+
+                <dt class="col-7">Available to you</dt>
+                <dd class="col-5 text-end">@_earnings.AvailableEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">On hold</dt>
+                <dd class="col-5 text-end">@_earnings.HeldEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">Students who paid</dt>
+                <dd class="col-5 text-end">@_earnings.PayingStudents of @_earnings.MinStudentsForPayout needed</dd>
+            </dl>
+
+            @if (_earnings.PayoutUnlocked)
+            {
+                <div class="alert alert-success mb-0" role="status">
+                    Enough students have paid. Your earnings are released.
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-info mb-0" role="status">
+                    Your earnings are held until @_earnings.MinStudentsForPayout
+                    @(_earnings.MinStudentsForPayout == 1 ? "student has" : "students have")
+                    paid.
+                </div>
+            }
+        }
+    </section>
+
+    <div class="card card-body border-warning" style="max-width: 640px">
+        @if (Group.IsArchived)
+        {
+            <h2 class="h5">Restore group</h2>
+            <p class="text-muted">
+                Members can open the group again and it shows up in the group
+                pickers.
+            </p>
+            <div>
+                <button type="button" class="btn btn-success" disabled="@_busy" @onclick="() => SetArchivedAsync(false)">
+                    Restore group
+                </button>
+            </div>
+        }
+        else
+        {
+            <h2 class="h5">Archive group</h2>
+            <p class="text-muted">
+                Members lose access and the group disappears from the group
+                pickers. Lessons, homework, quizzes and grades are kept, and
+                you can restore the group at any time.
+            </p>
+            <div>
+                <button type="button" class="btn btn-outline-danger" disabled="@_busy" @onclick="() => SetArchivedAsync(true)">
+                    Archive group
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private readonly SaveGroupRequest _form = new();
+    private bool _busy;
+    private bool _saved;
+    private string? _error;
+    private bool _copied;
+    private GroupEarnings? _earnings;
+    private string? _earningsError;
+
+    protected override async Task OnGroupLoadedAsync()
+    {
+        _form.Name = Group!.Name;
+        _form.Description = Group.Description;
+        _form.SubjectId = Group.SubjectId;
+        _form.TermId = Group.TermId;
+        _form.JoinFeeEgp = Group.JoinFeeEgp;
+        _form.BillingInterval = Group.BillingInterval;
+        _form.RenewalDay = Group.RenewalDay;
+        _form.MinStudentsForPayout = Group.MinStudentsForPayout;
+
+        _earnings = null;
+        _earningsError = null;
+
+        if (!Group.IsOwner)
+        {
+            return;
+        }
+
+        try
+        {
+            _earnings = await Groups.GetEarningsAsync(Id);
+        }
+        catch (Exception)
+        {
+            _earningsError = "Unable to load the earnings.";
+        }
+    }
+
+    private async Task CopyLinkAsync(string link)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+            _copied = true;
+        }
+        catch (Exception)
+        {
+            // The browser refused (or the page is not interactive yet).
+            // The link is still in the box to copy by hand.
+            _copied = false;
+        }
+    }
+
+    private async Task RegenerateLinkAsync()
+    {
+        if (!await JS.InvokeAsync<bool>(
+                "confirm",
+                "Create a new link? The old link will stop working."))
+        {
+            return;
+        }
+
+        _busy = true;
+        _saved = false;
+        _copied = false;
+        _error = null;
+
+        try
+        {
+            await Groups.RegenerateJoinLinkAsync(Id);
+            await OnParametersSetAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to create a new link. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _saved = false;
+        _error = null;
+
+        try
+        {
+            await Groups.UpdateGroupAsync(Id, _form);
+            _saved = true;
+
+            // Reload so the header shows the new name.
+            await OnParametersSetAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the settings. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SetArchivedAsync(bool archived)
+    {
+        if (archived &&
+            !await JS.InvokeAsync<bool>("confirm", "Archive this group? Members will lose access."))
+        {
+            return;
+        }
+
+        _busy = true;
+        _saved = false;
+        _error = null;
+
+        try
+        {
+            await Groups.SetArchivedAsync(Id, archived);
+            await OnParametersSetAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to update the group. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

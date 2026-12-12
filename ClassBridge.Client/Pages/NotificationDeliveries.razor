@@ -1,0 +1,285 @@
+﻿@page "/notification-deliveries"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject INotificationDeliveryGateway DeliveryGateway
+
+<PageTitle>Delivery history - ClassBridge</PageTitle>
+
+<h1>Delivery History</h1>
+
+<p class="text-muted">
+    Every attempt to deliver a notification, in the app or by email.
+    Failed emails can be sent again.
+    <a href="/notifications">Back to notifications</a>
+</p>
+
+<div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+    <div>
+        <label for="delivery-status" class="form-label">Status</label>
+
+        <select id="delivery-status"
+                class="form-select"
+                value="@_statusText"
+                @onchange="OnStatusChangedAsync"
+                disabled="@_loading">
+            <option value="">All</option>
+            <option value="@nameof(DeliveryStatus.Failed)">Failed</option>
+            <option value="@nameof(DeliveryStatus.Pending)">Pending</option>
+            <option value="@nameof(DeliveryStatus.Sent)">Sent</option>
+        </select>
+    </div>
+</div>
+
+@if (_actionError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_actionError
+    </div>
+}
+
+@if (_loading)
+{
+    <p role="status">Loading delivery history...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_result is not null)
+{
+    @if (_result.FailedCount > 0)
+    {
+        <div class="alert alert-warning" role="status">
+            <strong>@_result.FailedCount</strong>
+            failed @(_result.FailedCount == 1 ? "delivery" : "deliveries").
+        </div>
+    }
+
+    <p>
+        Showing: <strong>@_result.TotalCount</strong>
+    </p>
+
+    @if (_result.Items.Count == 0)
+    {
+        <div class="alert alert-info">
+            No deliveries found.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Notification</th>
+                        <th>Recipient</th>
+                        <th>Channel</th>
+                        <th>Status</th>
+                        <th>Attempts</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _result.Items)
+                    {
+                        <tr @key="item.Id">
+                            <td class="text-nowrap">
+                                @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
+                            </td>
+
+                            <td>
+                                <div>@item.Title</div>
+                                <div class="small text-muted">
+                                    @item.Type
+                                </div>
+                            </td>
+
+                            <td>@(item.RecipientEmail ?? "No email")</td>
+
+                            <td>@(item.Channel == DeliveryChannel.Email ? "Email" : "In the app")</td>
+
+                            <td>
+                                <span class="badge @StatusClass(item.Status)">
+                                    @item.Status
+                                </span>
+
+                                @if (!string.IsNullOrWhiteSpace(item.LastError))
+                                {
+                                    <div class="small text-danger mt-1">
+                                        @item.LastError
+                                    </div>
+                                }
+                            </td>
+
+                            <td>@item.Attempts</td>
+
+                            <td class="text-end">
+                                @if (item.CanRetry)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary"
+                                            disabled="@(_busyId == item.Id)"
+                                            @onclick="() => RetryAsync(item)">
+                                        @(_busyId == item.Id ? "Sending..." : "Retry")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="d-flex align-items-center gap-3 mt-3">
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page <= 1)"
+                @onclick="PreviousPageAsync">
+            Previous
+        </button>
+
+        <span>Page @_page of @TotalPages</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page >= TotalPages)"
+                @onclick="NextPageAsync">
+            Next
+        </button>
+    </div>
+}
+
+@code {
+    private string _statusText = string.Empty;
+    private int _page = 1;
+
+    private bool _loading = true;
+    private int? _busyId;
+    private string? _error;
+    private string? _actionError;
+    private NotificationDeliveryListResponse? _result;
+
+    private DeliveryStatus? Status =>
+        Enum.TryParse<DeliveryStatus>(_statusText, out var status)
+            ? status
+            : null;
+
+    private int TotalPages =>
+        _result is { PageSize: > 0 } result
+            ? Math.Max(
+                1,
+                (int)Math.Ceiling(
+                    result.TotalCount / (double)result.PageSize))
+            : 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool showLoading = true)
+    {
+        if (showLoading)
+        {
+            _loading = true;
+        }
+
+        _error = null;
+
+        try
+        {
+            _result = await DeliveryGateway.GetDeliveriesAsync(
+                Status,
+                _page);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the delivery history. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnStatusChangedAsync(ChangeEventArgs e)
+    {
+        _statusText = e.Value?.ToString() ?? string.Empty;
+        _page = 1;
+        _actionError = null;
+        await LoadAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_loading || _page <= 1)
+        {
+            return;
+        }
+
+        _page--;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_loading || _page >= TotalPages)
+        {
+            return;
+        }
+
+        _page++;
+        await LoadAsync();
+    }
+
+    private async Task RetryAsync(NotificationDeliveryItem item)
+    {
+        _actionError = null;
+        _busyId = item.Id;
+
+        try
+        {
+            await DeliveryGateway.RetryAsync(item.Id);
+            await LoadAsync(showLoading: false);
+        }
+        catch (Exception exception)
+        {
+            _actionError = exception switch
+            {
+                System.ComponentModel.DataAnnotations.ValidationException =>
+                    exception.Message,
+                UnauthorizedAccessException =>
+                    "Sign in with an authorized Teacher account.",
+                KeyNotFoundException => "The delivery was not found.",
+                _ => "Unable to send the email again. Please try again."
+            };
+        }
+        finally
+        {
+            _busyId = null;
+        }
+    }
+
+    private static string StatusClass(DeliveryStatus status)
+    {
+        return status switch
+        {
+            DeliveryStatus.Sent => "bg-success",
+            DeliveryStatus.Failed => "bg-danger",
+            _ => "bg-warning text-dark"
+        };
+    }
+}

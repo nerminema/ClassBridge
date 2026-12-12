@@ -1,0 +1,121 @@
+﻿@page "/conversations"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject IConversationGateway ConversationGateway
+@inject NavigationManager Navigation
+
+<PageTitle>Messages - ClassBridge</PageTitle>
+
+<h1>Messages</h1>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <button type="button"
+            class="btn btn-outline-secondary"
+            disabled="@_loading"
+            @onclick="LoadAsync">
+        Refresh
+    </button>
+
+    <AuthorizeView Roles="Teacher">
+        <a class="btn btn-primary ms-md-auto" href="/conversations/new">
+            New conversation
+        </a>
+    </AuthorizeView>
+</div>
+
+@if (_loading)
+{
+    <p role="status">Loading conversations...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_result is not null)
+{
+    <p>
+        Unread messages: <strong>@_result.TotalUnread</strong>
+    </p>
+
+    @if (_result.Items.Count == 0)
+    {
+        <div class="alert alert-info">
+            You have no conversations yet.
+        </div>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var item in _result.Items)
+            {
+                <a class="list-group-item list-group-item-action @(item.UnreadCount > 0 ? "list-group-item-primary" : "")"
+                   href="/conversations/@item.Id"
+                   @key="item.Id">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <div class="mb-1">
+                                <strong>@item.OtherName</strong>
+                                <span class="badge bg-secondary ms-2">@item.OtherRole</span>
+
+                                @if (item.UnreadCount > 0)
+                                {
+                                    <span class="badge bg-primary ms-2">
+                                        @item.UnreadCount new
+                                    </span>
+                                }
+                            </div>
+
+                            <div>@item.LastMessagePreview</div>
+                        </div>
+
+                        <div class="small text-muted">
+                            @WorkspaceTime.ToLocal(item.LastMessageAtUtc).ToString("dd MMM yyyy HH:mm")
+                        </div>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private ConversationListResponse? _result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _result = await ConversationGateway.GetConversationsAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "You do not have access to messages.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load conversations. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

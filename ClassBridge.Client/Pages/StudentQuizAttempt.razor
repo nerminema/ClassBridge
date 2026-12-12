@@ -1,0 +1,565 @@
+@page "/student/attempts/{AttemptId:int}"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Student")]
+
+@implements IDisposable
+
+@inject IStudentWorkGateway Work
+@inject IJSRuntime JS
+
+<PageTitle>@(_attempt?.QuizTitle ?? "Quiz") - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading your attempt...</p>
+}
+else if (_attempt is null)
+{
+    <div class="alert alert-warning" role="alert">
+        @(_loadError ?? "This attempt was not found.")
+    </div>
+    <a href="/groups">Back to my groups</a>
+}
+else if (_submitted is not null || _attempt.Status != AttemptStatus.InProgress)
+{
+    <h1>@_attempt.QuizTitle</h1>
+
+    <div class="alert alert-success" style="max-width: 640px" role="status">
+        <h2 class="h5">Your answers were submitted</h2>
+        <p class="mb-0">
+            Your teacher will publish your result when it is ready. You can see
+            it on the quiz page.
+        </p>
+    </div>
+
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" href="@($"/student/quizzes/{_attempt.QuizId}")">Back to the quiz</a>
+        <a class="btn btn-outline-secondary" href="@(_attempt.GroupId > 0 ? $"/groups/{_attempt.GroupId}/classroom" : "/groups")">Classroom</a>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 sticky-top bg-body py-2 border-bottom">
+        <div>
+            <h1 class="h4 mb-0">@_attempt.QuizTitle</h1>
+            <div class="small text-muted">Attempt @_attempt.AttemptNumber</div>
+        </div>
+
+        <div class="text-end">
+            <div class="fw-bold @(_low ? "text-danger" : "")" role="timer" aria-label="Time left">
+                Time left: @_remainingText
+            </div>
+
+            <div class="small text-muted" role="status">@_saveStatus</div>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    <ol class="list-unstyled" style="max-width: 760px">
+        @for (var number = 0; number < _attempt.Questions.Count; number++)
+        {
+            var question = _attempt.Questions[number];
+
+            <li class="card card-body mb-3" @key="question.Id">
+                <fieldset>
+                    <legend class="h6 mb-3">
+                        @(number + 1). @question.Text
+                        <span class="badge bg-light text-dark ms-1">@question.Points.ToString("0.##") @(question.Points == 1 ? "point" : "points")</span>
+                    </legend>
+
+                    @switch (question.Type)
+                    {
+                        case QuestionType.SingleChoice:
+                        case QuestionType.TrueFalse:
+                            foreach (var option in question.Options)
+                            {
+                                <div class="form-check">
+                                    <input class="form-check-input"
+                                           type="radio"
+                                           id="@($"q{question.Id}o{option.Id}")"
+                                           name="@($"q{question.Id}")"
+                                           checked="@IsSelected(question.Id, option.Id)"
+                                           @onchange="() => SetSingle(question, option.Id)" />
+                                    <label class="form-check-label" for="@($"q{question.Id}o{option.Id}")">@option.Text</label>
+                                </div>
+                            }
+                            break;
+
+                        case QuestionType.MultipleChoice:
+                            <div class="form-text mb-2">Select every correct answer.</div>
+
+                            foreach (var option in question.Options)
+                            {
+                                <div class="form-check">
+                                    <input class="form-check-input"
+                                           type="checkbox"
+                                           id="@($"q{question.Id}o{option.Id}")"
+                                           checked="@IsSelected(question.Id, option.Id)"
+                                           @onchange="e => ToggleMulti(question, option.Id, e.Value is true)" />
+                                    <label class="form-check-label" for="@($"q{question.Id}o{option.Id}")">@option.Text</label>
+                                </div>
+                            }
+                            break;
+
+                        case QuestionType.FillBlank:
+                            <input type="text"
+                                   class="form-control"
+                                   maxlength="4000"
+                                   aria-label="Your answer"
+                                   value="@TextOf(question.Id)"
+                                   @onchange="e => SetText(question, e.Value?.ToString())" />
+                            break;
+
+                        case QuestionType.Written:
+                            <textarea class="form-control"
+                                      rows="6"
+                                      maxlength="4000"
+                                      aria-label="Your answer"
+                                      value="@TextOf(question.Id)"
+                                      @onchange="e => SetText(question, e.Value?.ToString())"></textarea>
+                            break;
+
+                        case QuestionType.Matching:
+                            <div class="form-text mb-2">Match each item with its pair.</div>
+
+                            foreach (var option in question.Options)
+                            {
+                                var current = MatchOf(question.Id, option.Id);
+
+                                <div class="row g-2 align-items-center mb-2">
+                                    <div class="col-12 col-md-6">@option.Text</div>
+                                    <div class="col-12 col-md-6">
+                                        <select class="form-select"
+                                                aria-label="@($"Pair for {option.Text}")"
+                                                @onchange="e => SetMatch(question, option.Id, e.Value?.ToString())">
+                                            <option value="">Choose...</option>
+
+                                            @foreach (var choice in question.MatchChoices)
+                                            {
+                                                <option value="@choice" selected="@(current == choice)">@choice</option>
+                                            }
+                                        </select>
+                                    </div>
+                                </div>
+                            }
+                            break;
+
+                        case QuestionType.Ordering:
+                            <div class="form-text mb-2">Put the items in the right order, first at the top.</div>
+
+                            var order = OrderOf(question);
+
+                            <ol class="list-group list-group-numbered">
+                                @for (var index = 0; index < order.Count; index++)
+                                {
+                                    var position = index;
+                                    var item = question.Options.First(option => option.Id == order[position]);
+
+                                    <li class="list-group-item d-flex justify-content-between align-items-center" @key="item.Id">
+                                        <span>@item.Text</span>
+
+                                        <span class="btn-group btn-group-sm">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    aria-label="@($"Move {item.Text} up")"
+                                                    disabled="@(position == 0)"
+                                                    @onclick="() => Move(question, position, -1)">&uarr;</button>
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    aria-label="@($"Move {item.Text} down")"
+                                                    disabled="@(position == order.Count - 1)"
+                                                    @onclick="() => Move(question, position, 1)">&darr;</button>
+                                        </span>
+                                    </li>
+                                }
+                            </ol>
+                            break;
+                    }
+                </fieldset>
+            </li>
+        }
+    </ol>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <button type="button" class="btn btn-outline-secondary" disabled="@(_busy)" @onclick="() => SaveAsync(false)">
+            Save progress
+        </button>
+
+        <button type="button" class="btn btn-primary" disabled="@(_busy)" @onclick="() => SubmitAsync(false)">
+            @(_submitting ? "Submitting..." : "Submit quiz")
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter] public int AttemptId { get; set; }
+
+    private StudentAttemptView? _attempt;
+    private StudentAttemptSummary? _submitted;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _submitting;
+    private bool _dirty;
+    private bool _low;
+    private string? _error;
+    private string? _loadError;
+    private string _remainingText = string.Empty;
+    private string _saveStatus = string.Empty;
+    private DateTime _lastSaveUtc = DateTime.UtcNow;
+
+    // The student's answers by question, and the order shown for ordering
+    // questions. Kept here so typing never waits for the server.
+    private readonly Dictionary<int, QuizAnswerData> _answers = [];
+    private readonly Dictionary<int, List<int>> _orders = [];
+
+    // Server time minus this device's time, so a wrong clock on the
+    // device cannot give extra minutes or cut the quiz short.
+    private TimeSpan _skew;
+    private Timer? _timer;
+
+    private bool _busy => _saving || _submitting;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+
+        try
+        {
+            _attempt = await Work.GetAttemptAsync(AttemptId);
+
+            _answers.Clear();
+            _orders.Clear();
+
+            if (_attempt is not null)
+            {
+                _skew = _attempt.ServerNowUtc - DateTime.UtcNow;
+
+                foreach (var question in _attempt.Questions)
+                {
+                    if (question.Answer is not null)
+                    {
+                        _answers[question.Id] = question.Answer;
+                    }
+                }
+
+                UpdateRemaining();
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _attempt = null;
+        }
+        catch (Exception)
+        {
+            _attempt = null;
+            _loadError = "Unable to load your attempt. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // The timer starts in the browser only, never while prerendering.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (_timer is null &&
+            _attempt is { Status: AttemptStatus.InProgress } &&
+            _submitted is null)
+        {
+            _timer = new Timer(
+                _ => _ = InvokeAsync(TickAsync),
+                null,
+                dueTime: 1000,
+                period: 1000);
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        if (_attempt is null || _submitted is not null)
+        {
+            return;
+        }
+
+        UpdateRemaining();
+
+        if (Remaining() <= TimeSpan.Zero)
+        {
+            if (!_submitting)
+            {
+                await SubmitAsync(auto: true);
+            }
+
+            return;
+        }
+
+        // Save by itself now and then so a closed tab loses little.
+        if (_dirty && !_busy &&
+            (DateTime.UtcNow - _lastSaveUtc).TotalSeconds >= 30)
+        {
+            await SaveAsync(silent: true);
+        }
+
+        StateHasChanged();
+    }
+
+    private TimeSpan Remaining() =>
+        _attempt is null
+            ? TimeSpan.Zero
+            : _attempt.DeadlineUtc - (DateTime.UtcNow + _skew);
+
+    private void UpdateRemaining()
+    {
+        var left = Remaining();
+
+        if (left < TimeSpan.Zero)
+        {
+            left = TimeSpan.Zero;
+        }
+
+        _low = left < TimeSpan.FromMinutes(1);
+
+        _remainingText = left.TotalDays >= 1
+            ? $"{(int)left.TotalDays}d {left.Hours}h {left.Minutes}m"
+            : $"{(int)left.TotalHours}:{left.Minutes:00}:{left.Seconds:00}";
+    }
+
+    // ---- answers ----
+
+    private QuizAnswerData AnswerFor(int questionId)
+    {
+        if (!_answers.TryGetValue(questionId, out var answer))
+        {
+            answer = new QuizAnswerData();
+            _answers[questionId] = answer;
+        }
+
+        return answer;
+    }
+
+    private bool IsSelected(int questionId, int optionId) =>
+        _answers.TryGetValue(questionId, out var answer) &&
+        answer.OptionIds.Contains(optionId);
+
+    private string TextOf(int questionId) =>
+        _answers.TryGetValue(questionId, out var answer)
+            ? answer.Text ?? string.Empty
+            : string.Empty;
+
+    private string? MatchOf(int questionId, int optionId) =>
+        _answers.TryGetValue(questionId, out var answer) &&
+        answer.Matches.TryGetValue(optionId, out var value)
+            ? value
+            : null;
+
+    private void SetSingle(StudentQuestion question, int optionId)
+    {
+        AnswerFor(question.Id).OptionIds = [optionId];
+        _dirty = true;
+    }
+
+    private void ToggleMulti(StudentQuestion question, int optionId, bool on)
+    {
+        var ids = AnswerFor(question.Id).OptionIds;
+
+        if (on && !ids.Contains(optionId))
+        {
+            ids.Add(optionId);
+        }
+        else if (!on)
+        {
+            ids.Remove(optionId);
+        }
+
+        _dirty = true;
+    }
+
+    private void SetText(StudentQuestion question, string? value)
+    {
+        AnswerFor(question.Id).Text = value;
+        _dirty = true;
+    }
+
+    private void SetMatch(StudentQuestion question, int leftId, string? value)
+    {
+        var matches = AnswerFor(question.Id).Matches;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            matches.Remove(leftId);
+        }
+        else
+        {
+            matches[leftId] = value;
+        }
+
+        _dirty = true;
+    }
+
+    // The order on screen: what the student saved, else the shuffled
+    // order from the server. Only a move counts as an answer.
+    private List<int> OrderOf(StudentQuestion question)
+    {
+        if (_orders.TryGetValue(question.Id, out var order))
+        {
+            return order;
+        }
+
+        var ids = question.Options.Select(option => option.Id).ToList();
+
+        if (_answers.TryGetValue(question.Id, out var answer) &&
+            answer.Order.Count == ids.Count &&
+            answer.Order.ToHashSet().SetEquals(ids))
+        {
+            ids = [.. answer.Order];
+        }
+
+        _orders[question.Id] = ids;
+
+        return ids;
+    }
+
+    private void Move(StudentQuestion question, int index, int delta)
+    {
+        var order = OrderOf(question);
+        var target = index + delta;
+
+        if (target < 0 || target >= order.Count)
+        {
+            return;
+        }
+
+        (order[index], order[target]) = (order[target], order[index]);
+
+        AnswerFor(question.Id).Order = [.. order];
+        _dirty = true;
+    }
+
+    private SaveAttemptAnswersRequest BuildRequest() => new()
+    {
+        Answers = _answers
+            .Select(pair => new StudentAnswerInput
+            {
+                QuestionId = pair.Key,
+                Data = pair.Value
+            })
+            .ToList()
+    };
+
+    private int UnansweredCount() =>
+        _attempt?.Questions.Count(question =>
+            !_answers.TryGetValue(question.Id, out var answer) ||
+            (answer.OptionIds.Count == 0 &&
+             string.IsNullOrWhiteSpace(answer.Text) &&
+             answer.Matches.Count == 0 &&
+             answer.Order.Count == 0)) ?? 0;
+
+    // ---- saving and submitting ----
+
+    private async Task SaveAsync(bool silent)
+    {
+        if (_attempt is null || _busy)
+        {
+            return;
+        }
+
+        _saving = true;
+
+        if (!silent)
+        {
+            _error = null;
+        }
+
+        try
+        {
+            await Work.SaveAnswersAsync(AttemptId, BuildRequest());
+
+            _dirty = false;
+            _lastSaveUtc = DateTime.UtcNow;
+            _saveStatus = $"Saved at {WorkspaceTime.ToLocal(DateTime.UtcNow):HH:mm:ss}";
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+
+            // Time ran out or it was already submitted: show the result.
+            await LoadAsync();
+        }
+        catch (Exception)
+        {
+            _saveStatus = "Could not save. Check your connection.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SubmitAsync(bool auto)
+    {
+        if (_attempt is null || _submitting)
+        {
+            return;
+        }
+
+        if (!auto)
+        {
+            var blank = UnansweredCount();
+
+            var message = blank > 0
+                ? $"You left {blank} {(blank == 1 ? "question" : "questions")} unanswered. Submit anyway?"
+                : "Submit your answers? You cannot change them afterwards.";
+
+            if (!await JS.InvokeAsync<bool>("confirm", message))
+            {
+                return;
+            }
+        }
+
+        _submitting = true;
+        _error = null;
+
+        try
+        {
+            _submitted = await Work.SubmitAttemptAsync(AttemptId, BuildRequest());
+            _timer?.Dispose();
+            _timer = null;
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+            await LoadAsync();
+        }
+        catch (Exception)
+        {
+            _error = auto
+                ? "Time is up, but your answers could not be sent. Check your connection and press Submit."
+                : "Unable to submit. Check your connection and try again.";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

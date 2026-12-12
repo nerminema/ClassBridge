@@ -19,6 +19,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Student> Students => Set<Student>();
 
+    public DbSet<Group> Groups => Set<Group>();
+
+    public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
+
+    public DbSet<GroupPayment> GroupPayments => Set<GroupPayment>();
+
     public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
 
 
@@ -26,6 +32,70 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<LessonMaterial> LessonMaterials =>
         Set<LessonMaterial>();
+
+    // File bytes are read and written by DbFileStore, never through EF.
+    public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+
+    public DbSet<Announcement> Announcements => Set<Announcement>();
+
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    public DbSet<NotificationPreference> NotificationPreferences =>
+        Set<NotificationPreference>();
+
+    public DbSet<NotificationDelivery> NotificationDeliveries =>
+        Set<NotificationDelivery>();
+
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+
+    public DbSet<HomeworkSubmission> HomeworkSubmissions =>
+        Set<HomeworkSubmission>();
+
+    public DbSet<HomeworkSubmissionFile> HomeworkSubmissionFiles =>
+        Set<HomeworkSubmissionFile>();
+
+    public DbSet<Quiz> Quizzes => Set<Quiz>();
+
+    public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+
+    public DbSet<QuizQuestionOption> QuizQuestionOptions => Set<QuizQuestionOption>();
+
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+
+    public DbSet<ConversationMessage> ConversationMessages =>
+        Set<ConversationMessage>();
+
+    public DbSet<Complaint> Complaints => Set<Complaint>();
+
+    public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
+
+    public DbSet<QuizAttemptAnswer> QuizAttemptAnswers => Set<QuizAttemptAnswer>();
+
+    public DbSet<QuestionBankItem> QuestionBankItems => Set<QuestionBankItem>();
+
+    public DbSet<QuestionBankOption> QuestionBankOptions => Set<QuestionBankOption>();
+
+    public DbSet<GradeRevision> GradeRevisions => Set<GradeRevision>();
+
+    public DbSet<GroupPayout> GroupPayouts => Set<GroupPayout>();
+
+    public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
+
+    public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
+
+    public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
+
+    public DbSet<Subject> Subjects => Set<Subject>();
+
+    public DbSet<AcademicTerm> AcademicTerms => Set<AcademicTerm>();
+
+    public DbSet<WorkspaceAuditEntry> WorkspaceAuditEntries => Set<WorkspaceAuditEntry>();
+
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+
+    public DbSet<AttendanceChange> AttendanceChanges => Set<AttendanceChange>();
+
+    public DbSet<MessagingLimit> MessagingLimits => Set<MessagingLimit>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -36,6 +106,90 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.Property(user => user.FullName)
                 .HasMaxLength(150);
+        });
+
+        // Platform admin.
+        builder.Entity<GroupPayout>(entity =>
+        {
+            entity.ToTable("GroupPayouts");
+            entity.Property(payout => payout.AmountEgp).HasPrecision(18, 2);
+            entity.Property(payout => payout.Reference).HasMaxLength(100);
+            entity.Property(payout => payout.Note).HasMaxLength(300);
+            entity.Property(payout => payout.PaidByUserId).HasMaxLength(450).IsRequired();
+            entity.HasOne(payout => payout.Group)
+                .WithMany()
+                .HasForeignKey(payout => payout.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(payout => payout.GroupId);
+        });
+
+        builder.Entity<PaymentProviderSetting>(entity =>
+        {
+            entity.ToTable("PaymentProviderSettings");
+            entity.Property(item => item.MethodId).HasMaxLength(30).IsRequired();
+            entity.HasIndex(item => item.MethodId).IsUnique();
+            entity.Property(item => item.MerchantIdProtected).HasMaxLength(1000);
+            entity.Property(item => item.ApiKeyProtected).HasMaxLength(1000);
+            entity.Property(item => item.SecretKeyProtected).HasMaxLength(1000);
+        });
+
+        builder.Entity<PlatformSettings>(entity =>
+        {
+            entity.ToTable("PlatformSettings");
+            entity.Property(item => item.Id).ValueGeneratedNever();
+            entity.Property(item => item.PlatformFeePercent).HasPrecision(5, 2);
+        });
+
+        builder.Entity<AdminAuditEntry>(entity =>
+        {
+            entity.ToTable("AdminAuditEntries");
+            entity.Property(item => item.ActorUserId).HasMaxLength(450).IsRequired();
+            entity.Property(item => item.ActorEmail).HasMaxLength(256);
+            entity.Property(item => item.Action).HasMaxLength(60).IsRequired();
+            entity.Property(item => item.TargetType).HasMaxLength(30).IsRequired();
+            entity.Property(item => item.TargetId).HasMaxLength(450);
+            entity.Property(item => item.Details).HasMaxLength(500);
+            entity.HasIndex(item => item.CreatedAtUtc);
+        });
+
+        // Subjects, terms and the workspace audit log.
+        builder.Entity<Subject>(entity =>
+        {
+            entity.ToTable("Subjects");
+            entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Code).HasMaxLength(20);
+            entity.HasIndex(item => new { item.WorkspaceId, item.Name }).IsUnique();
+            entity.HasOne(item => item.Workspace)
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AcademicTerm>(entity =>
+        {
+            entity.ToTable("AcademicTerms");
+            entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.HasIndex(item => new { item.WorkspaceId, item.Name }).IsUnique();
+            entity.HasOne(item => item.Workspace)
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<WorkspaceAuditEntry>(entity =>
+        {
+            entity.ToTable("WorkspaceAuditEntries");
+            entity.Property(item => item.ActorUserId).HasMaxLength(450).IsRequired();
+            entity.Property(item => item.Action).HasMaxLength(60).IsRequired();
+            entity.Property(item => item.TargetType).HasMaxLength(30).IsRequired();
+            entity.Property(item => item.TargetId).HasMaxLength(450);
+            entity.Property(item => item.TargetName).HasMaxLength(200);
+            entity.Property(item => item.Details).HasMaxLength(500);
+            entity.HasIndex(item => new { item.WorkspaceId, item.Id });
+            entity.HasOne<Workspace>()
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         // Workspaces.
@@ -135,6 +289,152 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // Teaching groups.
+        builder.Entity<Group>(entity =>
+        {
+            entity.ToTable("Groups");
+
+            entity.HasKey(group => group.Id);
+
+            entity.Property(group => group.Name)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(group => group.Description)
+                .HasMaxLength(500);
+
+            entity.Property(group => group.SuspensionReason)
+                .HasMaxLength(300);
+
+            entity.Property(group => group.OwnerUserId)
+                .IsRequired();
+
+            entity.Property(group => group.JoinFeeEgp)
+                .HasPrecision(18, 2);
+
+            entity.Property(group => group.JoinToken)
+                .HasMaxLength(64)
+                .IsRequired();
+
+            // The group link is looked up by this value.
+            entity.HasIndex(group => group.JoinToken)
+                .IsUnique();
+
+            entity.HasOne(group => group.Workspace)
+                .WithMany()
+                .HasForeignKey(group => group.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(group => group.OwnerUser)
+                .WithMany()
+                .HasForeignKey(group => group.OwnerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(group => group.Subject)
+                .WithMany()
+                .HasForeignKey(group => group.SubjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(group => group.Term)
+                .WithMany()
+                .HasForeignKey(group => group.TermId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(group => new
+            {
+                group.WorkspaceId,
+                group.Name
+            });
+        });
+
+        // Payments for joining and renewing a group.
+        builder.Entity<GroupPayment>(entity =>
+        {
+            entity.ToTable("GroupPayments");
+
+            entity.HasKey(payment => payment.Id);
+
+            entity.Property(payment => payment.AmountEgp)
+                .HasPrecision(18, 2);
+
+            entity.Property(payment => payment.PlatformFeeEgp)
+                .HasPrecision(18, 2);
+
+            entity.HasIndex(payment => payment.CreatedAtUtc);
+
+            entity.Property(payment => payment.ProviderReference)
+                .HasMaxLength(100);
+
+            entity.Property(payment => payment.FailureReason)
+                .HasMaxLength(300);
+
+            entity.HasOne(payment => payment.Group)
+                .WithMany()
+                .HasForeignKey(payment => payment.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(payment => payment.StudentUser)
+                .WithMany()
+                .HasForeignKey(payment => payment.StudentUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(payment => payment.Lesson)
+                .WithMany(lesson => lesson.Payments)
+                .HasForeignKey(payment => payment.LessonId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // "Has this student bought this lesson?"
+            entity.HasIndex(payment => new
+            {
+                payment.LessonId,
+                payment.StudentUserId,
+                payment.Status
+            });
+
+            entity.HasIndex(payment => new
+            {
+                payment.GroupId,
+                payment.Status
+            });
+
+            entity.HasIndex(payment => new
+            {
+                payment.GroupId,
+                payment.StudentUserId
+            });
+        });
+
+        // Group memberships: one row per person and group.
+        builder.Entity<GroupMember>(entity =>
+        {
+            entity.ToTable("GroupMembers");
+
+            entity.HasKey(member => member.Id);
+
+            entity.HasIndex(member => new
+            {
+                member.GroupId,
+                member.UserId
+            })
+            .IsUnique();
+
+            entity.HasIndex(member => new
+            {
+                member.UserId,
+                member.Status
+            });
+
+            entity.HasOne(member => member.Group)
+                .WithMany(group => group.Members)
+                .HasForeignKey(member => member.GroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(member => member.User)
+                .WithMany()
+                .HasForeignKey(member => member.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Class sessions.
         builder.Entity<ClassSession>(entity =>
         {
@@ -160,6 +460,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(session => session.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(session => session.Group)
+                .WithMany()
+                .HasForeignKey(session => session.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             // Calendar queries filter by workspace, group and date.
             entity.HasIndex(session => new
             {
@@ -183,6 +488,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(lesson => lesson.Summary)
                 .HasMaxLength(4000);
 
+            entity.Property(lesson => lesson.PriceEgp)
+                .HasPrecision(18, 2);
+
             entity.HasOne(lesson => lesson.Workspace)
                 .WithMany()
                 .HasForeignKey(lesson => lesson.WorkspaceId)
@@ -193,12 +501,35 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(lesson => lesson.SessionId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(lesson => lesson.Group)
+                .WithMany()
+                .HasForeignKey(lesson => lesson.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasIndex(lesson => new
             {
                 lesson.WorkspaceId,
                 lesson.GroupId,
                 lesson.CreatedAtUtc
             });
+        });
+
+        // Uploaded file bytes (see DbFileStore).
+        builder.Entity<StoredFile>(entity =>
+        {
+            entity.ToTable("StoredFiles");
+            entity.HasKey(file => file.Id);
+
+            entity.Property(file => file.Key)
+                .HasMaxLength(300)
+                .IsRequired();
+
+            entity.HasIndex(file => file.Key).IsUnique();
+
+            // Shadow property: EF never loads it, so listing files stays cheap.
+            entity.Property<byte[]>("Content")
+                .HasColumnType("varbinary(max)")
+                .IsRequired();
         });
 
         // Lesson materials.
@@ -245,5 +576,143 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 material.LessonId
             });
         });
+
+        // Announcements.
+        builder.ApplyConfiguration(new AnnouncementConfiguration());
+
+        // Notifications.
+        builder.ApplyConfiguration(new NotificationConfiguration());
+
+        // Notification preferences.
+        builder.ApplyConfiguration(new NotificationPreferenceConfiguration());
+
+        // Notification deliveries.
+        builder.ApplyConfiguration(new NotificationDeliveryConfiguration());
+
+        // Quizzes.
+        builder.ApplyConfiguration(new QuizConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionConfiguration());
+        builder.ApplyConfiguration(new QuizQuestionOptionConfiguration());
+        builder.ApplyConfiguration(new QuizAttemptConfiguration());
+        builder.ApplyConfiguration(new QuizAttemptAnswerConfiguration());
+        builder.ApplyConfiguration(new QuestionBankItemConfiguration());
+        builder.ApplyConfiguration(new QuestionBankOptionConfiguration());
+        builder.ApplyConfiguration(new GradeRevisionConfiguration());
+
+        // Assignments.
+        builder.Entity<Assignment>(entity =>
+        {
+            entity.ToTable("Assignments");
+
+            entity.HasKey(assignment => assignment.Id);
+
+            entity.Property(assignment => assignment.Title)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(assignment => assignment.Instructions)
+                .HasMaxLength(4000);
+
+            entity.Property(assignment => assignment.MaxScore)
+                .HasPrecision(6, 2);
+
+            entity.HasIndex(assignment => new
+            {
+                assignment.WorkspaceId,
+                assignment.DueAtUtc
+            });
+
+            entity.HasOne(assignment => assignment.Workspace)
+                .WithMany()
+                .HasForeignKey(assignment => assignment.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(assignment => assignment.Group)
+                .WithMany()
+                .HasForeignKey(assignment => assignment.GroupId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Homework submissions.
+        builder.Entity<HomeworkSubmission>(entity =>
+        {
+            entity.ToTable("HomeworkSubmissions");
+
+            entity.HasKey(submission => submission.Id);
+
+            entity.Property(submission => submission.ResponseText)
+                .HasMaxLength(8000);
+
+            entity.Property(submission => submission.TeacherFeedback)
+                .HasMaxLength(4000);
+
+            entity.Property(submission => submission.Score)
+                .HasPrecision(6, 2);
+
+            // One submission row per student per assignment.
+            entity.HasIndex(submission => new
+            {
+                submission.AssignmentId,
+                submission.StudentId
+            })
+            .IsUnique();
+
+            entity.HasOne(submission => submission.Workspace)
+                .WithMany()
+                .HasForeignKey(submission => submission.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(submission => submission.Assignment)
+                .WithMany()
+                .HasForeignKey(submission => submission.AssignmentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(submission => submission.Student)
+                .WithMany()
+                .HasForeignKey(submission => submission.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<HomeworkSubmissionFile>(entity =>
+        {
+            entity.ToTable("HomeworkSubmissionFiles");
+
+            entity.HasKey(file => file.Id);
+
+            entity.Property(file => file.FileName)
+                .HasMaxLength(260)
+                .IsRequired();
+
+            entity.Property(file => file.ContentType)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(file => file.StoredFileName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasIndex(file => file.SubmissionId);
+
+            // Files go with their submission.
+            entity.HasOne(file => file.Submission)
+                .WithMany(submission => submission.Files)
+                .HasForeignKey(file => file.SubmissionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(file => file.Workspace)
+                .WithMany()
+                .HasForeignKey(file => file.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.ApplyConfiguration(new ConversationConfiguration());
+
+        builder.ApplyConfiguration(new ComplaintConfiguration());
+
+        builder.ApplyConfiguration(new AttendanceRecordConfiguration());
+
+        builder.ApplyConfiguration(new AttendanceChangeConfiguration());
+
+        builder.ApplyConfiguration(new MessagingLimitConfiguration());
     }
 }

@@ -33,6 +33,11 @@ public static class EmailServiceRegistration
             .ValidateOnStart();
 
         services.AddTransient<IEmailService, EmailService>();
+        services.AddTransient<IPasswordResetEmailSender, PasswordResetEmailSender>();
+
+        // Password reset links expire after one hour.
+        services.Configure<Microsoft.AspNetCore.Identity.DataProtectionTokenProviderOptions>(
+            options => options.TokenLifespan = TimeSpan.FromHours(1));
 
         return services;
     }

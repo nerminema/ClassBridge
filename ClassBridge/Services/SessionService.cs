@@ -45,6 +45,7 @@ public sealed class SessionService
 
         var query = context.ClassSessions
             .AsNoTracking()
+            .Include(session => session.Group)
             .Where(session =>
                 session.WorkspaceId == workspaceId &&
                 session.StartsAtUtc >= fromUtc &&
@@ -75,6 +76,7 @@ public sealed class SessionService
 
         var session = await context.ClassSessions
             .AsNoTracking()
+            .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == workspaceId);
@@ -92,6 +94,9 @@ public sealed class SessionService
             await _contextFactory.CreateDbContextAsync();
 
         var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
+        await EnsureNoOverlapAsync(context, workspaceId, input, exceptId: null);
 
         var session = new ClassSession
         {
@@ -139,6 +144,17 @@ public sealed class SessionService
             throw new ValidationException(
                 "A cancelled session cannot be edited.");
         }
+
+        // An unchanged group may stay even if it was archived since.
+        if (session.GroupId != input.GroupId)
+        {
+            await GroupAccess.EnsureGroupAsync(
+                context,
+                workspaceId,
+                input.GroupId);
+        }
+
+        await EnsureNoOverlapAsync(context, workspaceId, input, exceptId: session.Id);
 
         session.GroupId = input.GroupId;
         session.Title = input.Title;
@@ -199,6 +215,44 @@ public sealed class SessionService
         return ToItem(session);
     }
 
+    // A group cannot have two sessions running at the same time. Back-to-back
+    // sessions (one ends at 12:00, the next starts at 12:00) are fine, and
+    // cancelled sessions free their slot.
+    private static async Task EnsureNoOverlapAsync(
+        ApplicationDbContext context,
+        int workspaceId,
+        SaveSessionRequest input,
+        int? exceptId)
+    {
+        var clash = await context.ClassSessions
+            .AsNoTracking()
+            .Where(other =>
+                other.WorkspaceId == workspaceId &&
+                other.GroupId == input.GroupId &&
+                other.Status != SessionStatus.Cancelled &&
+                (exceptId == null || other.Id != exceptId) &&
+                other.StartsAtUtc < input.EndsAtUtc &&
+                other.EndsAtUtc > input.StartsAtUtc)
+            .OrderBy(other => other.StartsAtUtc)
+            .Select(other => new { other.Title, other.StartsAtUtc, other.EndsAtUtc })
+            .FirstOrDefaultAsync();
+
+        if (clash is null)
+        {
+            return;
+        }
+
+        var start = Client.Services.WorkspaceTime.ToLocal(clash.StartsAtUtc);
+        var end = Client.Services.WorkspaceTime.ToLocal(clash.EndsAtUtc);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        throw new ValidationException(
+            $"This group already has \"{clash.Title}\" on " +
+            $"{start.ToString("ddd d MMM", culture)} from " +
+            $"{start.ToString("HH:mm", culture)} to {end.ToString("HH:mm", culture)}. " +
+            "Pick a time that does not overlap it.");
+    }
+
     private static SaveSessionRequest Normalize(SaveSessionRequest request)
     {
         var input = new SaveSessionRequest
@@ -225,6 +279,7 @@ public sealed class SessionService
         {
             Id = session.Id,
             GroupId = session.GroupId,
+            GroupName = session.Group?.Name,
             Title = session.Title,
             StartsAtUtc = session.StartsAtUtc,
             EndsAtUtc = session.EndsAtUtc,

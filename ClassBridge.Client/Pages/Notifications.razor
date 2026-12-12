@@ -1,0 +1,362 @@
+﻿@page "/notifications"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject INotificationGateway NotificationGateway
+@inject NavigationManager Navigation
+
+<PageTitle>Notifications - ClassBridge</PageTitle>
+
+<h1>Notification Center</h1>
+
+<div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+    <div>
+        <label for="notification-filter" class="form-label">Show</label>
+
+        <select id="notification-filter"
+                class="form-select"
+                value="@_filter"
+                @onchange="OnFilterChangedAsync"
+                disabled="@_loading">
+            <option value="@NotificationFilter.All">All</option>
+            <option value="@NotificationFilter.Unread">Unread only</option>
+        </select>
+    </div>
+
+    <div class="ms-md-auto d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="/notification-preferences">
+            Preferences
+        </a>
+
+        <AuthorizeView Roles="Teacher">
+            <a class="btn btn-outline-secondary" href="/notification-deliveries">
+                Delivery history
+            </a>
+        </AuthorizeView>
+
+        <button type="button"
+                class="btn btn-outline-primary"
+                disabled="@(_loading || _busy || (_result?.UnreadCount ?? 0) == 0)"
+                @onclick="MarkAllAsReadAsync">
+            Mark all as read
+        </button>
+    </div>
+</div>
+
+@if (_actionError is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_actionError
+    </div>
+}
+
+@if (_loading)
+{
+    <p role="status">Loading notifications...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_result is not null)
+{
+    <p>
+        Unread: <strong>@_result.UnreadCount</strong>
+        &middot;
+        Showing: <strong>@_result.TotalCount</strong>
+    </p>
+
+    @if (_result.Items.Count == 0)
+    {
+        <div class="alert alert-info">
+            @(_filter == NotificationFilter.Unread
+                ? "You have no unread notifications."
+                : "You have no notifications yet.")
+        </div>
+    }
+    else
+    {
+        <div class="list-group">
+            @foreach (var item in _result.Items)
+            {
+                <div class="list-group-item @(item.IsRead ? "" : "list-group-item-primary")"
+                     @key="item.Id">
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div>
+                            <div class="mb-1">
+                                <span class="badge bg-secondary me-2">
+                                    @TypeLabel(item.Type)
+                                </span>
+
+                                @if (!item.IsRead)
+                                {
+                                    <span class="badge bg-primary me-2">New</span>
+                                }
+
+                                <strong>@item.Title</strong>
+                            </div>
+
+                            <div>@item.Message</div>
+
+                            <div class="small text-muted mt-1">
+                                @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2 align-items-start">
+                            @if (IsSafeLink(item.LinkUrl))
+                            {
+                                <button type="button"
+                                        class="btn btn-sm btn-primary"
+                                        disabled="@_busy"
+                                        @onclick="() => OpenAsync(item)">
+                                    Open
+                                </button>
+                            }
+
+                            @if (!item.IsRead)
+                            {
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        disabled="@_busy"
+                                        @onclick="() => MarkAsReadAsync(item)">
+                                    Mark as read
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="d-flex align-items-center gap-3 mt-3">
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page <= 1)"
+                @onclick="PreviousPageAsync">
+            Previous
+        </button>
+
+        <span>Page @_page of @TotalPages</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary"
+                disabled="@(_page >= TotalPages)"
+                @onclick="NextPageAsync">
+            Next
+        </button>
+    </div>
+}
+
+@code {
+    private NotificationFilter _filter = NotificationFilter.All;
+    private int _page = 1;
+
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private string? _actionError;
+    private NotificationListResponse? _result;
+
+    private int TotalPages =>
+        _result is { PageSize: > 0 } result
+            ? Math.Max(
+                1,
+                (int)Math.Ceiling(
+                    result.TotalCount / (double)result.PageSize))
+            : 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool showLoading = true)
+    {
+        if (showLoading)
+        {
+            _loading = true;
+        }
+
+        _error = null;
+
+        try
+        {
+            _result = await NotificationGateway.GetNotificationsAsync(
+                _filter,
+                _page);
+
+            // The last item of a page was removed by the filter: go back.
+            if (_result.Items.Count == 0 && _page > 1)
+            {
+                _page--;
+
+                _result = await NotificationGateway.GetNotificationsAsync(
+                    _filter,
+                    _page);
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in to see your notifications.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load notifications. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnFilterChangedAsync(ChangeEventArgs e)
+    {
+        _filter = Enum.TryParse<NotificationFilter>(
+            e.Value?.ToString(),
+            out var filter)
+            ? filter
+            : NotificationFilter.All;
+
+        _page = 1;
+        _actionError = null;
+        await LoadAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_loading || _page <= 1)
+        {
+            return;
+        }
+
+        _page--;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_loading || _page >= TotalPages)
+        {
+            return;
+        }
+
+        _page++;
+        await LoadAsync();
+    }
+
+    private async Task MarkAsReadAsync(NotificationItem item)
+    {
+        _actionError = null;
+        _busy = true;
+
+        try
+        {
+            await NotificationGateway.MarkAsReadAsync(item.Id);
+            await LoadAsync(showLoading: false);
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to mark the notification as read.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task MarkAllAsReadAsync()
+    {
+        _actionError = null;
+        _busy = true;
+
+        try
+        {
+            await NotificationGateway.MarkAllAsReadAsync();
+            await LoadAsync(showLoading: false);
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to mark the notifications as read.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // Opening a notification also marks it as read.
+    private async Task OpenAsync(NotificationItem item)
+    {
+        if (!IsSafeLink(item.LinkUrl))
+        {
+            return;
+        }
+
+        _actionError = null;
+        _busy = true;
+
+        try
+        {
+            if (!item.IsRead)
+            {
+                await NotificationGateway.MarkAsReadAsync(item.Id);
+            }
+
+            Navigation.NavigateTo(item.LinkUrl!);
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to open the notification.");
+            _busy = false;
+        }
+    }
+
+    // Only pages inside this application. The server checks this when it
+    // creates the notification; this is a second check in the browser.
+    private static bool IsSafeLink(string? link)
+    {
+        return !string.IsNullOrWhiteSpace(link) &&
+               link[0] == '/' &&
+               !link.StartsWith("//", StringComparison.Ordinal) &&
+               !link.Contains('\\') &&
+               !link.Contains(':');
+    }
+
+    private static string TypeLabel(NotificationType type)
+    {
+        return type switch
+        {
+            NotificationType.Announcement => "Announcement",
+            NotificationType.Attendance => "Attendance",
+            NotificationType.Message => "Message",
+            NotificationType.Complaint => "Complaint",
+            NotificationType.System => "System",
+            _ => "General"
+        };
+    }
+
+    private static string Describe(Exception exception, string fallback)
+    {
+        return exception switch
+        {
+            UnauthorizedAccessException => "Sign in to continue.",
+            KeyNotFoundException => "The notification was not found.",
+            _ => fallback + " Please try again."
+        };
+    }
+}

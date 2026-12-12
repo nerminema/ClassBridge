@@ -1,0 +1,89 @@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@inject IGroupGateway Groups
+
+@* Shown to a student whose paid period ended: the group is locked until
+   they pay for the next cycle. *@
+
+<section class="card border-danger mb-3" role="alert" aria-labelledby="lock-title-@GroupId">
+    <div class="card-body">
+        <h2 id="lock-title-@GroupId" class="h5 text-danger mb-2">Your access to this group is locked</h2>
+        <p class="mb-2">
+            @if (PaidUntilUtc is { } ended)
+            {
+                <span>Your subscription ended on @WorkspaceTime.ToLocal(ended).ToString("d MMM yyyy").</span>
+            }
+            else
+            {
+                <span>You have no active subscription for this group.</span>
+            }
+            Lessons, materials, homework, quizzes and members stay locked until you pay
+            for the next billing cycle. Nothing you submitted is lost.
+        </p>
+        <p class="mb-3">
+            @if (Interval == BillingInterval.PerLesson)
+            {
+                <span>This group is free to join; you pay only for the lessons you buy.</span>
+            }
+            else if (BillingCycle.IsForever(NextRenewalUtc))
+            {
+                <span><strong>@FeeEgp.ToString("0.##") EGP</strong>, paid once, gives you access for good.</span>
+            }
+            else
+            {
+                <span>
+                    <strong>@FeeEgp.ToString("0.##") EGP</strong> covers you until
+                    <strong>@WorkspaceTime.ToLocal(NextRenewalUtc).ToString("d MMM yyyy")</strong>.
+                </span>
+            }
+        </p>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-2" role="alert">@_error</div>
+        }
+
+        <button type="button" class="btn btn-primary" disabled="@_paying" @onclick="PayAsync">
+            @(_paying ? "Paying..."
+              : Interval == BillingInterval.PerLesson ? "Rejoin for free"
+              : $"Pay {FeeEgp:0.##} EGP and unlock")
+        </button>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int GroupId { get; set; }
+    [Parameter] public DateTime? PaidUntilUtc { get; set; }
+    [Parameter] public decimal FeeEgp { get; set; }
+    [Parameter] public BillingInterval Interval { get; set; } = BillingInterval.Monthly;
+    [Parameter] public DateTime NextRenewalUtc { get; set; }
+    [Parameter] public EventCallback OnPaid { get; set; }
+
+    private bool _paying;
+    private string? _error;
+
+    private async Task PayAsync()
+    {
+        _paying = true;
+        _error = null;
+
+        try
+        {
+            await Groups.RenewAsync(GroupId);
+            await OnPaid.InvokeAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "The payment could not be completed. Please try again.";
+        }
+        finally
+        {
+            _paying = false;
+        }
+    }
+}

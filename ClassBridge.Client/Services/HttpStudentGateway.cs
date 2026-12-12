@@ -8,12 +8,16 @@ namespace ClassBridge.Client.Services;
 public sealed class HttpStudentGateway(HttpClient http) : IStudentGateway
 {
     public Task<StudentListResponse> GetStudentsAsync(string? search, int page = 1,
-        bool includeArchived = false) =>
+        bool includeArchived = false, int? groupId = null) =>
         SendAsync<StudentListResponse>(HttpMethod.Get,
-            $"api/students?page={page}&includeArchived={includeArchived.ToString().ToLowerInvariant()}&search={Uri.EscapeDataString(search ?? string.Empty)}");
+            $"api/students?page={page}&includeArchived={includeArchived.ToString().ToLowerInvariant()}&search={Uri.EscapeDataString(search ?? string.Empty)}" +
+            (groupId is > 0 ? $"&groupId={groupId}" : string.Empty));
 
     public Task<StudentDetailsResponse> GetStudentAsync(int id) =>
         SendAsync<StudentDetailsResponse>(HttpMethod.Get, $"api/students/{id}");
+
+    public Task<StudentHistoryResponse> GetHistoryAsync(int id) =>
+        SendAsync<StudentHistoryResponse>(HttpMethod.Get, $"api/students/{id}/history");
 
     public Task<StudentDetailsResponse> CreateStudentAsync(CreateStudentRequest request) =>
         SendAsync<StudentDetailsResponse>(HttpMethod.Post, "api/students", request);

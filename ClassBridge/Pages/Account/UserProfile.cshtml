@@ -1,0 +1,59 @@
+﻿@page "/account/users/{id}"
+@model ClassBridge.Pages.Account.UserProfileModel
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = Model.FullName;
+}
+
+<div class="d-flex align-items-center gap-3 mb-4">
+    @if (!string.IsNullOrEmpty(Model.PictureFileName))
+    {
+        <img src="/profile-pictures/@Model.PictureFileName"
+             alt="Profile picture"
+             class="rounded-circle"
+             style="width:96px;height:96px;object-fit:cover;" />
+    }
+    else
+    {
+        <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fs-2"
+             style="width:96px;height:96px;">
+            @Model.Initial
+        </div>
+    }
+
+    <div>
+        <h2 class="h4 mb-1">@Model.FullName</h2>
+        <span class="badge text-bg-secondary">@Model.AccountType</span>
+    </div>
+</div>
+
+@if (Model.ParentId is not null)
+{
+    <p>
+        <span class="text-muted">Parent:</span>
+        <a href="/account/users/@Model.ParentId">@Model.ParentName</a>
+    </p>
+}
+
+@if (Model.Students.Count > 0)
+{
+    <h3 class="h5 mb-2">Students</h3>
+
+    <ul class="mb-4">
+        @foreach (var student in Model.Students)
+        {
+            <li><a href="/account/users/@student.Id">@student.Name</a></li>
+        }
+    </ul>
+}
+
+@if (Model.IsSelf)
+{
+    <a href="/account/profile" class="btn btn-outline-primary w-100 mb-3">
+        Edit my profile
+    </a>
+}
+
+<p class="text-center mb-0">
+    <a href="javascript:history.back()">Back</a>
+</p>

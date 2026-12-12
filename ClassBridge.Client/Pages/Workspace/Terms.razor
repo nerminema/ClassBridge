@@ -1,0 +1,146 @@
+@page "/terms"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Academic terms - ClassBridge</PageTitle>
+<PortalPageHeader Title="Academic terms" Section="Core data"
+                  Description="Terms and their dates. Tag each group with the term it runs in." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+<PortalPanel Title="@(_editingId is null ? "Add a term" : "Edit term")">
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="row g-2 align-items-end" style="max-width: 52rem">
+        <DataAnnotationsValidator />
+        <div class="col-12 col-md-5">
+            <label class="form-label" for="term-name">Name</label>
+            <InputText id="term-name" class="form-control" maxlength="100" placeholder="e.g. 2026/27 Term 1" @bind-Value="_form.Name" />
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label" for="term-start">Starts</label>
+            <InputDate id="term-start" class="form-control" @bind-Value="_form.StartsOn" />
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label" for="term-end">Ends</label>
+            <InputDate id="term-end" class="form-control" @bind-Value="_form.EndsOn" />
+        </div>
+        <div class="col-12 col-md-3 d-flex gap-2">
+            <button class="cb-button" type="submit" disabled="@Busy">@(_editingId is null ? "Add" : "Save")</button>
+            @if (_editingId is not null)
+            { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="CancelEdit">Cancel</button> }
+        </div>
+        <div class="col-12"><ValidationSummary class="text-danger small mb-0" /></div>
+    </EditForm>
+</PortalPanel>
+
+<PortalPanel Title="All terms">
+    <Actions>
+        <label class="d-flex align-items-center gap-2 text-nowrap small">
+            <input type="checkbox" checked="@_showArchived" @onchange="ToggleArchivedAsync" disabled="@Busy" />
+            Show archived
+        </label>
+    </Actions>
+    <ChildContent>
+        @if (_terms is null)
+        { <p role="status">Loading terms…</p> }
+        else if (_terms.Count == 0)
+        { <PortalEmptyState Icon="calendar" Title="No terms yet" Description="Add your first academic term above." /> }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Academic terms</caption>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Dates</th><th scope="col">Groups</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in _terms)
+                        {
+                            <tr @key="t.Id">
+                                <td>@t.Name</td>
+                                <td class="text-nowrap">@Date(t.StartsOn) – @Date(t.EndsOn)</td>
+                                <td>@t.GroupCount</td>
+                                <td>
+                                    @if (t.IsArchived)
+                                    { <PortalStatusBadge Text="Archived" Tone="neutral" /> }
+                                    else if (t.IsCurrent)
+                                    { <PortalStatusBadge Text="Current" Tone="success" /> }
+                                    else
+                                    { <PortalStatusBadge Text="@(t.EndsOn < Today ? "Ended" : "Upcoming")" Tone="info" /> }
+                                </td>
+                                <td>
+                                    <div class="cb-toolbar">
+                                        @if (!t.IsArchived)
+                                        {
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => Edit(t)">Edit</button>
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => SetArchivedAsync(t, true)">Archive</button>
+                                        }
+                                        else
+                                        { <button class="btn btn-link p-0" type="button" disabled="@Busy" @onclick="() => SetArchivedAsync(t, false)">Restore</button> }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</PortalPanel>
+
+@code {
+    private List<TermItem>? _terms;
+    private SaveTermRequest _form = new();
+    private int? _editingId;
+    private bool _showArchived;
+
+    private static DateOnly Today =>
+        DateOnly.FromDateTime(ClassBridge.Client.Services.WorkspaceTime.ToLocal(DateTime.UtcNow));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () => _terms = await Gateway.GetTermsAsync(_showArchived));
+
+    private Task ToggleArchivedAsync(ChangeEventArgs args)
+    {
+        _showArchived = args.Value is true;
+        return LoadAsync();
+    }
+
+    private void Edit(TermItem term)
+    {
+        _editingId = term.Id;
+        _form = new SaveTermRequest { Name = term.Name, StartsOn = term.StartsOn, EndsOn = term.EndsOn };
+        Notice = null;
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        _form = new SaveTermRequest();
+    }
+
+    private async Task SaveAsync()
+    {
+        var adding = _editingId is null;
+        if (await RunAsync(async () => await Gateway.SaveTermAsync(_editingId, _form)))
+        {
+            Notice = adding ? $"Term \"{_form.Name}\" added." : "Term saved.";
+            CancelEdit();
+            await LoadAsync();
+        }
+    }
+
+    private async Task SetArchivedAsync(TermItem term, bool archived)
+    {
+        if (await RunAsync(() => Gateway.SetTermArchivedAsync(term.Id, archived)))
+        {
+            Notice = archived ? $"\"{term.Name}\" archived." : $"\"{term.Name}\" restored.";
+            await LoadAsync();
+        }
+    }
+}

@@ -26,6 +26,8 @@ public static class IdentitySeeder
             }
         }
 
+        await SeedAdminAsync(userManager, configuration);
+
         // Creating the first teacher requires an explicit setting.
         var settings = configuration.GetSection("BootstrapTeacher");
 
@@ -76,6 +78,65 @@ public static class IdentitySeeder
                 AppRoles.Teacher);
 
             EnsureSucceeded(result, "Assign Teacher role");
+        }
+    }
+
+    // The platform admin account comes from the "BootstrapAdmin" settings
+    // (user-secrets or environment variables, never appsettings in git).
+    private static async Task SeedAdminAsync(
+        UserManager<ApplicationUser> userManager,
+        IConfiguration configuration)
+    {
+        var settings = configuration.GetSection("BootstrapAdmin");
+
+        if (!settings.GetValue<bool>("Enabled"))
+        {
+            return;
+        }
+
+        var email = settings["Email"]?.Trim();
+
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new InvalidOperationException("BootstrapAdmin Email is required.");
+        }
+
+        var user = await userManager.FindByEmailAsync(email);
+
+        if (user is null)
+        {
+            var password = settings["Password"];
+
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                throw new InvalidOperationException("BootstrapAdmin Password is required.");
+            }
+
+            user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true,
+                FullName = settings["FullName"]?.Trim() is { Length: > 0 } name ? name : "Platform Admin",
+                RequestedRole = AppRoles.Admin,
+                RegistrationStatus = 1,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+
+            EnsureSucceeded(await userManager.CreateAsync(user, password), "Create bootstrap admin");
+        }
+
+        // An admin is never left disabled by mistake.
+        if (user.IsDisabled)
+        {
+            user.IsDisabled = false;
+            user.DisabledAtUtc = null;
+            EnsureSucceeded(await userManager.UpdateAsync(user), "Enable bootstrap admin");
+        }
+
+        if (!await userManager.IsInRoleAsync(user, AppRoles.Admin))
+        {
+            EnsureSucceeded(await userManager.AddToRoleAsync(user, AppRoles.Admin), "Assign Admin role");
         }
     }
 

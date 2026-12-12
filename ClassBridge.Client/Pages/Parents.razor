@@ -1,0 +1,146 @@
+@page "/parents"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Parents
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits ParentPageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Parents - ClassBridge</PageTitle>
+<PortalPageHeader Title="Parents" Section="Parent management"
+                  Description="Parents of the students in your workspace and the children linked to them.">
+    <Actions>
+        <a class="cb-button is-secondary" href="/parents/links">Parent links and approval</a>
+        <a class="cb-button" href="/parents/new">Add parent</a>
+    </Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(_notice))
+{ <div class="alert alert-success" role="status">@_notice</div> }
+<PortalPanel Title="Parent directory" Description="Search by parent name, email, phone, or a child's name or code.">
+    <form class="cb-toolbar mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="parent-search">Search parents</label>
+        <input id="parent-search" class="form-control" type="search" maxlength="100"
+               placeholder="Name, email, phone or child" @bind="_search" disabled="@Busy" />
+        <button class="cb-button" type="submit" disabled="@Busy">Search</button>
+        <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="ClearAsync">Clear</button>
+    </form>
+    @if (Busy && _result is null)
+    {
+        <p role="status">Loading parents…</p>
+    }
+    else if (_result is not null)
+    {
+        <p class="small text-muted" role="status">@_result.TotalCount parent(s) found</p>
+        @if (_result.Items.Count == 0)
+        {
+            <PortalEmptyState Icon="students" Title="No parents found"
+                              Description="Add a parent, or wait for students to enter their parent's phone number on their profile." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Parents in your workspace</caption>
+                    <thead><tr><th scope="col">Parent</th><th scope="col">Contact</th>
+                        <th scope="col">Linked children</th><th scope="col">Account</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var parent in _result.Items)
+                        {
+                            <tr @key="parent.UserId">
+                                <td><a href="@($"/account/users/{parent.UserId}")">@parent.FullName</a></td>
+                                <td><div>@(parent.Email ?? "—")</div><small>@(parent.PhoneNumber ?? "—")</small></td>
+                                <td>
+                                    @if (parent.Children.Count == 0)
+                                    { <span class="text-muted">None yet</span> }
+                                    else
+                                    {
+                                        <ul class="list-unstyled mb-0">
+                                            @foreach (var child in parent.Children)
+                                            {
+                                                <li class="mb-1">
+                                                    <a href="@($"/students/{child.StudentId}")">@child.FullName</a>
+                                                    <small class="text-muted">(@child.StudentCode)</small>
+                                                    <PortalStatusBadge Text="@ParentLinkStatus.Label(child.LinkStatus)" Tone="@LinkTone(child.LinkStatus)" />
+                                                </li>
+                                            }
+                                        </ul>
+                                    }
+                                </td>
+                                <td><PortalStatusBadge Text="@(parent.IsActivated ? "Active" : "Invited")"
+                                                       Tone="@(parent.IsActivated ? "success" : "info")" /></td>
+                                <td>
+                                    <div class="cb-toolbar">
+                                        <a href="@($"/parents/{parent.UserId}/edit")" aria-label="@($"Edit {parent.FullName}")">Edit</a>
+                                        @if (!parent.IsActivated)
+                                        {
+                                            <button class="btn btn-link p-0" type="button" disabled="@Busy"
+                                                    @onclick="() => ResendAsync(parent)">Resend invite</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (_result.TotalCount > _result.PageSize || _result.Page > 1)
+        {
+            <nav class="cb-toolbar mt-3" aria-label="Parent pages">
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)"
+                        @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                <span>Page @_result.Page of @TotalPages</span>
+                <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= TotalPages || Busy)"
+                        @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+            </nav>
+        }
+    }
+</PortalPanel>
+
+@code {
+    private string? _search;
+    private string? _notice;
+    private ParentListResponse? _result;
+    [SupplyParameterFromQuery(Name = "notice")] public string? Notice { get; set; }
+    private int TotalPages => _result is null ? 1 : Math.Max(1,
+        (int)Math.Ceiling(_result.TotalCount / (double)_result.PageSize));
+
+    protected override Task OnInitializedAsync()
+    {
+        _notice = Notice switch
+        {
+            "created" => "Parent added. We emailed them a link to choose a password.",
+            "created-nomail" => "Parent added, but the invitation email could not be sent. Use “Resend invite” to try again.",
+            "updated" => "Parent details saved.",
+            _ => null
+        };
+        return LoadAsync(1);
+    }
+
+    private Task SearchAsync() { _notice = null; return LoadAsync(1); }
+    private Task ClearAsync() { _search = null; _notice = null; return LoadAsync(1); }
+
+    private Task LoadAsync(int page) => RunAsync(async () =>
+    {
+        _result = await Gateway.GetParentsAsync(_search, page);
+        if (_result.Items.Count == 0 && _result.Page > 1)
+        {
+            int last = Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)_result.PageSize));
+            _result = await Gateway.GetParentsAsync(_search, last);
+        }
+    });
+
+    private Task ResendAsync(ParentListItem parent) => RunAsync(async () =>
+    {
+        var result = await Gateway.ResendInvitationAsync(parent.UserId);
+        _notice = result.InvitationSent
+            ? $"A new invitation was sent to {parent.Email}."
+            : null;
+        if (!result.InvitationSent)
+            throw new ParentOperationException(500, "The invitation email could not be sent. Please try again later.");
+    });
+}

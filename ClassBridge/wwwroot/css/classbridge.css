@@ -461,6 +461,45 @@ body {
     grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr);
     gap:18px;
 }
+.cb-split.is-even {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+}
+/* Student progress (grades page) */
+.cb-progress-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 24px; }
+.cb-progress-label { display:flex; justify-content:space-between; gap:8px; font-size:.85rem; margin-bottom:4px; }
+@media (max-width:760px) { .cb-progress-grid { grid-template-columns:1fr; } }
+
+/* Billing cycle bar (group header, group cards) */
+.cb-billing { margin:8px 0 14px; padding:12px 14px; border:1px solid rgba(15,23,42,.1); border-radius:12px; background:#fff; }
+.cb-billing.is-compact { margin:6px 0 0; padding:8px 10px; }
+.cb-billing-head { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:.85rem; margin-bottom:6px; }
+.cb-billing-title { font-weight:600; }
+.cb-billing-left { font-weight:700; }
+.cb-billing .progress { height:8px; }
+.cb-billing.is-compact .progress { height:6px; }
+.cb-billing-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:.78rem; color:#64748b; margin-top:6px; }
+.cb-billing.is-ok .progress-bar { background:#2563eb; }
+.cb-billing.is-soon .progress-bar { background:#d97706; }
+.cb-billing.is-soon .cb-billing-left { color:#b45309; }
+.cb-billing.is-urgent .progress-bar,
+.cb-billing.is-overdue .progress-bar { background:#dc2626; }
+.cb-billing.is-urgent .cb-billing-left,
+.cb-billing.is-overdue .cb-billing-left { color:#b91c1c; }
+.cb-billing.is-overdue { border-color:rgba(220,38,38,.35); background:#fef2f2; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cb-billing { background:transparent; border-color:rgba(148,163,184,.3); }
+    :root:not([data-theme="light"]) .cb-billing.is-overdue { background:rgba(220,38,38,.12); }
+}
+.cb-facts {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:14px 24px;
+    margin:0 0 12px;
+}
+.cb-facts div { min-width:0; }
+.cb-facts dt { font-size:.8rem; color:var(--bs-secondary-color, #6b7280); font-weight:600; }
+.cb-facts dd { margin:0; overflow-wrap:anywhere; }
+@media (max-width:700px) { .cb-facts, .cb-split.is-even { grid-template-columns:1fr; } }
 .cb-panel {
     padding:22px;
     margin-bottom:18px;

@@ -1,0 +1,89 @@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Components.Routing
+@implements IDisposable
+@inject IGroupGateway Groups
+@inject NavigationManager Navigation
+
+@* Students only (placed in the layout): groups that are locked because the
+   subscription ended, and groups whose cycle ends within a few days. *@
+
+@foreach (var group in _locked)
+{
+    <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mb-2" role="alert" @key="group.Id">
+        <span class="me-auto">
+            <strong>@group.Name is locked.</strong>
+            @(group.PaidUntilUtc is { } ended
+                ? $"Your subscription ended on {WorkspaceTime.ToLocal(ended):d MMM}."
+                : "You have no active subscription.")
+            @(group.BillingInterval == BillingInterval.PerLesson
+                ? "Open the group to rejoin for free."
+                : $"Pay {group.FeeEgp:0.##} EGP to get back in.")
+        </span>
+        <a class="btn btn-sm btn-danger" href="@($"/groups/{group.Id}/classroom")">Pay now</a>
+    </div>
+}
+
+@foreach (var group in _soon)
+{
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 mb-2" role="status" @key="group.Id">
+        <span class="me-auto">
+            <strong>@group.Name</strong> renews on
+            @WorkspaceTime.ToLocal(group.PaidUntilUtc!.Value).ToString("ddd d MMM, HH:mm")
+            (@Left(group.PaidUntilUtc.Value) left). Pay @group.FeeEgp.ToString("0.##") EGP to keep access.
+        </span>
+        <a class="btn btn-sm btn-outline-dark" href="@($"/groups/{group.Id}/classroom")">Renew</a>
+    </div>
+}
+
+@code {
+    private List<GroupCard> _locked = [];
+    private List<GroupCard> _soon = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        try
+        {
+            await LoadAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception)
+        {
+            // A banner must never break navigation.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            var groups = (await Groups.GetMyGroupsAsync())
+                .Where(g => g.Role == GroupRole.Student && !g.IsArchived && !g.IsSuspended)
+                .ToList();
+
+            _locked = groups.Where(g => g.SubscriptionExpired).ToList();
+            _soon = groups.Where(g => !g.SubscriptionExpired && g.PaidUntilUtc is { } p &&
+                                      p - now <= TimeSpan.FromDays(BillingCycle.ReminderDaysFor(g.BillingInterval))).ToList();
+        }
+        catch (Exception)
+        {
+            _locked = [];
+            _soon = [];
+        }
+    }
+
+    private static string Left(DateTime endUtc)
+    {
+        var left = endUtc - DateTime.UtcNow;
+        return left.TotalDays >= 1 ? $"{(int)left.TotalDays} day(s)" : $"{Math.Max(1, (int)left.TotalHours)} hour(s)";
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

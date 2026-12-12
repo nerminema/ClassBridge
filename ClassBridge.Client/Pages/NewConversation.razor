@@ -1,0 +1,150 @@
+﻿@page "/conversations/new"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+@inject IConversationGateway ConversationGateway
+@inject NavigationManager Navigation
+
+<PageTitle>New conversation - ClassBridge</PageTitle>
+
+<p>
+    <a href="/conversations">&larr; Back to messages</a>
+</p>
+
+<h1>New conversation</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading recipients...</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">
+        @_error
+    </div>
+}
+else if (_recipients.Count == 0)
+{
+    <div class="alert alert-info">
+        No students or linked parents are available yet. Students need an
+        account, and parents need a confirmed link to their child.
+    </div>
+}
+else
+{
+    @if (_submitError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_submitError
+        </div>
+    }
+
+    <EditForm Model="_request" OnValidSubmit="StartAsync">
+        <DataAnnotationsValidator />
+
+        <div class="mb-3">
+            <label for="recipient" class="form-label">To</label>
+
+            <InputSelect id="recipient"
+                         class="form-select"
+                         @bind-Value="_request.RecipientUserId">
+                <option value="">Select a student or parent...</option>
+
+                @foreach (var recipient in _recipients)
+                {
+                    <option value="@recipient.UserId">
+                        @recipient.Name (@recipient.Role@(recipient.Detail is null ? "" : " - " + recipient.Detail))
+                    </option>
+                }
+            </InputSelect>
+
+            <ValidationMessage For="() => _request.RecipientUserId" />
+        </div>
+
+        <div class="mb-3">
+            <label for="first-message" class="form-label">Message</label>
+
+            <InputTextArea id="first-message"
+                           class="form-control"
+                           rows="4"
+                           maxlength="@ConversationLimits.MaxMessageLength"
+                           @bind-Value="_request.Message" />
+
+            <ValidationMessage For="() => _request.Message" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@_submitting">
+            @(_submitting ? "Sending..." : "Send")
+        </button>
+    </EditForm>
+}
+
+@code {
+    private readonly StartConversationRequest _request = new();
+    private List<ConversationRecipient> _recipients = [];
+
+    private bool _loading = true;
+    private bool _submitting;
+    private string? _error;
+    private string? _submitError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _recipients = await ConversationGateway.GetRecipientsAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Only teachers can start conversations.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load recipients. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        if (_submitting)
+        {
+            return;
+        }
+
+        _submitting = true;
+        _submitError = null;
+
+        try
+        {
+            var conversation = await ConversationGateway
+                .StartConversationAsync(_request);
+
+            Navigation.NavigateTo($"/conversations/{conversation.Id}");
+        }
+        catch (ValidationException exception)
+        {
+            _submitError = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _submitError = "You are not allowed to start this conversation.";
+        }
+        catch (Exception)
+        {
+            _submitError = "Unable to send the message. Please try again.";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

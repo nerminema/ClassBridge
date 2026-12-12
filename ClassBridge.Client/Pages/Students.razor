@@ -21,6 +21,11 @@
                placeholder="Name or student code" @bind="_search" disabled="@Busy" />
         <button class="cb-button" type="submit" disabled="@Busy">Search</button>
         <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="ClearAsync">Clear</button>
+        <label class="visually-hidden" for="student-group">Group</label>
+        <div style="min-width: 12rem">
+            <GroupPicker InputId="student-group" EmptyLabel="All groups" ShowCreateHint="false"
+                         Value="_groupFilter" ValueChanged="ChangeGroupAsync" Disabled="Busy" />
+        </div>
         <label class="d-flex align-items-center gap-2 text-nowrap">
             <input type="checkbox" checked="@_includeArchived" @onchange="ChangeArchivedAsync" disabled="@Busy" />
             Include archived
@@ -82,10 +87,24 @@
 @code {
     private string? _search;
     private bool _includeArchived;
+    private int? _groupFilter;
     private StudentListResponse? _result;
+
+    // Opened with ?groupId=: show that group's students only.
+    [SupplyParameterFromQuery(Name = "groupId")]
+    public int? GroupIdFromQuery { get; set; }
     private int TotalPages => _result is null ? 1 : Math.Max(1,
         (int)Math.Ceiling(_result.TotalCount / (double)_result.PageSize));
-    protected override Task OnInitializedAsync() => LoadAsync(1);
+    protected override Task OnInitializedAsync()
+    {
+        _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+        return LoadAsync(1);
+    }
+    private Task ChangeGroupAsync(int? groupId)
+    {
+        _groupFilter = groupId;
+        return LoadAsync(1);
+    }
     private Task SearchAsync() => LoadAsync(1);
     private Task ClearAsync() { _search = null; return LoadAsync(1); }
     private Task ChangeArchivedAsync(ChangeEventArgs args)
@@ -95,12 +114,12 @@
     }
     private Task LoadAsync(int page) => RunAsync(async () =>
     {
-        _result = await Gateway.GetStudentsAsync(_search, page, _includeArchived);
+        _result = await Gateway.GetStudentsAsync(_search, page, _includeArchived, _groupFilter);
         // A record may have been archived in another tab while paging.
         if (_result.Items.Count == 0 && _result.Page > 1)
         {
             int last = Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)_result.PageSize));
-            _result = await Gateway.GetStudentsAsync(_search, last, _includeArchived);
+            _result = await Gateway.GetStudentsAsync(_search, last, _includeArchived, _groupFilter);
         }
     });
 }

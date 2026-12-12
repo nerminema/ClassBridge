@@ -1,0 +1,165 @@
+@page "/student/homework"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@attribute [Authorize(Roles = "Student")]
+@inject IStudentWorkGateway Work
+
+<PageTitle>My homework - ClassBridge</PageTitle>
+<PortalPageHeader Title="My homework" Section="My learning"
+                  Description="Every homework from all your groups: what is due, what you handed in, and your grades." />
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_data is null)
+{
+    <p role="status">Loading your homework...</p>
+}
+else
+{
+    var now = _data.ServerNowUtc;
+    var all = _data.Homework;
+
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="To do" Value="@all.Count(IsToDo).ToString()"
+                          Footnote="@($"{all.Count(h => h.Status == StudentWorkStatus.DueSoon)} due in the next {StudentWorkStatus.DueSoonDays} days")"
+                          Warning="@all.Any(h => h.Status is StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue)" />
+        <PortalMetricCard Label="Waiting for a grade" Value="@all.Count(h => h.Status == StudentWorkStatus.Submitted).ToString()" />
+        <PortalMetricCard Label="Graded" Value="@all.Count(h => h.Status == StudentWorkStatus.Graded).ToString()"
+                          Footnote="@($"Average {StudentWorkText.Percent(Average(all))}")" />
+        <PortalMetricCard Label="Missed" Value="@all.Count(h => h.Status == StudentWorkStatus.Missed).ToString()"
+                          Warning="@all.Any(h => h.Status == StudentWorkStatus.Missed)" />
+    </div>
+
+    <PortalPanel Title="Homework">
+        <div class="cb-toolbar flex-wrap mb-3">
+            @foreach (var (key, label) in Tabs)
+            {
+                <button type="button" class="cb-button @(_tab == key ? "" : "is-secondary")" aria-pressed="@(_tab == key)"
+                        @onclick="() => _tab = key">@label (@all.Count(h => InTab(h, key)))</button>
+            }
+            @if (_data.Groups.Count > 1)
+            {
+                <label class="visually-hidden" for="hw-group">Group</label>
+                <select id="hw-group" class="form-select ms-md-auto" style="width:auto" @bind="_group">
+                    <option value="">All groups</option>
+                    @foreach (var g in _data.Groups)
+                    {
+                        <option value="@g.GroupName">@g.GroupName</option>
+                    }
+                </select>
+            }
+        </div>
+
+        @{ var rows = all.Where(h => InTab(h, _tab) && (string.IsNullOrEmpty(_group) || h.GroupName == _group)).ToList(); }
+
+        @if (rows.Count == 0)
+        {
+            <PortalEmptyState Icon="homework" Title="Nothing here" Description="@(_tab == "todo" ? "You're all caught up." : "No homework matches this filter.")" />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Homework</caption>
+                    <thead><tr><th scope="col">Homework</th><th scope="col">Group</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Grade</th></tr></thead>
+                    <tbody>
+                        @foreach (var h in rows)
+                        {
+                            <tr @key="h.Id">
+                                <td>
+                                    @if (h.IsLocked)
+                                    {
+                                        <a href="@StudentWorkText.LockedLink(h.GroupId)">@h.Title</a>
+                                        <div><PortalStatusBadge Text="Locked · payment due" Tone="danger" /></div>
+                                    }
+                                    else
+                                    {
+                                        <a class="fw-semibold" href="@($"/student/homework/{h.Id}")">@h.Title</a>
+                                    }
+                                </td>
+                                <td>@h.GroupName</td>
+                                <td>
+                                    @StudentWorkText.Date(h.DueAtUtc)
+                                    @if (h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue)
+                                    {
+                                        <div><small class="text-muted">@StudentWorkText.Relative(h.DueAtUtc, now)</small></div>
+                                    }
+                                    @if (h.Status == StudentWorkStatus.Overdue && h.LatePenaltyPercent > 0)
+                                    {
+                                        <div><small class="text-muted">−@h.LatePenaltyPercent% for late work</small></div>
+                                    }
+                                </td>
+                                <td>
+                                    <PortalStatusBadge Text="@StudentWorkText.Label(h.Status)" Tone="@StudentWorkText.Tone(h.Status)" />
+                                    @if (h.SubmittedAtUtc is { } sent)
+                                    {
+                                        <div><small class="text-muted">Handed in @StudentWorkText.Date(sent)@(h.WasLate ? " · late" : "")</small></div>
+                                    }
+                                </td>
+                                <td>
+                                    @if (h.Score is { } score)
+                                    {
+                                        <strong>@StudentWorkText.Score(score, h.MaxScore)</strong>
+                                        <div><small class="text-muted">@StudentWorkText.Percent(h.MaxScore > 0 ? Math.Round(score / h.MaxScore * 100, 1) : null)</small></div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">— / @h.MaxScore.ToString("0.##")</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+}
+
+@code {
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("todo", "To do"), ("submitted", "Waiting for grade"), ("graded", "Graded"), ("missed", "Missed"), ("all", "All")
+    ];
+
+    private StudentProgressResponse? _data;
+    private string? _error;
+    private string _tab = "todo";
+    private string? _group;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _data = await Work.GetProgressAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Your homework could not be loaded. Please try again.";
+        }
+    }
+
+    private static bool IsToDo(StudentHomeworkListItem h) =>
+        h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue;
+
+    private static bool InTab(StudentHomeworkListItem h, string tab) => tab switch
+    {
+        "todo" => IsToDo(h),
+        "submitted" => h.Status == StudentWorkStatus.Submitted,
+        "graded" => h.Status == StudentWorkStatus.Graded,
+        "missed" => h.Status == StudentWorkStatus.Missed,
+        _ => true
+    };
+
+    private static decimal? Average(List<StudentHomeworkListItem> items)
+    {
+        var graded = items.Where(h => h.Score is not null && h.MaxScore > 0).ToList();
+        return graded.Count == 0 ? null : Math.Round(graded.Average(h => h.Score!.Value / h.MaxScore * 100), 1);
+    }
+}

@@ -1,0 +1,126 @@
+@page "/admin/payments"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Payments - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Payments" Section="Platform admin"
+                  Description="Every join and renewal payment across all groups, with the ClassBridge fee taken from each.">
+    <Actions>
+        <a class="cb-button is-secondary" href="@($"api/admin/payments.csv?{_query.ToQueryString()}")" data-enhance-nav="false" download>Export CSV</a>
+    </Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+<PortalPanel Title="Filter">
+    <form class="cb-toolbar flex-wrap align-items-end" @onsubmit="() => LoadAsync(1)" @onsubmit:preventDefault>
+        <div class="cb-field">
+            <label class="form-label" for="pay-search">Search</label>
+            <input id="pay-search" class="form-control" type="search" maxlength="100" placeholder="Group, student or reference" @bind="_query.Search" disabled="@Busy" />
+        </div>
+        <div class="cb-field">
+            <label class="form-label" for="pay-status">Status</label>
+            <select id="pay-status" class="form-select" @bind="_query.Status" disabled="@Busy">
+                <option value="">All</option><option>Paid</option><option>Pending</option><option>Failed</option>
+            </select>
+        </div>
+        <div class="cb-field">
+            <label class="form-label" for="pay-kind">Type</label>
+            <select id="pay-kind" class="form-select" @bind="_query.Kind" disabled="@Busy">
+                <option value="">All</option><option>Join</option><option>Renewal</option><option>Lesson</option>
+            </select>
+        </div>
+        <div class="cb-field">
+            <label class="form-label" for="pay-from">From</label>
+            <input id="pay-from" class="form-control" type="date" @bind="_query.From" disabled="@Busy" />
+        </div>
+        <div class="cb-field">
+            <label class="form-label" for="pay-to">To</label>
+            <input id="pay-to" class="form-control" type="date" @bind="_query.To" disabled="@Busy" />
+        </div>
+        <button class="cb-button" type="submit" disabled="@Busy">Apply</button>
+    </form>
+</PortalPanel>
+
+@if (_result is not null)
+{
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Payments matching" Value="@_result.TotalCount.ToString()" />
+        <PortalMetricCard Label="Paid (gross)" Value="@Egp(_result.PaidGrossEgp)" />
+        <PortalMetricCard Label="ClassBridge fees" Value="@Egp(_result.PaidFeesEgp)" />
+        <PortalMetricCard Label="Teachers' share" Value="@Egp(_result.PaidGrossEgp - _result.PaidFeesEgp)" />
+    </div>
+
+    <PortalPanel Title="Payments">
+        @if (_result.Items.Count == 0)
+        {
+            <PortalEmptyState Icon="report" Title="No payments found" Description="Change the filters." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Payments</caption>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Group</th><th scope="col">Student</th><th scope="col">Type</th>
+                        <th scope="col">Amount</th><th scope="col">Fee</th><th scope="col">Status</th><th scope="col">Reference</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in _result.Items)
+                        {
+                            <tr @key="p.Id">
+                                <td>@DateTimeText(p.PaidAtUtc ?? p.CreatedAtUtc)</td>
+                                <td>@p.GroupName</td>
+                                <td>
+                                    @if (p.StudentUserId is not null)
+                                    { <a href="@($"/admin/users/{p.StudentUserId}")">@(p.StudentName ?? p.StudentEmail ?? "Student")</a> }
+                                    else { <span>—</span> }
+                                </td>
+                                <td>@p.Kind</td>
+                                <td>@Egp(p.AmountEgp)</td>
+                                <td>@(p.Status == "Paid" ? Egp(p.PlatformFeeEgp) : "—")</td>
+                                <td>
+                                    <PortalStatusBadge Text="@p.Status" Tone="@(p.Status switch { "Paid" => "success", "Failed" => "danger", _ => "warning" })" />
+                                    @if (!string.IsNullOrWhiteSpace(p.FailureReason)) { <div><small>@p.FailureReason</small></div> }
+                                </td>
+                                <td><small>@(p.Reference ?? "—")</small></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (_result.TotalCount > _result.PageSize)
+            {
+                <nav class="cb-toolbar mt-3" aria-label="Payment pages">
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
+                    <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
+                    <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>
+                </nav>
+            }
+        }
+    </PortalPanel>
+}
+
+@code {
+    private readonly AdminPaymentQuery _query = new();
+    private AdminPaymentListResponse? _result;
+
+    [SupplyParameterFromQuery(Name = "search")] public string? SearchFromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusFromQuery { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        _query.Search = SearchFromQuery;
+        _query.Status = StatusFromQuery;
+        return LoadAsync(1);
+    }
+
+    private Task LoadAsync(int page) => RunAsync(async () =>
+    {
+        _query.Page = page;
+        _result = await Gateway.GetPaymentsAsync(_query);
+    });
+}
