@@ -10,6 +10,16 @@ namespace ClassBridge.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // SyncUserColumns was a no-op and may already be recorded as applied.
+            // Preserve columns provisioned manually on existing installations.
+            migrationBuilder.Sql("""
+                IF COL_LENGTH(N'dbo.AspNetUsers', N'RegistrationStatus') IS NULL
+                    ALTER TABLE [dbo].[AspNetUsers] ADD [RegistrationStatus] int NULL;
+
+                IF COL_LENGTH(N'dbo.AspNetUsers', N'RequestedRole') IS NULL
+                    ALTER TABLE [dbo].[AspNetUsers] ADD [RequestedRole] nvarchar(50) NULL;
+                """);
+
             migrationBuilder.AlterColumn<int>(
                 name: "RegistrationStatus",
                 table: "AspNetUsers",
