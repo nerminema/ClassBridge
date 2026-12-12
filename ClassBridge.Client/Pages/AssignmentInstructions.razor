@@ -1,0 +1,40 @@
+@namespace ClassBridge.Client.Pages
+@{
+    var form = AssignmentGoogleForm.Split(Instructions);
+}
+@if (form.Text.Length > 0)
+{
+    <div style="white-space: pre-wrap; overflow-wrap: anywhere">@form.Text</div>
+}
+@if (form.Url.Length > 0)
+{
+    <div class="card card-body my-3" @key="form.Url">
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="@form.Url" target="_blank" rel="noopener noreferrer">Open Google Form ↗</a>
+            @if (form.Url.StartsWith("https://docs.google.com/", StringComparison.Ordinal))
+            {
+                <button type="button" class="btn btn-outline-secondary" @onclick="Toggle">
+                    @(_show ? "Hide form" : "Show form here")
+                </button>
+            }
+        </div>
+        <p class="small text-muted mt-2 mb-0">Google collects the answers. Submitting this form does not submit the ClassBridge assignment or sync a grade.</p>
+        @if (_show && form.Url.StartsWith("https://docs.google.com/", StringComparison.Ordinal))
+        {
+            <iframe title="Google Form" class="mt-3 w-100 border-0" height="640" referrerpolicy="no-referrer" src="@Embed(form.Url)"></iframe>
+        }
+    </div>
+}
+@code {
+    [Parameter] public string? Instructions { get; set; }
+    private bool _show;
+    private void Toggle() => _show = !_show;
+
+    private static string Embed(string url)
+    {
+        var uri = new Uri(url);
+        var query = uri.Query.TrimStart('?');
+        return uri.GetLeftPart(UriPartial.Path) + "?" +
+            (query.Length == 0 ? "" : query + "&") + "embedded=true" + uri.Fragment;
+    }
+}
