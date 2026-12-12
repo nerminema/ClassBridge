@@ -101,6 +101,7 @@ public sealed class StudentQuizListItem
     public int DurationMinutes { get; set; }
     public int? MaxAttempts { get; set; }
     public int AttemptsUsed { get; set; }
+    public bool CanRetake { get; set; }
     public decimal PassingPercent { get; set; }
     public string Status { get; set; } = StudentWorkStatus.Upcoming;
     public int? InProgressAttemptId { get; set; }
