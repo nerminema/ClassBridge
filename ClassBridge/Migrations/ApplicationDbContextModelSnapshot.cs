@@ -933,6 +933,9 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GoogleResponseKey")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("GradedAtUtc")
                         .HasColumnType("datetime2");
 

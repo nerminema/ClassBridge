@@ -1,7 +1,7 @@
 namespace ClassBridge.Client.Pages;
 
 // Keep the responder URL readable in clients that only render plain instructions.
-internal static class AssignmentGoogleForm
+public static class AssignmentGoogleForm
 {
     private const string Prefix = "Google Form: ";
 

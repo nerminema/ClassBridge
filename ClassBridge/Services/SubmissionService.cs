@@ -244,6 +244,7 @@ public sealed class SubmissionService
                 "This grade is published. Change it from Grade revisions.");
         }
 
+        submission.GoogleResponseKey = null; // Manual edits take ownership.
         submission.Score = request.Score;
         submission.TeacherFeedback =
             string.IsNullOrWhiteSpace(request.Feedback)

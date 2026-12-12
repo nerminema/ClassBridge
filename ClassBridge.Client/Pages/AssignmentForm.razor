@@ -79,7 +79,7 @@ else
             <input id="formUrl" class="form-control" type="url" maxlength="4000"
                    placeholder="https://docs.google.com/forms/d/e/.../viewform"
                    @bind="_formUrl" @bind:event="oninput" />
-            <div class="form-text">Publish the form and paste the responder link. Use the full link for inline display. Responses stay in Google Forms.</div>
+            <div class="form-text">Publish the form and paste the responder link. Use the full link for inline display. Automatic import requires a full link and server setup.</div>
             @if (AssignmentGoogleForm.IsValid(_formUrl.Trim()))
             {
                 <a href="@(_formUrl.Trim())" target="_blank" rel="noopener noreferrer">Preview Google Form ↗</a>

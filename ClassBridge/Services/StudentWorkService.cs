@@ -342,6 +342,7 @@ public sealed class StudentWorkService
 
         // A new answer counts as handed in now, so it is late if the
         // deadline passed in the meantime.
+        submission.GoogleResponseKey = null;
         submission.ResponseText = responseText;
         submission.SubmittedAtUtc = now;
 
