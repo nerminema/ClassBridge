@@ -34,11 +34,14 @@ public abstract class WorkspacePageBase : ComponentBase
         {
             ErrorMessage = exception.Message;
             ErrorStatus = exception.StatusCode;
+            // Don't leave an old success notice next to the new error.
+            Notice = null;
         }
         catch (Exception exception)
         {
             Logger.LogError(exception, "Workspace request failed");
             ErrorMessage = "The request could not be completed. Please try again.";
+            Notice = null;
         }
         finally { Busy = false; }
         return false;

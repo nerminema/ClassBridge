@@ -1,0 +1,21 @@
+@page "/student/dashboard"
+@using ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Student")]
+
+@* Lives in the Client project like every other portal page: the interactive
+   router only scans this assembly, so a page in the server project showed
+   "Not Found" here. *@
+
+<PageTitle>Student dashboard - ClassBridge</PageTitle>
+<PortalPageHeader Title="Student dashboard" Section="My learning"
+                  Description="Your groups, homework, quizzes and published results." />
+
+<PortalPanel Title="Quick actions" Description="Open a section.">
+    <div class="cb-quick-actions">
+        <a href="/student/groups"><PortalIcon Name="groups" /> Groups and materials</a>
+        <a href="/student/homework"><PortalIcon Name="homework" /> My homework</a>
+        <a href="/student/quizzes"><PortalIcon Name="quiz" /> My quizzes</a>
+        <a href="/student/performance"><PortalIcon Name="grades" /> Grades and attendance</a>
+    </div>
+</PortalPanel>

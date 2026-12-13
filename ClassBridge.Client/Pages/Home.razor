@@ -1,7 +1,22 @@
 ﻿@page "/"
+@inject NavigationManager Navigation
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
 
-<PageTitle>Home</PageTitle>
+@* The site root (and the sidebar logo) sends people to their own dashboard,
+   or to sign in. It used to show the template's "Hello, world!". *@
 
-<h1>Hello, world!</h1>
+<PageTitle>ClassBridge</PageTitle>
 
-Welcome to your new app.
+<p class="text-muted">Opening your dashboard…</p>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+
+        // Signed out: DashboardFor returns the sign-in page.
+        // forceLoad so the Razor sign-in page loads outside the Blazor router.
+        var target = PortalNavigation.DashboardFor(state.User);
+        Navigation.NavigateTo(target, forceLoad: target == "/account/login");
+    }
+}
