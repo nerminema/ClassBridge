@@ -4,10 +4,10 @@ namespace ClassBridge.Client.Contracts;
 
 public class CreateStudentRequest
 {
-    [Required, StringLength(30), Display(Name = "Student code")]
+    [Required(ErrorMessage = "Enter a student code."), StringLength(30, ErrorMessage = "The student code can be at most 30 characters."), Display(Name = "Student code")]
     public string StudentCode { get; set; } = string.Empty;
 
-    [Required, StringLength(150, MinimumLength = 2), Display(Name = "Full name")]
+    [Required(ErrorMessage = "Enter the student's full name."), StringLength(150, MinimumLength = 2, ErrorMessage = "The full name must be 2 to 150 characters."), Display(Name = "Full name")]
     public string FullName { get; set; } = string.Empty;
 
     [EmailFormat, StringLength(EmailFormatAttribute.MaxLength)]

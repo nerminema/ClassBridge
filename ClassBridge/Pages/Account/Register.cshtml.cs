@@ -88,6 +88,18 @@ public class RegisterModel : PageModel
             ModelState.Remove("Input.LinkedPhoneNumber");
         }
 
+        // Students find their parent by phone number, so two Parent/Teacher
+        // accounts must never share one (the teacher's "Add parent" page
+        // enforces the same rule).
+        if ((Input.Role == AppRoles.Parent || Input.Role == AppRoles.Teacher) &&
+            !string.IsNullOrWhiteSpace(Input.PhoneNumber) &&
+            await ParentOrTeacherUsesPhoneAsync(Input.PhoneNumber))
+        {
+            ModelState.AddModelError(
+                "Input.PhoneNumber",
+                "Another parent or teacher account already uses this phone number.");
+        }
+
         if (!ModelState.IsValid)
         {
             ClearPasswords();
@@ -213,6 +225,34 @@ public class RegisterModel : PageModel
         }
 
         return "/account/access-denied";
+    }
+
+    private async Task<bool> ParentOrTeacherUsesPhoneAsync(string phone)
+    {
+        var key = MatchKey(phone);
+
+        if (key.Length < 7)
+        {
+            return false;
+        }
+
+        var roleIds = await _context.Roles
+            .Where(role => role.Name == AppRoles.Parent
+                        || role.Name == AppRoles.Teacher)
+            .Select(role => role.Id)
+            .ToListAsync();
+
+        return await _context.Users
+            .AnyAsync(u => u.PhoneNumber != null
+                && u.PhoneNumber
+                    .Replace(" ", "")
+                    .Replace("-", "")
+                    .Replace("(", "")
+                    .Replace(")", "")
+                    .Replace("+", "")
+                    .EndsWith(key)
+                && _context.UserRoles.Any(link =>
+                    link.UserId == u.Id && roleIds.Contains(link.RoleId)));
     }
 
     // Finds the one Parent or Teacher account using this number (as Profile does).

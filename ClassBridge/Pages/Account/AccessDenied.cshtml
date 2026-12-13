@@ -15,15 +15,22 @@
 </p>
 
 <div class="d-flex gap-2">
-    <a href="/account/login" class="btn btn-primary">
-        Back to sign in
-    </a>
-
     @if (User.Identity?.IsAuthenticated == true)
     {
+        @* Signed in: the home page sends them to their own dashboard. *@
+        <a href="/" class="btn btn-primary">
+            Go to my dashboard
+        </a>
+
         <a href="/account/logout"
            class="btn btn-outline-secondary">
             Sign out
+        </a>
+    }
+    else
+    {
+        <a href="/account/login" class="btn btn-primary">
+            Back to sign in
         </a>
     }
 </div>
