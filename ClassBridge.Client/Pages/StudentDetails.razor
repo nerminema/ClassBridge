@@ -41,7 +41,7 @@ else if (_student is not null)
             {
                 <div class="cb-toolbar mt-3">
                     @if (!_student.IsArchived && !Busy)
-                    { <a class="cb-button" href="@($"/students/{Id}/edit")">Edit profile</a> }
+                    { <a class="cb-button" href="@($"/students/{Id}/edit")">Change student code</a> }
                     <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="AskForConfirmation">
                         @(_student.IsArchived ? "Restore student" : "Archive student")
                     </button>
@@ -192,7 +192,7 @@ else if (_student is not null)
     protected override Task OnParametersSetAsync()
     {
         _notice = Notice switch { "created" => "Student created successfully.",
-            "updated" => "Student updated successfully.", _ => null };
+            "updated" => "Student code updated.", _ => null };
         return LoadAsync();
     }
     private Task LoadAsync() => RunAsync(async () =>

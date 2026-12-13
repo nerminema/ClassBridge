@@ -378,6 +378,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(payment => payment.StudentUserId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(payment => payment.PaidByUser)
+                .WithMany()
+                .HasForeignKey(payment => payment.PaidByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasOne(payment => payment.Lesson)
                 .WithMany(lesson => lesson.Payments)
                 .HasForeignKey(payment => payment.LessonId)

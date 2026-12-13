@@ -20,8 +20,13 @@ public class CreateStudentRequest
     public DateOnly? DateOfBirth { get; set; }
 }
 
-public sealed class UpdateStudentRequest : CreateStudentRequest
+// The student code is the only thing a teacher can change afterwards. Name,
+// email, phone and date of birth are the student's own personal details.
+public sealed class UpdateStudentRequest
 {
+    [Required(ErrorMessage = "Enter a student code."), StringLength(30, ErrorMessage = "The student code can be at most 30 characters."), Display(Name = "Student code")]
+    public string StudentCode { get; set; } = string.Empty;
+
     // Null is the valid version of a student that has never been updated.
     public DateTime? ExpectedUpdatedAtUtc { get; set; }
 }

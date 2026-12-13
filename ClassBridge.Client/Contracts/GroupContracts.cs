@@ -110,6 +110,9 @@ public static class BillingCycle
     // (one day for weekly groups).
     public const int ReminderDays = 3;
 
+    // A subscription can be renewed this many days before the paid period ends.
+    public const int RenewalWindowDays = 7;
+
     // The paid-until date of plans that never lapse.
     public static readonly DateTime Forever =
         new(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc);

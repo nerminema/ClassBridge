@@ -33,6 +33,12 @@ public class GroupPayment
 
     public ApplicationUser StudentUser { get; set; } = null!;
 
+    // Who paid: the student, or a parent paying for them. Null on payments
+    // made before parents could pay (those were the student's own).
+    public string? PaidByUserId { get; set; }
+
+    public ApplicationUser? PaidByUser { get; set; }
+
     public GroupPaymentKind Kind { get; set; }
 
     // Lesson payments only: the lesson that was bought.

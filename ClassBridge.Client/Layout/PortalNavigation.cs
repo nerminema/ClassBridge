@@ -73,6 +73,7 @@ public static class PortalNavigation
 
         new("My family", "Children and progress", "students", "/parent/children", Parent, Parent),
         new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, Parent),
+        new("My family", "Payments", "report", "/parent/payments", Parent, Parent),
         new("My family", "Monthly reports", "report", "/parent/reports", Parent, Parent),
 
         new("Communication", "Announcements", "announcement", "/announcements", Staff, Teacher),

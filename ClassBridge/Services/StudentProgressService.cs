@@ -50,7 +50,10 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             var childIds = child.Select(x => x.ProfileId).ToHashSet();
             var sessions = records.Where(r => childIds.Contains(r.StudentId))
                 .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status)).ToList();
-            family.Add(new FamilyChild(child.First().FullName, child.First().ProfileId, progress, sessions));
+            family.Add(new FamilyChild(child.First().FullName, child.First().ProfileId, progress, sessions)
+            {
+                Payments = await FamilyPaymentReader.ReadAsync(db, parent, child.Key, child.First().FullName)
+            });
         }
 
         // A child who registered on their own has no student profile until they

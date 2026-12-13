@@ -4,13 +4,14 @@
 @using ClassBridge.Client.Components.Students
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Web
 @inherits StudentPageBase
 @attribute [Authorize(Roles = "Teacher")]
 
-<PageTitle>Edit student - ClassBridge</PageTitle>
-<PortalPageHeader Title="Edit student" Section="Student management"
-                  Description="Update the profile details for this student." />
+<PageTitle>Change student code - ClassBridge</PageTitle>
+<PortalPageHeader Title="Change student code" Section="Student management"
+                  Description="The code you use for this student in your workspace." />
 <StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" Reload="LoadAsync" Busy="@Busy" />
 @if (_loading)
 { <p role="status">Loading student…</p> }
@@ -23,9 +24,24 @@ else if (_student is not null)
     }
     else if (_model is not null)
     {
-        <PortalPanel Title="Student profile" Description="Fields marked * are required.">
-            <StudentEditor @key="_model" Model="@_model" Busy="@Busy" SubmitLabel="Save changes"
-                           OnSave="SaveAsync" Cancel="Back" />
+        <PortalPanel Title="@_student.FullName" Description="Name, email, phone number and date of birth are the student's personal details, so they cannot be changed here.">
+            <EditForm Model="@_model" OnValidSubmit="SaveAsync" FormName="StudentCode">
+                <DataAnnotationsValidator />
+                <fieldset disabled="@Busy">
+                    <legend class="visually-hidden">Student code</legend>
+                    <div class="cb-field">
+                        <label for="student-code">Student code <span aria-hidden="true">*</span></label>
+                        <InputText id="student-code" @bind-Value="_model.StudentCode"
+                                   maxlength="30" aria-required="true" autocomplete="off" />
+                        <ValidationMessage For="@(() => _model.StudentCode)" />
+                        <small>Unique in your workspace. Codes are saved in uppercase.</small>
+                    </div>
+                    <div class="cb-toolbar mt-4">
+                        <button type="submit" class="cb-button">@(Busy ? "Saving…" : "Save code")</button>
+                        <button type="button" class="cb-button is-secondary" @onclick="Back">Cancel</button>
+                    </div>
+                </fieldset>
+            </EditForm>
         </PortalPanel>
     }
 }
@@ -48,9 +64,7 @@ else
             _student = await Gateway.GetStudentAsync(Id);
             _model = new UpdateStudentRequest
             {
-                StudentCode = _student.StudentCode, FullName = _student.FullName,
-                Email = _student.Email, PhoneNumber = _student.PhoneNumber,
-                DateOfBirth = _student.DateOfBirth, ExpectedUpdatedAtUtc = _student.UpdatedAtUtc
+                StudentCode = _student.StudentCode, ExpectedUpdatedAtUtc = _student.UpdatedAtUtc
             };
         }
         finally { _loading = false; }

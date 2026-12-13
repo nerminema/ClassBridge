@@ -174,6 +174,20 @@ public class ProfileModel : PageModel
             return Page();
         }
 
+        if (isStudent)
+        {
+            // Teachers can't edit a student's phone, so the copy on the
+            // student's class profiles follows what the student saves here.
+            var phone = user.PhoneNumber;
+            var now = DateTime.UtcNow;
+
+            await _context.Students
+                .Where(student => student.UserId == user.Id && student.PhoneNumber != phone)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(student => student.PhoneNumber, phone)
+                    .SetProperty(student => student.UpdatedAtUtc, now));
+        }
+
         DetailsStatus = "Details updated successfully." + notice;
         return RedirectToSection("details");
     }

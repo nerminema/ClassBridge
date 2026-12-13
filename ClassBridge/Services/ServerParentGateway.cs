@@ -10,6 +10,7 @@ namespace ClassBridge.Services;
 public sealed class ServerParentGateway(
     ParentService parents,
     StudentProgressService progress,
+    FamilyPaymentService payments,
     AuthenticationStateProvider authentication,
     NavigationManager navigation) : IParentGateway
 {
@@ -18,6 +19,12 @@ public sealed class ServerParentGateway(
 
     public async Task<List<FamilyChild>> GetFamilyAsync() =>
         await progress.GetFamilyAsync(await UserAsync());
+
+    public async Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId) =>
+        await payments.PayGroupAsync(await UserAsync(), profileId, groupId);
+
+    public async Task<FamilyPaymentResult> PayChildLessonAsync(int profileId, int lessonId) =>
+        await payments.PayLessonAsync(await UserAsync(), profileId, lessonId);
 
     public async Task<ParentListResponse> GetParentsAsync(string? search, int page = 1) =>
         await parents.GetParentsAsync(await UserAsync(), search, page);

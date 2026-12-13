@@ -5,6 +5,11 @@ namespace ClassBridge.Client.Services;
 public interface IParentGateway
 {
     Task<List<FamilyChild>> GetFamilyAsync();
+
+    // Parent only: pay for a confirmed child (profileId from GetFamilyAsync).
+    Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId);
+    Task<FamilyPaymentResult> PayChildLessonAsync(int profileId, int lessonId);
+
     Task<ParentListResponse> GetParentsAsync(string? search, int page = 1);
     Task<ParentDetailsResponse> GetParentAsync(string userId);
     Task<CreateParentResponse> CreateParentAsync(CreateParentRequest request);

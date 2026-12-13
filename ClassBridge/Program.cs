@@ -89,6 +89,7 @@ builder.Services.AddScoped<GroupService>();
 // Swap FakePaymentGateway for a real provider before going live.
 builder.Services.AddScoped<IPaymentGateway, FakePaymentGateway>();
 builder.Services.AddScoped<GroupJoinService>();
+builder.Services.AddScoped<FamilyPaymentService>();
 // Uploaded files (materials, homework, profile pictures) live in the database.
 builder.Services.AddSingleton<DbFileStore>();
 builder.Services.AddSingleton<HomeworkFileStorage>();

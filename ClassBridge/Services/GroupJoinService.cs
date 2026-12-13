@@ -53,7 +53,7 @@ public sealed class GroupJoinService
             .Select(account => account.FullName)
             .FirstOrDefaultAsync();
 
-        var state = GetState(user, group, member, now);
+        var state = GetState(user.IsInRole(AppRoles.Student), group, member, now);
 
         // A renewal that is paid early starts where the paid period ends.
         var from = member is { Status: GroupMemberStatus.Active } &&
@@ -96,7 +96,8 @@ public sealed class GroupJoinService
             return null;
         }
 
-        return await PayAsync(context, user, userId, group);
+        return await PayAsync(
+            context, user.IsInRole(AppRoles.Student), userId, userId, group);
     }
 
     // Renew from inside the group. Null when the viewer is not a member.
@@ -109,6 +110,78 @@ public sealed class GroupJoinService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
+        return await RenewAsync(
+            context, user.IsInRole(AppRoles.Student), userId, userId, groupId);
+    }
+
+    // A parent renews a group for one of their confirmed children. Null when
+    // the child is not theirs or is not in the group.
+    public async Task<GroupJoinResult?> RenewForChildAsync(
+        ClaimsPrincipal user,
+        int childProfileId,
+        int groupId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var parentId = GetUserId(user);
+        var childId = await FindChildAsync(context, user, parentId, childProfileId);
+
+        return childId is null
+            ? null
+            : await RenewAsync(context, isStudent: true, childId, parentId, groupId);
+    }
+
+    // A parent buys a paid lesson for one of their confirmed children.
+    public async Task<LessonPurchaseResult?> BuyLessonForChildAsync(
+        ClaimsPrincipal user,
+        int childProfileId,
+        int lessonId)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var parentId = GetUserId(user);
+        var childId = await FindChildAsync(context, user, parentId, childProfileId);
+
+        return childId is null
+            ? null
+            : await BuyLessonAsync(context, childId, parentId, lessonId);
+    }
+
+    // The page sends a student profile number, so the link is checked again
+    // on every payment: confirmed, to this parent, both accounts enabled.
+    private static async Task<string?> FindChildAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal user,
+        string parentId,
+        int childProfileId)
+    {
+        if (!user.IsInRole(AppRoles.Parent) ||
+            !await context.Users.AnyAsync(account =>
+                account.Id == parentId && !account.IsDisabled))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        return await (
+            from student in context.Students
+            join child in context.Users on student.UserId equals child.Id
+            where student.Id == childProfileId &&
+                  !student.IsArchived &&
+                  child.ParentUserId == parentId &&
+                  child.ParentLinkStatus == ParentLinks.Confirmed &&
+                  !child.IsDisabled
+            select child.Id).FirstOrDefaultAsync();
+    }
+
+    private async Task<GroupJoinResult?> RenewAsync(
+        ApplicationDbContext context,
+        bool isStudent,
+        string userId,
+        string payerId,
+        int groupId)
+    {
         var group = await context.Groups
             .FirstOrDefaultAsync(item => item.Id == groupId);
 
@@ -124,7 +197,7 @@ public sealed class GroupJoinService
             return null;
         }
 
-        return await PayAsync(context, user, userId, group);
+        return await PayAsync(context, isStudent, userId, payerId, group);
     }
 
     // Replaces the token. The old link stops working at once. Owner only.
@@ -220,11 +293,13 @@ public sealed class GroupJoinService
         };
     }
 
-    // The shared path for joining and renewing.
+    // The shared path for joining and renewing. userId is the student,
+    // payerId whoever is paying: the student, or their parent.
     private async Task<GroupJoinResult> PayAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user,
+        bool isStudent,
         string userId,
+        string payerId,
         Group group)
     {
         var member = await context.GroupMembers
@@ -234,7 +309,7 @@ public sealed class GroupJoinService
 
         var now = DateTime.UtcNow;
 
-        switch (GetState(user, group, member, now))
+        switch (GetState(isStudent, group, member, now))
         {
             case GroupJoinState.NotAStudent:
                 throw new ValidationException(
@@ -248,9 +323,10 @@ public sealed class GroupJoinService
                     "You cannot join this group. Contact the teacher.");
 
             case GroupJoinState.AlreadyMember:
-                throw new ValidationException(
-                    "You are already in this group and your subscription " +
-                    "is active.");
+                throw new ValidationException(payerId == userId
+                    ? "You are already in this group and your subscription " +
+                      "is active."
+                    : "This subscription is already paid.");
         }
 
         var isRenewal = member is { Status: GroupMemberStatus.Active };
@@ -270,6 +346,7 @@ public sealed class GroupJoinService
                 context,
                 group,
                 userId,
+                payerId,
                 isRenewal ? GroupPaymentKind.Renewal : GroupPaymentKind.Join,
                 group.JoinFeeEgp,
                 lessonId: null,
@@ -337,6 +414,15 @@ public sealed class GroupJoinService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
+        return await BuyLessonAsync(context, userId, userId, lessonId);
+    }
+
+    private async Task<LessonPurchaseResult?> BuyLessonAsync(
+        ApplicationDbContext context,
+        string userId,
+        string payerId,
+        int lessonId)
+    {
         var lesson = await context.Lessons
             .AsNoTracking()
             .FirstOrDefaultAsync(item =>
@@ -380,8 +466,9 @@ public sealed class GroupJoinService
 
         if (GroupBilling.IsLapsed(member.Role, member.PaidUntilUtc, now))
         {
-            throw new ValidationException(
-                "Renew your group subscription first, then buy the lesson.");
+            throw new ValidationException(payerId == userId
+                ? "Renew your group subscription first, then buy the lesson."
+                : "Renew the group subscription first, then buy the lesson.");
         }
 
         var price = LessonPricing.EffectivePrice(
@@ -397,13 +484,16 @@ public sealed class GroupJoinService
 
         if ((await GroupBilling.BoughtLessonIdsAsync(context, userId, [lessonId])).Count > 0)
         {
-            throw new ValidationException("You already bought this lesson.");
+            throw new ValidationException(payerId == userId
+                ? "You already bought this lesson."
+                : "This lesson is already paid for.");
         }
 
         var payment = await ChargeAsync(
             context,
             group,
             userId,
+            payerId,
             GroupPaymentKind.Lesson,
             price,
             lessonId,
@@ -429,6 +519,7 @@ public sealed class GroupJoinService
         ApplicationDbContext context,
         Group group,
         string userId,
+        string payerId,
         GroupPaymentKind kind,
         decimal amountEgp,
         int? lessonId,
@@ -460,6 +551,7 @@ public sealed class GroupJoinService
         {
             GroupId = group.Id,
             StudentUserId = userId,
+            PaidByUserId = payerId,
             Kind = kind,
             LessonId = lessonId,
             Status = GroupPaymentStatus.Pending,
@@ -478,7 +570,7 @@ public sealed class GroupJoinService
         {
             outcome = await _payments.ChargeAsync(new PaymentRequest(
                 payment.Id,
-                userId,
+                payerId,
                 payment.AmountEgp,
                 "EGP",
                 Truncate(description, 200)!));
@@ -613,12 +705,12 @@ public sealed class GroupJoinService
     }
 
     private static GroupJoinState GetState(
-        ClaimsPrincipal user,
+        bool isStudent,
         Group group,
         GroupMember? member,
         DateTime now)
     {
-        if (!user.IsInRole(AppRoles.Student))
+        if (!isStudent)
         {
             return GroupJoinState.NotAStudent;
         }

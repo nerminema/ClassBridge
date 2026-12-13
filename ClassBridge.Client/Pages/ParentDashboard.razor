@@ -2,6 +2,8 @@
 @page "/parent/children"
 @page "/parent/attendance"
 @page "/parent/reports"
+@page "/parent/payments"
+@using System.Globalization
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using ClassBridge.Client.Components.Portal
@@ -89,6 +91,20 @@
         }
         else
         {
+        @if (notice is not null)
+        {
+            <p class="ok" role="status">@notice</p>
+        }
+        @if (payError is not null)
+        {
+            <p class="warn" role="alert">@payError</p>
+        }
+        @if (view == "payments")
+        {
+            @PaymentsView(child)
+        }
+        else
+        {
         @if (Report)
         {
             <p class="note">Cairo time · Homework by due date, quizzes by closing date and attendance by session date. Results use the homework publication date or best quiz attempt date.</p>
@@ -108,6 +124,22 @@
             <p class="warn">Missed homework and quizzes · @missed</p>
         }
         <div class="grid">
+            @if (view == "dashboard")
+            {
+                <section class="box wide">
+                    <h2>Payments</h2>
+                    <small>@Money(child.Payments.TotalPaidEgp) paid so far@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")</small>
+                    @foreach (var s in child.Payments.Subscriptions.Where(s => s.CanPay))
+                    {
+                        @SubscriptionRow(child, s)
+                    }
+                    @foreach (var l in child.Payments.Lessons.Where(l => l.CanPay).Take(Limit))
+                    {
+                        @LessonRow(child, l)
+                    }
+                    <a href="/parent/payments">All payments →</a>
+                </section>
+            }
             @if (view != "attendance")
             {
                 <section class="box">
@@ -166,6 +198,7 @@
             </section>
         </div>
         }
+        }
     }
     <footer>
         <a href="/conversations">Messages</a>
@@ -176,11 +209,12 @@
 
 @code {
     private static readonly (string Path, string Text)[] Views = [
-        ("dashboard", "Overview"), ("children", "Progress"), ("attendance", "Attendance"), ("reports", "Monthly report")];
+        ("dashboard", "Overview"), ("children", "Progress"), ("attendance", "Attendance"), ("payments", "Payments"),
+        ("reports", "Monthly report")];
     private string view => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last().ToLowerInvariant();
     private string Heading => view switch {
         "children" => "Children and progress", "attendance" => "Child attendance",
-        "reports" => "Monthly report", _ => "Parent dashboard" };
+        "payments" => "Payments", "reports" => "Monthly report", _ => "Parent dashboard" };
     private bool Report => view == "reports";
     private int Limit => view == "dashboard" ? 4 : int.MaxValue;
     private List<FamilyChild> children = [];
@@ -204,4 +238,124 @@
         catch (Exception) { children = []; failed = true; }
         finally { loading = false; }
     }
+
+    // ---------------------------------------------------------------- payments
+
+    // The payment waiting for "Confirm": nothing is charged on the first click.
+    private string? confirming;
+    private string? notice, payError;
+    private bool paying;
+
+    private static string Money(decimal amount) => amount.ToString("#,0.##", CultureInfo.InvariantCulture) + " EGP";
+    private static string Day(DateTime utc) => WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+
+    private static string PaidText(FamilySubscription s) =>
+        s.IsSuspended ? "Suspended, no payments right now"
+        : s.PaidUntilUtc is null ? "Not paid yet"
+        : s.IsLapsed ? "Ended on " + Day(s.PaidUntilUtc.Value)
+        : BillingCycle.IsForever(s.PaidUntilUtc)
+            ? s.BillingInterval == BillingInterval.PerLesson ? "Pays per lesson" : "Paid for good"
+        : "Paid until " + Day(s.PaidUntilUtc.Value);
+
+    private static string CoversText(FamilySubscription s) =>
+        BillingCycle.IsForever(s.PaidUntilIfPaidNowUtc) ? "with no end date" : "until " + Day(s.PaidUntilIfPaidNowUtc);
+
+    private void Ask(string key) { confirming = key; notice = payError = null; }
+
+    private async Task Pay(Func<Task<FamilyPaymentResult>> charge, string what)
+    {
+        if (paying) return;
+        paying = true;
+        notice = payError = null;
+        try
+        {
+            var paid = await charge();
+            notice = $"{Money(paid.AmountEgp)} paid for {what}.";
+        }
+        catch (ParentOperationException exception) { payError = exception.Message; }
+        // The charge may have gone through, so send the parent to the history first.
+        catch (Exception) { payError = "We could not confirm this payment. Check the payment history before trying again."; }
+        finally { paying = false; confirming = null; }
+        await Load();
+    }
+
+    private RenderFragment PayButton(string key, decimal amount, string covers, EventCallback confirm) =>
+        @<div class="pay">
+            @if (confirming == key)
+            {
+                <small>Pay @Money(amount) @covers?</small>
+                <button type="button" class="primary" disabled="@paying" @onclick="confirm">@(paying ? "Paying…" : "Confirm")</button>
+                <button type="button" disabled="@paying" @onclick="() => confirming = null">Cancel</button>
+            }
+            else
+            {
+                <button type="button" class="primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)</button>
+            }
+        </div>;
+
+    private RenderFragment SubscriptionRow(FamilyChild child, FamilySubscription s) =>
+        @<div class="entry">
+            <div><b>@s.GroupName</b><small>@BillingCycle.Name(s.BillingInterval) · @PaidText(s)</small></div>
+            @if (s.CanPay)
+            {
+                @PayButton($"{child.ProfileId}/group/{s.GroupId}", s.AmountEgp, CoversText(s),
+                    EventCallback.Factory.Create(this, () => Pay(() => Family.PayChildGroupAsync(child.ProfileId, s.GroupId), $"{child.Name} · {s.GroupName}")))
+            }
+            else if (!s.IsLapsed && !BillingCycle.IsForever(s.PaidUntilUtc))
+            {
+                <span>@Money(s.AmountEgp) next time</span>
+            }
+        </div>;
+
+    private RenderFragment LessonRow(FamilyChild child, FamilyLesson l) =>
+        @<div class="entry">
+            <div><b>@l.Title</b><small>@l.GroupName · Paid lesson</small></div>
+            @if (l.CanPay)
+            {
+                @PayButton($"{child.ProfileId}/lesson/{l.LessonId}", l.PriceEgp, "for this lesson",
+                    EventCallback.Factory.Create(this, () => Pay(() => Family.PayChildLessonAsync(child.ProfileId, l.LessonId), $"{child.Name} · {l.Title}")))
+            }
+            else
+            {
+                <span>@Money(l.PriceEgp)<small>Renew the group first</small></span>
+            }
+        </div>;
+
+    private RenderFragment PaymentsView(FamilyChild child) =>
+        @<div class="grid">
+            <section class="box wide totals">
+                <div><strong>@Money(child.Payments.TotalPaidEgp)</strong>Paid so far</div>
+                <div><strong>@Money(child.Payments.DueNowEgp)</strong>Subscriptions due now</div>
+                <div><strong>@child.Payments.Lessons.Count</strong>Paid lessons not bought</div>
+            </section>
+            <section class="box">
+                <h2>Group subscriptions</h2>
+                <small>A renewal opens @BillingCycle.RenewalWindowDays days before the paid period ends.</small>
+                @if (child.Payments.Subscriptions.Count == 0) { <p>@child.Name is not in a group right now.</p> }
+                @foreach (var s in child.Payments.Subscriptions)
+                {
+                    @SubscriptionRow(child, s)
+                }
+            </section>
+            <section class="box">
+                <h2>Lessons to buy</h2>
+                <small>Lessons that cost extra and are not bought yet.</small>
+                @if (child.Payments.Lessons.Count == 0) { <p>No lessons to pay for.</p> }
+                @foreach (var l in child.Payments.Lessons)
+                {
+                    @LessonRow(child, l)
+                }
+            </section>
+            <section class="box wide">
+                <h2>Payment history</h2>
+                @if (child.Payments.History.Count == 0) { <p>No payments yet.</p> }
+                @foreach (var p in child.Payments.History)
+                {
+                    <div class="entry">
+                        <div><b>@p.GroupName · @p.Kind</b><small>@Day(p.DateUtc) · Paid by @p.PaidBy@(p.Reference is null ? "" : $" · Ref {p.Reference}")</small></div>
+                        <span class="@(p.Status == "Failed" ? "absent" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
+                    </div>
+                }
+            </section>
+        </div>;
 }

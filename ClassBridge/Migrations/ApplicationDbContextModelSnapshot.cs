@@ -17,7 +17,7 @@ namespace ClassBridge.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -845,6 +845,9 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime?>("PaidAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("PaidByUserId")
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<DateTime?>("PeriodEndUtc")
                         .HasColumnType("datetime2");
 
@@ -869,6 +872,8 @@ namespace ClassBridge.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("PaidByUserId");
 
                     b.HasIndex("StudentUserId");
 
@@ -2270,6 +2275,11 @@ namespace ClassBridge.Migrations
                         .HasForeignKey("LessonId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "PaidByUser")
+                        .WithMany()
+                        .HasForeignKey("PaidByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ClassBridge.Data.ApplicationUser", "StudentUser")
                         .WithMany()
                         .HasForeignKey("StudentUserId")
@@ -2279,6 +2289,8 @@ namespace ClassBridge.Migrations
                     b.Navigation("Group");
 
                     b.Navigation("Lesson");
+
+                    b.Navigation("PaidByUser");
 
                     b.Navigation("StudentUser");
                 });

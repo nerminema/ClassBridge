@@ -11,7 +11,7 @@ namespace ClassBridge.Services;
 public static class GroupBilling
 {
     // A student can renew this many days before the paid period ends.
-    public const int RenewalWindowDays = 7;
+    public const int RenewalWindowDays = BillingCycle.RenewalWindowDays;
 
     // 128 random bits, so a link cannot be guessed.
     public static string NewJoinToken() =>

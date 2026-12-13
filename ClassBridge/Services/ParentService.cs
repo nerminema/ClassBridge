@@ -192,6 +192,13 @@ public sealed class ParentService(
         };
     }
 
+    // A parent signing up whose account a teacher already created: the link to
+    // choose a password goes to that account's own email address, never to the
+    // browser, because knowing phone numbers does not prove who is asking.
+    public Task<bool> SendActivationLinkAsync(ApplicationUser parent, string baseUri,
+        CancellationToken cancellationToken = default) =>
+        TrySendInvitationAsync(parent, teacherName: null, baseUri, cancellationToken);
+
     // ------------------------------------------------------------------ links
 
     public async Task<ParentLinkListResponse> GetLinksAsync(ClaimsPrincipal user, string? filter)

@@ -6,6 +6,7 @@ using ClassBridge.Client.Services;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using ClassBridge.Services;
+using ClassBridge.Services.Payments;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
@@ -82,10 +83,74 @@ foreach (var page in new[] { "dashboard", "children", "attendance", "reports" })
     Check(html.Contains("Child 1") && html.Contains("Child 2") && html.Contains("66.7%") &&
         html.Contains("below 85%") && !html.Contains("Child 3") && !html.Contains("Private draft"), page);
 }
+// Payments: a parent sees and pays only for their own confirmed children.
+db.Groups.AddRange(
+    new Group { Id = 1, WorkspaceId = 1, OwnerUserId = "staff", Name = "Maths", JoinFeeEgp = 300, RenewalDay = 1, JoinToken = "t1" },
+    new Group { Id = 2, WorkspaceId = 1, OwnerUserId = "staff", Name = "Physics", JoinFeeEgp = 60, RenewalDay = 1,
+        BillingInterval = BillingInterval.PerLesson, JoinToken = "t2" });
+db.GroupMembers.AddRange(
+    new GroupMember { GroupId = 1, UserId = "child1", Role = GroupRole.Student, Status = GroupMemberStatus.Active, PaidUntilUtc = now.AddDays(-1) },
+    new GroupMember { GroupId = 2, UserId = "child1", Role = GroupRole.Student, Status = GroupMemberStatus.Active, PaidUntilUtc = BillingCycle.Forever },
+    new GroupMember { GroupId = 1, UserId = "child3", Role = GroupRole.Student, Status = GroupMemberStatus.Active, PaidUntilUtc = now.AddDays(-1) },
+    new GroupMember { GroupId = 1, UserId = "child4", Role = GroupRole.Student, Status = GroupMemberStatus.Active, PaidUntilUtc = now.AddDays(-1) });
+db.Lessons.AddRange(
+    new Lesson { Id = 1, WorkspaceId = 1, GroupId = 1, Title = "Exam revision", PriceEgp = 75 },
+    new Lesson { Id = 2, WorkspaceId = 1, GroupId = 2, Title = "Optics" },
+    new Lesson { Id = 3, WorkspaceId = 1, GroupId = 2, Title = "Free intro", PriceEgp = 0 });
+db.GroupPayments.AddRange(
+    new GroupPayment { GroupId = 1, StudentUserId = "child1", Kind = GroupPaymentKind.Join, Status = GroupPaymentStatus.Paid, AmountEgp = 300, CreatedAtUtc = now.AddDays(-30) },
+    new GroupPayment { GroupId = 1, StudentUserId = "child1", Kind = GroupPaymentKind.Renewal, Status = GroupPaymentStatus.Failed, AmountEgp = 300, CreatedAtUtc = now.AddDays(-2) },
+    new GroupPayment { GroupId = 1, StudentUserId = "child4", Kind = GroupPaymentKind.Join, Status = GroupPaymentStatus.Paid, AmountEgp = 999, CreatedAtUtc = now.AddDays(-30) });
+await db.SaveChangesAsync();
+
+var gatewayFake = new PaymentFake();
+var pay = new FamilyPaymentService(new GroupJoinService(factory, gatewayFake));
+async Task<FamilyPayments> Child1() => (await service.GetFamilyAsync(Account("a"))).Single(c => c.ProfileId == 1).Payments;
+async Task Refused(Func<Task> action, int status, string name)
+{
+    var charges = gatewayFake.Requests.Count;
+    try { await action(); }
+    catch (ParentOperationException e) { Check(e.StatusCode == status && gatewayFake.Requests.Count == charges, name); return; }
+    throw new Exception(name);
+}
+
+var money = await Child1();
+Check(money.TotalPaidEgp == 300 && money.DueNowEgp == 300 && money.History.Count == 2, "Totals count paid payments only");
+Check(money.History.All(p => p.PaidBy == "Child 1"), "Older payments shown as the child's own");
+Check(money.Lessons.Single(l => l.LessonId == 2).CanPay && !money.Lessons.Single(l => l.LessonId == 1).CanPay &&
+    money.Lessons.Count == 2, "Paid lessons listed, locked behind an ended subscription, free ones left out");
+
+await Refused(() => pay.PayGroupAsync(Account("b"), 1, 1), 404, "Another family's child refused");
+await Refused(() => pay.PayGroupAsync(Account("a"), 3, 1), 404, "Pending link refused");
+await Refused(() => pay.PayGroupAsync(Account("a"), 2, 1), 404, "Child outside the group refused");
+await Refused(() => pay.PayGroupAsync(Account("a", "Student"), 1, 1), 401, "Only parents pay for a child");
+await Refused(() => pay.PayLessonAsync(Account("b"), 1, 2), 404, "Another family's lesson refused");
+await Refused(() => pay.PayLessonAsync(Account("a"), 1, 1), 400, "Lesson refused until the group is renewed");
+
+fake.Rows = await service.GetFamilyAsync(Account("a"));
+var paymentsPage = await Render("payments");
+Check(paymentsPage.Contains("Pay 300 EGP") && paymentsPage.Contains("Pay 60 EGP") && paymentsPage.Contains("Exam revision") &&
+    paymentsPage.Contains("Payment history") && !paymentsPage.Contains("999"), "Payments page");
+Check((await Render("dashboard")).Contains("300 EGP paid so far"), "Payments on the dashboard");
+
+var renewal = await pay.PayGroupAsync(Account("a"), 1, 1);
+Check(renewal.AmountEgp == 300 && gatewayFake.Requests.Single().UserId == "a", "Parent is charged for the renewal");
+await pay.PayLessonAsync(Account("a"), 1, 1);
+money = await Child1();
+Check(money.TotalPaidEgp == 675 && money.DueNowEgp == 0 && !money.Subscriptions.Single(s => s.GroupId == 1).IsLapsed &&
+    money.History.Count(p => p.PaidBy == "You") == 2 && money.Lessons.Single().LessonId == 2, "Renewal and lesson recorded for the child");
+await Refused(() => pay.PayGroupAsync(Account("a"), 1, 1), 400, "Double renewal refused");
+await Refused(() => pay.PayLessonAsync(Account("a"), 1, 1), 400, "Double lesson payment refused");
+
+gatewayFake.Decline = true;
+try { await pay.PayLessonAsync(Account("a"), 1, 2); throw new Exception("Declined payment accepted"); }
+catch (ParentOperationException e) { Check(e.Message == "Card declined" && (await Child1()).TotalPaidEgp == 675, "Declined payment not counted"); }
+
 (await db.Users.FindAsync("child1"))!.ParentLinkStatus = ParentLinks.Declined;
 await db.SaveChangesAsync();
 fake.Rows = await service.GetFamilyAsync(Account("a"));
 Check(fake.Rows.Single().ProfileId == 2, "Removed child excluded after refresh");
+await Refused(() => pay.PayLessonAsync(Account("a"), 1, 2), 404, "Removed child can no longer be paid for");
 
 // Self-registered children: accepted by the parent, but no student profile yet.
 db.Users.AddRange(
@@ -155,7 +220,18 @@ public class FamilyFake : DispatchProxy
         method?.Name == nameof(IParentGateway.GetFamilyAsync) ? Task.FromResult(Rows) : throw new NotSupportedException();
 }
 
-sealed class TestNavigation : NavigationManager
+sealed class PaymentFake : IPaymentGateway
+{
+    public List<PaymentRequest> Requests { get; } = [];
+    public bool Decline { get; set; }
+    public Task<PaymentOutcome> ChargeAsync(PaymentRequest request, CancellationToken cancellationToken = default)
+    {
+        Requests.Add(request);
+        return Task.FromResult(Decline ? new PaymentOutcome(false, null, "Card declined") : new PaymentOutcome(true, "REF", null));
+    }
+}
+
+sealed class TestNavigation: NavigationManager
 {
     public TestNavigation() => Initialize("https://localhost/", "https://localhost/parent/dashboard");
     public void Go(string path) => Uri = BaseUri + "parent/" + path;

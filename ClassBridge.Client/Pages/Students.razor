@@ -62,7 +62,7 @@
                                     <div class="cb-toolbar">
                                         <a href="@($"/students/{student.Id}")" aria-label="@($"View {student.FullName}")">View</a>
                                         @if (!student.IsArchived)
-                                        { <a href="@($"/students/{student.Id}/edit")" aria-label="@($"Edit {student.FullName}")">Edit</a> }
+                                        { <a href="@($"/students/{student.Id}/edit")" aria-label="@($"Change the code of {student.FullName}")">Change code</a> }
                                     </div>
                                 </td>
                             </tr>

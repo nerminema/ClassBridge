@@ -81,7 +81,8 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         int workspaceId = await GetWorkspaceIdAsync(db, user);
         var current = await FindAsync(db, workspaceId, id);
         if (current.IsArchived) throw Error(409, "Restore this student before editing the profile.");
-        NormalizeAndValidate(request);
+        request.StudentCode = (request.StudentCode ?? string.Empty).Trim().ToUpperInvariant();
+        Validate(request);
         await CheckCodeAsync(db, workspaceId, request.StudentCode, id);
         var expected = request.ExpectedUpdatedAtUtc;
         DateTime? next = NextVersion(current.UpdatedAtUtc);
@@ -95,23 +96,14 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
                     s.Id == id && !s.IsArchived && s.UpdatedAtUtc == expected)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(s => s.StudentCode, request.StudentCode)
-                    .SetProperty(s => s.FullName, request.FullName)
-                    .SetProperty(s => s.Email, request.Email)
-                    .SetProperty(s => s.PhoneNumber, request.PhoneNumber)
-                    .SetProperty(s => s.DateOfBirth, request.DateOfBirth)
                     .SetProperty(s => s.UpdatedAtUtc, next));
         }
         catch (Exception exception) when (IsDuplicate(exception)) { throw DuplicateCode(); }
         if (affected == 0) throw Conflict();
-        var changes = new List<string>();
-        if (current.StudentCode != request.StudentCode) changes.Add($"code {current.StudentCode} → {request.StudentCode}");
-        if (current.FullName != request.FullName) changes.Add($"name \"{current.FullName}\" → \"{request.FullName}\"");
-        if (current.Email != request.Email) changes.Add("email");
-        if (current.PhoneNumber != request.PhoneNumber) changes.Add("phone");
-        if (current.DateOfBirth != request.DateOfBirth) changes.Add("date of birth");
         WorkspaceAudit.Add(db, workspaceId, user, "student.update", "Student",
-            id.ToString(CultureInfo.InvariantCulture), request.FullName,
-            changes.Count == 0 ? "No field changed" : string.Join("; ", changes));
+            id.ToString(CultureInfo.InvariantCulture), current.FullName,
+            current.StudentCode == request.StudentCode
+                ? "No field changed" : $"code {current.StudentCode} → {request.StudentCode}");
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return ToDetails(await FindAsync(db, workspaceId, id));
@@ -285,11 +277,16 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         request.FullName = (request.FullName ?? string.Empty).Trim();
         request.Email = EmptyToNull(request.Email);
         request.PhoneNumber = EmptyToNull(request.PhoneNumber);
+        Validate(request);
+        if (request.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow))
+            throw Error(400, "Date of birth cannot be in the future.");
+    }
+
+    private static void Validate(object request)
+    {
         var results = new List<ValidationResult>();
         if (!Validator.TryValidateObject(request, new ValidationContext(request), results, true))
             throw Error(400, string.Join(" ", results.Select(r => r.ErrorMessage)));
-        if (request.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow))
-            throw Error(400, "Date of birth cannot be in the future.");
     }
 
     private static string? EmptyToNull(string? value) =>

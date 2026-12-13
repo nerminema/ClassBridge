@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using ClassBridge.Data;
 using ClassBridge.Models;
+using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -26,21 +27,39 @@ public class RegisterModel : PageModel
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly ApplicationDbContext _context;
+    private readonly ParentService _parents;
 
     public RegisterModel(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         RoleManager<IdentityRole> roleManager,
-        ApplicationDbContext context)
+        ApplicationDbContext context,
+        ParentService parents)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _roleManager = roleManager;
         _context = context;
+        _parents = parents;
     }
 
     [BindProperty]
     public RegisterInput Input { get; set; } = new();
+
+    // Parents sign up in two steps: their details, then a password once we
+    // have looked for the child. "password" is the second step and "back"
+    // returns to the first; anything else is the first step.
+    [BindProperty]
+    public string? Step { get; set; }
+
+    // Show the parent's "create your password" step.
+    public bool ChoosingParentPassword { get; private set; }
+
+    // A student already registered with these two phone numbers.
+    public bool ChildFound { get; private set; }
+
+    // Set instead of showing a form when a teacher already made the account.
+    public bool? ActivationLinkSent { get; private set; }
 
     public IActionResult OnGet()
     {
@@ -54,9 +73,26 @@ public class RegisterModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        if (Step == "back")
+        {
+            ModelState.Clear();
+            ClearPasswords();
+            return Page();
+        }
+
         if (!AllowedRoles.Contains(Input.Role))
         {
             ModelState.AddModelError("Input.Role", "Invalid account type.");
+        }
+
+        var isParent = Input.Role == AppRoles.Parent;
+        var isParentDetailsStep = isParent && Step != "password";
+
+        if (isParentDetailsStep)
+        {
+            // The password is asked for in the next step.
+            ModelState.Remove("Input.Password");
+            ModelState.Remove("Input.ConfirmPassword");
         }
 
         // Students give their parent's number, parents give their child's number.
@@ -95,12 +131,44 @@ public class RegisterModel : PageModel
             !string.IsNullOrWhiteSpace(Input.PhoneNumber) &&
             await ParentOrTeacherUsesPhoneAsync(Input.PhoneNumber))
         {
+            if (isParent && ModelState.IsValid &&
+                await FindInvitedParentAsync() is { } invited)
+            {
+                ActivationLinkSent = await _parents.SendActivationLinkAsync(
+                    invited,
+                    $"{Request.Scheme}://{Request.Host}{Request.PathBase}/",
+                    HttpContext.RequestAborted);
+
+                ClearPasswords();
+                return Page();
+            }
+
             ModelState.AddModelError(
                 "Input.PhoneNumber",
                 "Another parent or teacher account already uses this phone number.");
         }
 
-        if (!ModelState.IsValid)
+        // Tell a parent now, not after they have chosen a password.
+        if (isParentDetailsStep && ModelState.IsValid &&
+            await _userManager.FindByEmailAsync(Input.Email.Trim()) is not null)
+        {
+            ModelState.AddModelError(
+                "Input.Email",
+                "An account already uses this email address. Sign in instead.");
+        }
+
+        if (isParent)
+        {
+            // Wrong details go back to the first step, a wrong password does not.
+            ChoosingParentPassword = !ModelState.Any(entry =>
+                entry.Value?.Errors.Count > 0 &&
+                entry.Key is not ("Input.Password" or "Input.ConfirmPassword"));
+
+            ChildFound = ChoosingParentPassword &&
+                await WaitingStudents(Input.PhoneNumber, Input.LinkedPhoneNumber).AnyAsync();
+        }
+
+        if (!ModelState.IsValid || isParentDetailsStep)
         {
             ClearPasswords();
             return Page();
@@ -142,6 +210,10 @@ public class RegisterModel : PageModel
             {
                 ModelState.AddModelError(string.Empty, error.Description);
             }
+
+            // A taken email address is fixed on the first step.
+            ChoosingParentPassword = isParent && result.Errors.All(error =>
+                error.Code.StartsWith("Password", StringComparison.Ordinal));
 
             ClearPasswords();
             return Page();
@@ -290,33 +362,72 @@ public class RegisterModel : PageModel
         return matches.Count == 1 ? matches[0] : null;
     }
 
+    // A parent account a teacher created that has no password yet. Two things
+    // must match, the phone number and either the email address or the number
+    // of a child already linked to it, before we email its owner.
+    private async Task<ApplicationUser?> FindInvitedParentAsync()
+    {
+        var id = await FindParentAccountAsync(Input.PhoneNumber);
+        var account = id is null ? null : await _userManager.FindByIdAsync(id);
+
+        if (account is null || account.PasswordHash is not null || account.IsDisabled ||
+            !await _userManager.IsInRoleAsync(account, AppRoles.Parent) ||
+            (await _userManager.GetLoginsAsync(account)).Count > 0)
+        {
+            return null;
+        }
+
+        if (string.Equals(account.Email, Input.Email.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return account;
+        }
+
+        var childPhones = await _context.Users
+            .Where(u => u.ParentUserId == account.Id)
+            .Select(u => u.PhoneNumber)
+            .ToListAsync();
+
+        var childKey = MatchKey(Input.LinkedPhoneNumber);
+
+        return childKey.Length >= 7 && childPhones.Any(phone => MatchKey(phone) == childKey)
+            ? account
+            : null;
+    }
+
     // A new parent account picks up students who already entered this parent's
     // number and whose own number matches the child phone the parent typed.
-    // The link is only Pending: the parent confirms it on their profile page,
-    // exactly like a link the student starts. Students who declined or already
-    // have a parent are left alone.
+    // Both sides have named each other, so the link is confirmed at once.
     private async Task LinkWaitingStudentsAsync(ApplicationUser parent, string childPhone)
     {
-        var parentKey = MatchKey(parent.PhoneNumber);
+        var students = await WaitingStudents(parent.PhoneNumber, childPhone).ToListAsync();
+
+        if (students.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var student in students)
+        {
+            student.ParentUserId = parent.Id;
+            student.ParentLinkStatus = ParentLinks.Confirmed;
+        }
+
+        await _context.SaveChangesAsync();
+    }
+
+    // Students who declined or already have a parent are left alone.
+    private IQueryable<ApplicationUser> WaitingStudents(string? parentPhone, string? childPhone)
+    {
+        var parentKey = MatchKey(parentPhone);
         var childKey = MatchKey(childPhone);
 
         if (parentKey.Length < 7 || childKey.Length < 7)
         {
-            return;
+            return _context.Users.Where(u => false);
         }
 
-        var studentRoleId = await _context.Roles
-            .Where(role => role.Name == AppRoles.Student)
-            .Select(role => role.Id)
-            .FirstOrDefaultAsync();
-
-        if (studentRoleId is null)
-        {
-            return;
-        }
-
-        var students = await _context.Users
-            .Where(u => u.Id != parent.Id
+        return _context.Users
+            .Where(u => !u.IsDisabled
                 && u.ParentUserId == null
                 && u.ParentLinkStatus == ParentLinks.None
                 && u.ParentPhoneNumber != null
@@ -336,21 +447,9 @@ public class RegisterModel : PageModel
                     .Replace("+", "")
                     .EndsWith(childKey)
                 && _context.UserRoles.Any(link =>
-                    link.UserId == u.Id && link.RoleId == studentRoleId))
-            .ToListAsync();
-
-        if (students.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var student in students)
-        {
-            student.ParentUserId = parent.Id;
-            student.ParentLinkStatus = ParentLinks.Pending;
-        }
-
-        await _context.SaveChangesAsync();
+                    link.UserId == u.Id &&
+                    _context.Roles.Any(role =>
+                        role.Id == link.RoleId && role.Name == AppRoles.Student)));
     }
 
     // Digits only, last 10: so 01012345678 and +201012345678 match.

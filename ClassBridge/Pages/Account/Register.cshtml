@@ -5,6 +5,96 @@
     ViewData["Title"] = "Create account";
 }
 
+@if (Model.ActivationLinkSent is { } linkSent)
+{
+    <h2 class="h4 mb-3">You already have a parent account</h2>
+
+    @if (linkSent)
+    {
+        <p role="status">
+            A teacher already created it for you. We sent a link to create
+            your password to the email address the teacher entered.
+        </p>
+    }
+    else
+    {
+        <p class="text-danger" role="alert">
+            A teacher already created it for you, but the email with the link to
+            create your password could not be sent. Try again later, or ask the
+            teacher to resend the invitation.
+        </p>
+    }
+
+    <p class="mb-0"><a href="/account/login">Go to sign in</a></p>
+    return;
+}
+
+@if (Model.ChoosingParentPassword)
+{
+    <h2 class="h4 mb-3">Create your password</h2>
+
+    @if (Model.ChildFound)
+    {
+        <p class="alert alert-success" role="status">
+            We found your child's account. Your parent account will be linked
+            to it as soon as you create your password.
+        </p>
+    }
+    else
+    {
+        <p class="alert alert-warning" role="status">
+            We could not match these two numbers to a student yet. You can still
+            create your account. Ask your child to check the parent's phone
+            number on their profile, then accept their request on yours.
+        </p>
+    }
+
+    <form method="post" asp-page="/Account/Register" asp-antiforgery="false">
+        @Html.AntiForgeryToken()
+
+        <div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
+
+        <input type="hidden" asp-for="Input.Role" />
+        <input type="hidden" asp-for="Input.FullName" />
+        <input type="hidden" asp-for="Input.PhoneNumber" />
+        <input type="hidden" asp-for="Input.LinkedPhoneNumber" />
+
+        <div class="mb-3">
+            <label asp-for="Input.Email" class="form-label"></label>
+            <input asp-for="Input.Email" class="form-control" type="email"
+                   autocomplete="username" readonly />
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="Input.Password" class="form-label"></label>
+            <input asp-for="Input.Password" class="form-control"
+                   autocomplete="new-password" autofocus />
+            <span asp-validation-for="Input.Password" class="text-danger"></span>
+            <div class="form-text">
+                At least 8 characters, with an uppercase letter, a lowercase
+                letter, a number and a symbol.
+            </div>
+        </div>
+
+        <div class="mb-4">
+            <label asp-for="Input.ConfirmPassword" class="form-label"></label>
+            <input asp-for="Input.ConfirmPassword" class="form-control"
+                   autocomplete="new-password" />
+            <span asp-validation-for="Input.ConfirmPassword" class="text-danger"></span>
+        </div>
+
+        <button type="submit" name="Step" value="password" class="btn btn-primary w-100">
+            Create parent account
+        </button>
+
+        <button type="submit" name="Step" value="back" formnovalidate
+                class="btn btn-link w-100 mt-2">
+            Change my details
+        </button>
+    </form>
+    return;
+}
+
 <h2 class="h4 mb-3">Create your account</h2>
 
 <p class="text-muted">
@@ -117,6 +207,8 @@
         <div class="form-text" id="linked-phone-help">@linkedHelp</div>
     </div>
 
+    @* Parents create their password in the next step. *@
+    <div id="password-group" hidden="@(linkedRole == "Parent" ? "hidden" : null)">
     <div class="mb-3">
         <label asp-for="Input.Password" class="form-label"></label>
 
@@ -147,9 +239,10 @@
               class="text-danger">
         </span>
     </div>
+    </div>
 
-    <button type="submit" class="btn btn-primary w-100">
-        Create account
+    <button type="submit" class="btn btn-primary w-100" id="register-submit">
+        @(linkedRole == "Parent" ? "Continue" : "Create account")
     </button>
 
     <p class="text-center text-muted mt-3 mb-0">
@@ -165,6 +258,8 @@
         var label = document.getElementById('linked-phone-label');
         var help = document.getElementById('linked-phone-help');
         var input = document.getElementById('Input_LinkedPhoneNumber');
+        var passwords = document.getElementById('password-group');
+        var submit = document.getElementById('register-submit');
         var roleError = document.querySelector('[data-valmsg-for="Input.Role"]');
         var radios = document.querySelectorAll('input[name="Input.Role"]');
 
@@ -175,6 +270,9 @@
 
             group.hidden = !show;
             input.required = show;
+
+            passwords.hidden = role === 'Parent';
+            submit.textContent = role === 'Parent' ? 'Continue' : 'Create account';
 
             if (role === 'Parent') {
                 label.textContent = "Your child's phone number";
