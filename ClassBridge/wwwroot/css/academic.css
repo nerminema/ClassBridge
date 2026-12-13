@@ -1,0 +1,42 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fb;color:#192e49;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:28px 4% 64px}
+nav,header,.actions,form{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+nav,header{justify-content:space-between}
+nav{margin-bottom:28px}
+a,.brand{color:#2354bd;text-decoration:none;font-weight:600}
+a:hover{text-decoration:underline}
+.brand{font-size:12px;letter-spacing:.12em}
+h1{font-size:clamp(28px,4vw,38px);margin:0;letter-spacing:-.04em}
+h2{margin:30px 0 6px;font-size:21px}
+p,small{color:#526580;margin:0 0 16px}
+small{display:block;margin:0;font-weight:400}
+.context{margin:5px 0 22px}
+form,.metrics div,.scroll,.empty{border:1px solid #dce4f0;background:white;border-radius:14px;padding:18px}
+form{align-items:end}
+form a{padding:9px}
+label{display:grid;gap:6px;min-width:0;flex:1 1 145px;font-size:13px;font-weight:600}
+button,.primary,input,select{border:1px solid #c8d4e6;background:white;color:inherit;font:inherit;border-radius:8px;padding:9px 12px;min-width:0;height:44px}
+button,.primary{cursor:pointer;font-weight:600}
+.primary{background:#305dda;color:white;border-color:#305dda}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.metrics b{display:block;font-size:30px;margin:6px 0}
+.attention{color:#a83c1a;font-weight:650}
+.scroll{overflow:auto;padding:0}
+table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}
+td,th{padding:13px 16px;border-bottom:1px solid #e6ecf4;overflow-wrap:anywhere;min-width:95px}
+thead{background:#eaf0f9;font-size:13px}
+progress{width:82px;display:block;height:8px;accent-color:#305dda}
+@media(max-width:820px){.metrics{grid-template-columns:repeat(2,1fr)}}
+@media print{
+ @page{size:landscape;margin:12mm}
+ body{background:white;font-size:10pt}
+ main{padding:0;max-width:none}
+ nav,form,.actions,progress{display:none}
+ .metrics{grid-template-columns:repeat(4,1fr)}
+ .scroll{overflow:visible;border:0}
+ tr,h2,.metrics{break-inside:avoid}
+ h2{break-after:avoid}
+ td,th{padding:6px;min-width:0}
+ a{color:inherit}
+}

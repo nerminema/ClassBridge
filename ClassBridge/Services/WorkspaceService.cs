@@ -13,7 +13,7 @@ namespace ClassBridge.Services;
 // The teacher's workspace-wide screens: subjects (SCR-22), terms (SCR-23),
 // staff (SCR-13), the audit log (SCR-76) and archived records (SCR-77).
 // Only the teacher who owns the workspace uses them.
-public sealed class WorkspaceService(
+public sealed partial class WorkspaceService(
     IDbContextFactory<ApplicationDbContext> contextFactory,
     GroupService groups)
 {

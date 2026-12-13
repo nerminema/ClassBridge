@@ -82,7 +82,7 @@ public static class PortalNavigation
         new("Communication", "Messages", "message", "/conversations", Everyone, Everyone),
         new("Communication", "Complaints", "report", "/complaints", Everyone, Everyone),
 
-        new("Reports", "Academic reports", "report", "/reports/academic", Teacher, NotBuilt),
+        new("Reports", "Academic reports", "report", "/reports/academic", Teacher, Teacher, FullPageLoad: true),
         new("Reports", "Attendance summary", "attendance", "/attendance/summary", Staff, Staff),
         new("Reports", "Monthly report generator", "report", "/reports/monthly", Teacher, NotBuilt),
 

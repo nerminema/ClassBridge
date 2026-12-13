@@ -305,6 +305,41 @@ Check((await settings.GetPermissionsAsync(teacher)).Single(x => x.GroupName == "
     "Same assistant retains independent group permissions");
 Check(await db.WorkspaceAuditEntries.CountAsync(a => a.Action == "staff.permissions") == 3, "Permission changes audited");
 
+db.Quizzes.AddRange(
+    new Quiz { Id = 41, WorkspaceId = 1, GroupId = 1, Title = "Maths", IsPublished = true, AvailableUntilUtc = now.AddDays(2) },
+    new Quiz { Id = 42, WorkspaceId = 1, GroupId = 2, Title = "Physics", IsPublished = true, AvailableUntilUtc = now.AddDays(-1) });
+QuizAttempt Result(int quiz, decimal score, int number, bool published) => new()
+{
+    WorkspaceId = 1, StudentId = 1, QuizId = quiz, Score = score, MaxScore = 10, PassingPercent = 70,
+    Status = AttemptStatus.Graded, AttemptNumber = number, PublishedAtUtc = published ? now : null,
+    StartedAtUtc = instant, SubmittedAtUtc = instant
+};
+db.QuizAttempts.AddRange(Result(41, 4, 1, true), Result(41, 7, 2, true),
+    Result(41, 10, 3, false), Result(42, 5, 1, false));
+await db.SaveChangesAsync();
+var academic = await settings.GetAcademicReportAsync(teacher, null, null, null, null);
+Check(academic.Passed == 1 && academic.Failed == 1 && academic.PassRate == 50 &&
+    academic.Rows.Single(x => x.Id == 1).Results.Count == 3, "Best visible quiz attempt and closed quiz counted once");
+Check(academic.Rows.Single(x => x.Id == 2).Average == null && academic.Average == 66.7m,
+    "Unpublished homework and missing results do not lower averages");
+var maths = await settings.GetAcademicReportAsync(teacher, 1, 1, null, null);
+Check(maths.Rows.Single().Homework == 1 && maths.PassRate == 100 && maths.Average == 75,
+    "Group report includes workspace homework and excludes other groups");
+var day = new DateOnly(2026, 12, 14);
+var dated = await settings.GetAcademicReportAsync(teacher, 1, 1, day, day);
+Check(dated.Passed == 1 && (await settings.GetAcademicReportAsync(teacher, 1, 1, null, day.AddDays(-1))).Passed == 0,
+    "Submission range includes local midnight boundary");
+await Rejected(() => settings.GetAcademicReportAsync(helper, null, null, null, null), 403, "Academic reports require teacher");
+await Rejected(() => settings.GetAcademicReportAsync(Account("owner2", "Teacher"), 1, null, null, null), 404, "Foreign group blocked");
+await Rejected(() => settings.GetAcademicReportAsync(Account("owner2", "Teacher"), null, 1, null, null), 404, "Foreign student blocked");
+await Rejected(() => settings.GetAcademicReportAsync(teacher, null, null, day, day.AddDays(-1)), 400, "Reversed report range blocked");
+using (var file = new MemoryStream(AcademicWorkbook.Create(maths)))
+using (var book = new ClosedXML.Excel.XLWorkbook(file))
+{
+    Check(book.Worksheet("Students").Cell("C4").GetDouble() == .75 &&
+        book.Worksheet("Results").LastRowUsed()!.RowNumber() == 5, "Excel opens with filtered numeric results");
+}
+
 public class StudentFake : DispatchProxy
 {
     public StudentProgressResponse Progress { get; set; } = null!;
