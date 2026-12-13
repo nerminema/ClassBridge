@@ -76,7 +76,11 @@ summary{cursor:pointer;font-weight:650;font-size:18px}
 details p{margin-top:12px}
 .join{background:#19345f;border-radius:24px;padding:48px;color:white;gap:22px}
 .join .primary{background:white;color:#19345f}
-footer{padding:36px 0}
+footer{padding:36px 0;flex-wrap:wrap;gap:16px}
+.credit{font-size:14px;color:var(--muted)}
+.credit a{color:var(--blue);white-space:nowrap}
+.credit a:hover{text-decoration:underline}
+@media(max-width:600px){.credit{order:1;width:100%;text-align:center;border-top:1px solid #dfe7f2;padding-top:16px}}
 [dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] em{letter-spacing:0;line-height:1.45}
 [dir=rtl] em svg{bottom:-14%;height:13%}
 [dir=rtl] em{font-family:inherit;font-weight:700;font-style:normal}
