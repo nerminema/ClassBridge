@@ -93,6 +93,13 @@ public class LoginModel : PageModel
             return "/teacher/dashboard";
         }
 
+        if (ReturnUrl is "/" or "~/" && principal.IsInRole(AppRoles.Parent) &&
+            !principal.IsInRole(AppRoles.Admin) && !principal.IsInRole(AppRoles.Assistant) &&
+            !principal.IsInRole(AppRoles.Student))
+        {
+            return "/parent/dashboard";
+        }
+
         if (Url.IsLocalUrl(ReturnUrl))
         {
             return ReturnUrl!;

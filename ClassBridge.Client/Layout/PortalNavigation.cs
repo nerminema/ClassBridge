@@ -71,9 +71,9 @@ public static class PortalNavigation
         new("My learning", "My quizzes", "quiz", "/student/quizzes", Student, Student, ["/student/attempts"]),
         new("My learning", "Grades and attendance", "grades", "/student/performance", Student, Student),
 
-        new("My family", "Children and progress", "students", "/parent/children", Parent, NotBuilt),
-        new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, NotBuilt),
-        new("My family", "Monthly reports", "report", "/parent/reports", Parent, NotBuilt),
+        new("My family", "Children and progress", "students", "/parent/children", Parent, Parent),
+        new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, Parent),
+        new("My family", "Monthly reports", "report", "/parent/reports", Parent, Parent),
 
         new("Communication", "Announcements", "announcement", "/announcements", Staff, Teacher),
         new("Communication", "Notifications", "notification", "/notifications", Everyone, Everyone),

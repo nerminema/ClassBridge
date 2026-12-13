@@ -1,0 +1,197 @@
+@page "/parent/dashboard"
+@page "/parent/children"
+@page "/parent/attendance"
+@page "/parent/reports"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Parent")]
+@inject IParentGateway Family
+@inject NavigationManager Nav
+
+<PageTitle>@Heading · ClassBridge</PageTitle>
+<div class="family">
+    <header>
+        <div><span class="eyebrow">My family</span><h1>@Heading</h1></div>
+        <button type="button" @onclick="Load" disabled="@loading">Refresh</button>
+    </header>
+    @if (loading)
+    {
+        <p role="status">Loading your family's progress…</p>
+    }
+    else if (failed)
+    {
+        <p class="alert alert-warning" role="alert">Unable to load your family. Refresh to try again.</p>
+    }
+    else if (children.Count == 0)
+    {
+        <section class="box">
+            <h2>No confirmed links yet</h2>
+            <p>Ask your child's teacher to confirm your parent link. Once confirmed, refresh this page.</p>
+            <a href="/conversations">Open messages →</a>
+        </section>
+    }
+    else
+    {
+        var child = children.FirstOrDefault(x => x.ProfileId == selected) ?? children[0];
+        var data = child.Progress;
+        var month = period.Length == 0 ? Month(data.ServerNowUtc) : period;
+        var sessions = child.Sessions.Where(s => !Report || Month(s.StartsAtUtc) == month).ToList();
+        var present = sessions.Count(s => s.Status == AttendanceStatus.Present);
+        var late = sessions.Count(s => s.Status == AttendanceStatus.Late);
+        var absent = sessions.Count(s => s.Status == AttendanceStatus.Absent);
+        var counted = present + late + absent;
+        decimal? rate = counted > 0 ? Math.Round(100m * (present + late) / counted, 1) : null;
+        var homework = data.Homework.Where(x => !Report || Month(x.DueAtUtc) == month).ToList();
+        var quizzes = data.Quizzes.Where(x => !Report || Month(x.AvailableUntilUtc) == month).ToList();
+        var marks = data.Groups.SelectMany(g => g.Grades.Select(m => (Group:g.GroupName, Mark:m)))
+            .Where(x => !Report || Month(x.Mark.DateUtc) == month).OrderByDescending(x => x.Mark.DateUtc).ToList();
+        decimal? average = marks.Count == 0 ? null : Math.Round(marks.Average(x => x.Mark.Percent), 1);
+        var pending = homework.Count(h => h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue);
+        var missed = homework.Count(h => h.Status == StudentWorkStatus.Missed) + quizzes.Count(q => q.Status == StudentWorkStatus.Missed);
+        var available = quizzes.Count(q => !q.IsLocked && (q.CanRetake || q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress));
+
+        <section class="banner">
+            <div>
+                <label for="childPicker">Viewing progress for</label>
+                <select id="childPicker" @bind="selected">
+                    @foreach (var c in children)
+                    {
+                        <option value="@c.ProfileId">@c.Name · #@c.ProfileId</option>
+                    }
+                </select>
+            </div>
+            @if (Report)
+            {
+                <div><label for="period">Report month</label>
+                    <input id="period" type="month" value="@month" @onchange="ChangeMonth" />
+                </div>
+            }
+            else
+            {
+                <div class="caption">@data.Groups.Count(g => g.GroupId > 0) groups · @marks.Count results<br />All dates in Cairo time</div>
+            }
+        </section>
+        <nav aria-label="Family views">
+            @foreach (var tab in Views)
+            {
+                <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text</a>
+            }
+        </nav>
+        @if (Report)
+        {
+            <p class="note">Cairo time · Homework by due date, quizzes by closing date and attendance by session date. Results use the homework publication date or best quiz attempt date.</p>
+        }
+        <div class="stats">
+            <a href="/parent/attendance"><PortalIcon Name="attendance"/><strong>@StudentWorkText.Percent(rate)</strong>Attendance</a>
+            <a href="/parent/children"><PortalIcon Name="homework"/><strong>@pending</strong>Homework to do</a>
+            <a href="/parent/children"><PortalIcon Name="quiz"/><strong>@available</strong>Open quizzes</a>
+            <a href="/parent/children"><PortalIcon Name="grades"/><strong>@StudentWorkText.Percent(average)</strong>Grade average</a>
+        </div>
+        @if (counted >= AttendanceLimits.MinSessionsForAlert && rate < AttendanceLimits.LowAttendancePercent)
+        {
+            <p class="warn" role="status">Attendance is below @AttendanceLimits.LowAttendancePercent.ToString("0")%. @absent of @counted counted sessions missed.</p>
+        }
+        @if (missed > 0 && view != "attendance")
+        {
+            <p class="warn">Missed homework and quizzes · @missed</p>
+        }
+        <div class="grid">
+            @if (view != "attendance")
+            {
+                <section class="box">
+                    <h2>Homework</h2>
+                    <small>@homework.Count(h => h.SubmittedAtUtc != null) of @homework.Count submitted</small>
+                    @if (homework.Count == 0) { <p>No homework to show.</p> }
+                    @foreach (var h in homework.Take(Limit))
+                    {
+                        <div class="entry">
+                            <div><b>@h.Title</b><small>@h.GroupName · Due @StudentWorkText.Date(h.DueAtUtc)</small></div>
+                            <span>@StudentWorkText.Label(h.Status)@(h.IsLocked ? " · Locked" : "")</span>
+                        </div>
+                    }
+                    @if (homework.Count > Limit) { <a href="/parent/children">All homework →</a> }
+                </section>
+                <section class="box">
+                    <h2>Quizzes</h2>
+                    <small>@quizzes.Count(q => q.AttemptsUsed > 0) of @quizzes.Count attempted</small>
+                    @if (quizzes.Count == 0) { <p>No quizzes to show.</p> }
+                    @foreach (var q in quizzes.Take(Limit))
+                    {
+                        <div class="entry">
+                            <div><b>@q.Title</b><small>@q.GroupName · Closes @StudentWorkText.Date(q.AvailableUntilUtc)</small></div>
+                            <span>@(q.CanRetake ? "Retake available" : StudentWorkText.QuizLabel(q.Status))@(q.IsLocked ? " · Locked" : "")</span>
+                        </div>
+                    }
+                    @if (quizzes.Count > Limit) { <a href="/parent/children">All quizzes →</a> }
+                </section>
+                <section class="box">
+                    <h2>Published results</h2>
+                    @if (marks.Count == 0) { <p>No published grades to show.</p> }
+                    @foreach (var x in marks.Take(Limit))
+                    {
+                        <div class="entry">
+                            <div><b>@x.Mark.Title</b><small>@x.Group · @x.Mark.Type · @StudentWorkText.Date(x.Mark.DateUtc)</small>
+                                @if (!string.IsNullOrWhiteSpace(x.Mark.Feedback)) { <p>@x.Mark.Feedback</p> }
+                            </div>
+                            <span>@StudentWorkText.Score(x.Mark.Score, x.Mark.MaxScore)<small>@StudentWorkText.Percent(x.Mark.Percent)</small></span>
+                        </div>
+                    }
+                    @if (marks.Count > Limit) { <a href="/parent/children">All results →</a> }
+                </section>
+            }
+            <section class="box @(view == "attendance" ? "wide" : "")">
+                <h2>Attendance</h2>
+                <small>@present present · @late late · @absent absent · @(sessions.Count - counted) excused</small>
+                @if (sessions.Count == 0) { <p>No attendance recorded.</p> }
+                @foreach (var s in sessions.Take(Limit))
+                {
+                    <div class="entry"><div><b>@s.Title</b><small>@StudentWorkText.Date(s.StartsAtUtc)</small></div>
+                        <span class="@(s.Status == AttendanceStatus.Absent ? "absent" : "")">@s.Status</span>
+                    </div>
+                }
+                @if (sessions.Count > Limit) { <a href="/parent/attendance">Full attendance →</a> }
+                <small>Late counts as attended. Excused sessions are excluded.</small>
+            </section>
+        </div>
+    }
+    <footer>
+        <a href="/conversations">Messages</a>
+        <a href="/notifications">Notifications</a>
+        <a href="/complaints">Complaints</a>
+    </footer>
+</div>
+
+@code {
+    private static readonly (string Path, string Text)[] Views = [
+        ("dashboard", "Overview"), ("children", "Progress"), ("attendance", "Attendance"), ("reports", "Monthly report")];
+    private string view => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last().ToLowerInvariant();
+    private string Heading => view switch {
+        "children" => "Children and progress", "attendance" => "Child attendance",
+        "reports" => "Monthly report", _ => "Parent dashboard" };
+    private bool Report => view == "reports";
+    private int Limit => view == "dashboard" ? 4 : int.MaxValue;
+    private List<FamilyChild> children = [];
+    private bool loading, failed;
+    private int selected;
+    private string period = "";
+    private static string Month(DateTime utc) => WorkspaceTime.ToLocal(utc).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+    private void ChangeMonth(ChangeEventArgs e) => period = e.Value?.ToString() ?? "";
+    protected override Task OnParametersSetAsync() => Load();
+    private async Task Load()
+    {
+        if (loading) return;
+        loading = true;
+        failed = false;
+        try
+        {
+            children = await Family.GetFamilyAsync();
+            if (!children.Any(c => c.ProfileId == selected))
+                selected = children.FirstOrDefault()?.ProfileId ?? 0;
+        }
+        catch (Exception) { children = []; failed = true; }
+        finally { loading = false; }
+    }
+}
