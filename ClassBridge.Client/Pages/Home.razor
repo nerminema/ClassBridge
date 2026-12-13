@@ -1,22 +1,169 @@
-﻿@page "/"
+@page "/"
+@layout LandingLayout
+@using ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components.Authorization
 @inject NavigationManager Navigation
-@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
+@inject AuthenticationStateProvider AuthState
 
-@* The site root (and the sidebar logo) sends people to their own dashboard,
-   or to sign in. It used to show the template's "Hello, world!". *@
+<PageTitle>@T("ClassBridge | Your classroom, connected", "ClassBridge | فصلك في مكان واحد")</PageTitle>
+<HeadContent>
+    <meta name="description" content="@T("Organize classes, mark attendance, share assignments and keep families informed with ClassBridge.", "نظّم الحصص والحضور والواجبات وشارك تقدّم الطلاب مع أولياء الأمور من خلال ClassBridge.")" />
+</HeadContent>
 
-<PageTitle>ClassBridge</PageTitle>
-
-<p class="text-muted">Opening your dashboard…</p>
+@if (guest)
+{
+    <div class="landing" lang="@(ar ? "ar" : "en")" dir="@(ar ? "rtl" : "ltr")">
+        <header class="wrap">
+            <a class="wordmark" href="@(ar ? "/?lang=ar" : "/")" dir="ltr">
+                <span><img src="/img/logo.jpeg" alt="" /></span>ClassBridge
+            </a>
+            <nav aria-label="@T("Main menu","القائمة الرئيسية")">
+                <a href="@(ar ? "/?lang=ar#features" : "/#features")">@T("Features","المزايا")</a>
+                <a href="@(ar ? "/?lang=ar#start" : "/#start")">@T("How it works","طريقة الاستخدام")</a>
+                <a href="@(ar ? "/?lang=ar#faq" : "/#faq")">@T("FAQ","أسئلة شائعة")</a>
+            </nav>
+            <div class="links">
+                <a class="language" data-enhance-nav="false" href="@(ar ? "/" : "/?lang=ar")" lang="@(ar ? "en" : "ar")">@(ar ? "English" : "العربية")</a>
+                <a href="/account/login" data-enhance-nav="false">@T("Sign in","دخول")</a>
+                <a class="primary" href="/account/register" data-enhance-nav="false">@T("Get started","سجّل الآن")</a>
+            </div>
+        </header>
+        <main>
+            <section class="hero wrap">
+                <div class="intro">
+                    <div class="kicker"><PortalIcon Name="materials" Size="18" /> @T("Classroom management","إدارة الفصول الدراسية")</div>
+                    <h1>@T("Your classroom,", "كل تفاصيل فصلك")<br />
+                        <em>@T("connected.", "في مكان واحد.")
+                            <svg viewBox="0 0 340 18" preserveAspectRatio="none" aria-hidden="true"><path d="M3 15Q130 -9 336 11Q164 5 6 18Z" fill="#ffbf43"/></svg>
+                        </em>
+                    </h1>
+                    <p>@T("Plan lessons, track attendance and share progress with families. ClassBridge brings teachers, assistants, students and parents together.",
+                        "نظّم الحصص، وتابع الحضور والواجبات، وشارك تقدّم الطلاب مع أولياء الأمور. تجمع ClassBridge المدرس والمساعد والطالب وولي الأمر على منصة واحدة.")</p>
+                    <div class="actions">
+                        <a class="primary" href="/account/register" data-enhance-nav="false">@T("Create an account","إنشاء حساب") <span aria-hidden="true">@(ar ? "←" : "→")</span></a>
+                        <a href="@(ar ? "/?lang=ar#start" : "/#start")">@T("How it works","كيف تبدأ؟") <span aria-hidden="true">↓</span></a>
+                    </div>
+                </div>
+                <div class="demo" id="preview">
+                    <svg class="plane" viewBox="0 0 160 75" fill="none" aria-hidden="true">
+                        <path d="M1 50C70 98 93 32 66 35S76 87 117 29" stroke="#7090df" stroke-width="2" stroke-dasharray="5 5"/>
+                        <path d="M96 19L157 2L135 54L122 32L96 19Z" fill="#3561e5"/>
+                        <path d="M157 2L122 32L120 46L115 28Z" fill="#acc3ff"/><path d="M120 46L122 32L128 41Z" fill="#163889"/>
+                    </svg>
+                    <div class="switcher" role="group" aria-label="@T("Preview a role","معاينة حسب الدور")">
+                        @for (var i = 0; i < roles.Length; i++)
+                        {
+                            var index = i;
+                            <button type="button" aria-pressed="@(role == index ? "true" : "false")" @onclick="() => role = index">@roles[index]</button>
+                        }
+                    </div>
+                    <div class="window" aria-live="polite">
+                        <div class="rail" aria-hidden="true">
+                            @foreach (var icon in new[] { "brand", "dashboard", "calendar", "materials", "grades", "message" })
+                            {
+                                <span><PortalIcon Name="@icon" Size="19" /></span>
+                            }
+                        </div>
+                        <div class="pane">
+                            <div class="bar"><strong>@roles[role] · @T("Overview","نظرة عامة")</strong><PortalIcon Name="notification" Size="18" /><b>@initials[role]</b></div>
+                            <div class="cards">
+                                <div><span>@labels[role]</span><strong>@numbers[role]</strong>
+                                    <svg viewBox="0 0 100 35" aria-hidden="true"><path fill="#e5ebff" d="M0 31L18 21L34 25L52 10L66 16L83 6L100 2V35H0Z"/><path d="M0 31L18 21L34 25L52 10L66 16L83 6L100 2" fill="none" stroke="#416cf0" stroke-width="3"/></svg>
+                                </div>
+                                <div><span>@T("Attendance","الحضور")</span><strong dir="ltr">92%</strong><i></i></div>
+                            </div>
+                            <div class="agenda">
+                                <strong>@headings[role]</strong>
+                                @for (var j = 0; j < 3; j++)
+                                {
+                                    <div class="task"><span><PortalIcon Name="@icons[j]" Size="17" /></span>@items[role * 3 + j]<small dir="ltr">@times[role * 3 + j]</small></div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="toast-card"><b aria-hidden="true">✓</b>@updates[role]</div>
+                    <small class="sample">@T("Interactive preview · Sample data","معاينة تفاعلية ببيانات تجريبية")</small>
+                </div>
+            </section>
+            <section id="features">
+                <div class="wrap">
+                    <h2>@T("From the first lesson to the monthly report", "من أول حصة للتقرير الشهري")</h2>
+                    <div class="grid">
+                        @foreach (var feature in features)
+                        {
+                            <article>
+                                <span><PortalIcon Name="@feature.Icon" Size="24" /></span>
+                                <h3>@feature.Title</h3><p>@feature.Body</p>
+                            </article>
+                        }
+                    </div>
+                </div>
+            </section>
+            <section class="wrap steps" id="start">
+                <h2>@T("How it works","كيف تبدأ؟")</h2>
+                <div class="grid">
+                    @for (var k = 0; k < steps.Length; k++)
+                    {
+                        <article><b dir="ltr">0@(k + 1)</b><h3>@steps[k].Title</h3><p>@steps[k].Body</p></article>
+                    }
+                </div>
+            </section>
+            <section id="faq" class="wrap questions">
+                <h2>@T("Frequently asked questions","أسئلة شائعة")</h2>
+                @foreach (var question in faq)
+                {
+                    <details><summary>@question.Title</summary><p>@question.Body</p></details>
+                }
+            </section>
+            <section class="join wrap">
+                <h2>@T("Ready for your next class?", "جاهز للحصة الجاية؟")</h2>
+                <a href="/account/register" data-enhance-nav="false" class="primary">@T("Create an account","إنشاء حساب")</a>
+            </section>
+        </main>
+        <footer class="wrap"><strong>ClassBridge</strong><a href="/account/login" data-enhance-nav="false">@T("Sign in","تسجيل الدخول")</a></footer>
+    </div>
+}
 
 @code {
+    [SupplyParameterFromQuery(Name = "lang")] public string? Language { get; set; }
+    private bool ar => Language == "ar";
+    private bool guest;
+    private int role;
+    private string T(string english, string arabic) => ar ? arabic : english;
+    private string[] roles => [T("Teacher","المدرس"), T("Assistant","المساعد"), T("Student","الطالب"), T("Parent","ولي الأمر")];
+    private readonly string[] initials = ["NA","MK","SA","HA"];
+    private readonly string[] icons = ["materials","quiz","homework"];
+    private readonly string[] numbers = ["48","3","4","88%"];
+    private readonly string[] times = ["09:00","11:30","14:00","18/18","15/16","12/14","09:00","11:30","17:00","9/10","8/10","10/10"];
+    private string[] labels => [T("Students","الطلاب"),T("Groups","المجموعات"),T("Tasks","المهام"),T("Average","المتوسط")];
+    private string[] headings => [T("Today’s classes","حصص اليوم"),T("Registers marked","الحضور المسجّل"),T("Up next","المهام القادمة"),T("Latest grades","أحدث الدرجات")];
+    private string[] items => [
+        T("Mathematics","الرياضيات"),T("Science lab","معمل العلوم"),T("English literature","الأدب الإنجليزي"),
+        T("Math · Group A","رياضيات · أ"),T("Science · Group B","علوم · ب"),T("English · Group A","إنجليزي · أ"),
+        T("Algebra lesson","درس الجبر"),T("Science quiz","اختبار العلوم"),T("Reading assignment","واجب القراءة"),
+        T("Algebra","الجبر"),T("Biology quiz","اختبار الأحياء"),T("English essay","موضوع التعبير")];
+    private string[] updates => [T("Grades published","تم نشر الدرجات"),T("Attendance saved","تم حفظ الحضور"),T("Homework submitted","تم تسليم الواجب"),T("Monthly report ready","التقرير الشهري جاهز")];
+    private (string Icon, string Title, string Body)[] features => [
+        ("calendar",T("Classes & attendance","الحصص والحضور"),T("Schedule groups, mark attendance and spot students who need a follow-up.","نظّم مواعيد المجموعات وسجّل الحضور وتابع الطلاب اللي محتاجين اهتمام.")),
+        ("quiz",T("Homework & quizzes","الواجبات والاختبارات"),T("Share learning materials, set quizzes and publish grades when they’re ready.","شارك المواد التعليمية، واعمل اختبارات، وانشر الدرجات بعد المراجعة.")),
+        ("report",T("Family reports","تقارير أولياء الأمور"),T("Send parents a monthly summary of grades and attendance with a personal note.","شارك ملخص الدرجات والحضور كل شهر مع ملاحظاتك لولي الأمر."))];
+    private (string Title, string Body)[] steps => [
+        (T("Choose your role","اختار دورك"),T("Register as a teacher, student or parent. Assistants sign in with their assigned account.","سجّل كمدرس أو طالب أو ولي أمر. المساعد بيدخل بالحساب المخصص له.")),
+        (T("Connect your class","اربط فصلك"),T("Teachers create groups and share invitation links. Students use the links to join.","المدرس بينشئ المجموعة ويبعت رابط الدعوة للطلاب عشان ينضموا.")),
+        (T("Follow progress","تابع التقدّم"),T("Students submit work. Teachers share feedback and linked parents can review reports.","الطلاب بيسلّموا الواجبات والمدرس بيشارك ملاحظاته، وولي الأمر بيتابع التقارير بعد الربط."))];
+    private (string Title, string Body)[] faq => [
+        (T("How do I join a group?","إزاي أنضم لمجموعة؟"),T("Sign in as a student and open the invitation link from your teacher. Review the group details before joining.","سجّل الدخول كطالب وافتح رابط الدعوة من المدرس وراجع تفاصيل المجموعة قبل الانضمام.")),
+        (T("Who can read a child’s monthly report?","مين يقدر يقرأ التقرير الشهري للطالب؟"),T("Teachers review and publish reports. Parents can open a report only while their link to that student is confirmed.","المدرس بيراجع التقرير وينشره، وولي الأمر يقدر يفتحه طول ما الربط بالطالب مؤكّد.")),
+        (T("Can I use Google Forms?","ممكن أستخدم Google Forms؟"),T("Teachers can link a form to an assignment. Automatic imports require a configured Google connection.","المدرس يقدر يربط نموذج بالواجب. استيراد الإجابات تلقائيًا محتاج إعداد الربط بحساب Google."))];
+
     protected override async Task OnInitializedAsync()
     {
-        var state = await AuthState.GetAuthenticationStateAsync();
-
-        // Signed out: DashboardFor returns the sign-in page.
-        // forceLoad so the Razor sign-in page loads outside the Blazor router.
-        var target = PortalNavigation.DashboardFor(state.User);
-        Navigation.NavigateTo(target, forceLoad: target == "/account/login");
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        guest = user.Identity?.IsAuthenticated != true;
+        if (!guest)
+        {
+            var target = PortalNavigation.DashboardFor(user);
+            Navigation.NavigateTo(target, forceLoad: target == "/account/login", replace: true);
+        }
     }
 }
