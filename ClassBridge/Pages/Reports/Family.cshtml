@@ -1,0 +1,20 @@
+@page "/family/reports/{id:int?}"
+@model ClassBridge.Pages.Reports.FamilyModel
+@{ Layout = "/Pages/Shared/_MonthlyLayout.cshtml"; }
+<nav><a href="/parent/dashboard">← Parent dashboard</a><a href="/family/reports">All teacher reports</a></nav>
+@if (RouteData.Values["id"] != null)
+{
+    <partial name="_MonthlySummary" model="Model.Items.Single().Report" />
+}
+else
+{
+    <h1>Teacher reports</h1>
+    @if (Model.Items.Count == 0) { <p class="empty">No monthly reports have been published yet.</p> }
+    @foreach (var item in Model.Items)
+    {
+        <a class="publication" href="/family/reports/@item.Id">
+            @item.Report.Student.Name · @item.Report.Month.ToString("MMMM yyyy")
+            <small>@item.Report.School · Published @ClassBridge.Client.Services.WorkspaceTime.Format(item.PublishedUtc, item.Report.Zone) · @item.Report.Zone</small>
+        </a>
+    }
+}

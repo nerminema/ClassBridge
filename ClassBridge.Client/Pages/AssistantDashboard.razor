@@ -40,7 +40,7 @@ else if (groups.Count == 0)
 else
 {
     <div class="overview">
-        <PortalPanel Title="Next seven days" Description="Starting today · Cairo time">
+        <PortalPanel Title="Next seven days" Description="@($"Starting today · {clock.ZoneId}")">
             @if (sessions.Count == 0)
             {
                 <p>No sessions scheduled for this group.</p>
@@ -48,12 +48,12 @@ else
             @foreach (var item in sessions)
             {
                 <a class="entry" href="/attendance/@item.SessionId">
-                    <span><strong>@item.Title</strong><small>@WorkspaceTime.Format(item.StartsAtUtc)</small></span>
+                    <span><strong>@item.Title</strong><small>@WorkspaceTime.Format(item.StartsAtUtc, clock.ZoneId)</small></span>
                     <span>@item.MarkedCount/@item.StudentCount marked ›</span>
                 </a>
             }
         </PortalPanel>
-        <PortalPanel Title="Attendance alerts" Description="Below 85% across at least three counted sessions">
+        <PortalPanel Title="Attendance alerts" Description="@($"Below {clock.Threshold}% across at least three counted sessions")">
             @if (alerts.Count == 0)
             {
                 <p>No attendance alerts for this group.</p>
@@ -82,6 +82,7 @@ else
     private List<GroupOption> groups = [];
     private List<AttendanceSessionItem> sessions = [];
     private List<AttendanceSummaryRow> alerts = [];
+    private AttendanceClock clock = new();
     private int groupId;
     private bool busy;
     private string? error;
@@ -101,9 +102,10 @@ else
             if (groups.Count == 0) return;
             if (!groups.Any(g => g.Id == groupId)) groupId = groups[0].Id;
 
-            var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
-            var items = await Attendance.GetSessionsAsync(WorkspaceTime.ToUtc(today),
-                WorkspaceTime.ToUtc(today.AddDays(7)), groupId);
+            clock = await Attendance.GetClockAsync();
+            var today = WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId).Date;
+            var items = await Attendance.GetSessionsAsync(WorkspaceTime.ToUtc(today, clock.ZoneId),
+                WorkspaceTime.ToUtc(today.AddDays(7), clock.ZoneId), groupId);
             sessions = items.Where(s => !s.IsCancelled && s.GroupId == groupId)
                 .OrderBy(s => s.StartsAtUtc).ToList();
             var summary = await Attendance.GetSummaryAsync(groupId, null, null);

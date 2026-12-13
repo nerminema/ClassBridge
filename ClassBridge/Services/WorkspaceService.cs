@@ -13,12 +13,102 @@ namespace ClassBridge.Services;
 // The teacher's workspace-wide screens: subjects (SCR-22), terms (SCR-23),
 // staff (SCR-13), the audit log (SCR-76) and archived records (SCR-77).
 // Only the teacher who owns the workspace uses them.
-public sealed class WorkspaceService(
+public sealed partial class WorkspaceService(
     IDbContextFactory<ApplicationDbContext> contextFactory,
     GroupService groups)
 {
     public const int AuditPageSize = 50;
     public const int ArchivePageSize = 30;
+
+    private static IQueryable<GroupMember> Assistants(ApplicationDbContext db, int workspaceId) =>
+        db.GroupMembers.Where(m => m.Group.WorkspaceId == workspaceId && !m.Group.IsArchived &&
+            m.Role == GroupRole.Assistant && m.Status == GroupMemberStatus.Active);
+
+    public async Task<List<AssistantAccess>> GetPermissionsAsync(ClaimsPrincipal user)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var workspaceId = await GetWorkspaceIdAsync(db, user);
+        return await Assistants(db, workspaceId).AsNoTracking()
+            .OrderBy(m => m.User.FullName).ThenBy(m => m.Group.Name)
+            .Select(m => new AssistantAccess(m.Id, m.User.FullName ?? "Assistant", m.User.Email ?? "",
+                m.Group.Name, m.AttendanceLevel, m.ManageStudents)).ToListAsync();
+    }
+
+    public async Task SavePermissionsAsync(ClaimsPrincipal user, ChangeAssistantAccess change)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var workspaceId = await GetWorkspaceIdAsync(db, user);
+        if (!Enum.IsDefined(change.Level)) throw Error(400, "Invalid attendance level.");
+        var member = await Assistants(db, workspaceId).SingleOrDefaultAsync(m => m.Id == change.MemberId)
+            ?? throw Error(404, "Active assistant assignment not found.");
+        const string conflict = "Permissions changed. Reload before saving.";
+        if (member.AttendanceLevel != change.Expected || member.ManageStudents != change.ExpectedManageStudents)
+            throw Error(409, conflict);
+        if (member.AttendanceLevel == change.Level && member.ManageStudents == change.ManageStudents) return;
+        var details = $"Group {member.GroupId}. Attendance {member.AttendanceLevel} → {change.Level}. " +
+            $"Manage students {member.ManageStudents} → {change.ManageStudents}.";
+        member.AttendanceLevel = change.Level;
+        member.ManageStudents = change.ManageStudents;
+        WorkspaceAudit.Add(db, workspaceId, user, "staff.permissions", "GroupMember", Id(member.Id), member.UserId, details);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateConcurrencyException) { throw Error(409, conflict); }
+    }
+
+    private static WorkspaceProfile Profile(Workspace w) => new()
+    {
+        TimeZoneId = w.TimeZoneId, AttendanceThreshold = w.AttendanceThreshold,
+        Id = w.Id, Name = w.Name, ContactEmail = w.ContactEmail, ContactPhone = w.ContactPhone,
+        Address = w.Address, LogoPng = w.LogoPng, Version = w.SettingsVersion
+    };
+
+    public async Task<WorkspaceProfile> GetProfileAsync(ClaimsPrincipal user)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var id = await GetWorkspaceIdAsync(db, user);
+        return Profile(await db.Workspaces.AsNoTracking().SingleAsync(w => w.Id == id));
+    }
+
+    public async Task<WorkspaceProfile> SaveProfileAsync(ClaimsPrincipal user, WorkspaceProfile input)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var id = await GetWorkspaceIdAsync(db, user);
+        const string conflict = "Workspace settings changed. Reload before saving again.";
+        if (input.Id != id) throw Error(409, conflict);
+        var w = await db.Workspaces.SingleAsync(x => x.Id == id);
+        if (w.SettingsVersion != input.Version) throw Error(409, conflict);
+
+        static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        input.Name = input.Name?.Trim() ?? "";
+        input.ContactEmail = Clean(input.ContactEmail);
+        input.ContactPhone = Clean(input.ContactPhone);
+        input.Address = Clean(input.Address);
+        Validate(input);
+        if (input.LogoPng is { } logo && !HasPngHeader(logo))
+            throw Error(400, "Choose a PNG logo up to 1024 × 1024 pixels and 256 KB.");
+
+        if (!WorkspaceTime.Supported.Contains(input.TimeZoneId))
+            throw Error(400, "Choose a supported time zone.");
+        w.TimeZoneId = input.TimeZoneId;
+        w.AttendanceThreshold = input.AttendanceThreshold;
+        w.Name = input.Name;
+        w.Address = input.Address;
+        w.ContactPhone = input.ContactPhone;
+        w.ContactEmail = input.ContactEmail;
+        w.LogoPng = input.LogoPng;
+        w.SettingsVersion = Guid.NewGuid();
+        WorkspaceAudit.Add(db, id, user, "workspace.update", "Workspace", Id(id), w.Name);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateConcurrencyException) { throw Error(409, conflict); }
+        return Profile(w);
+    }
+
+    private static bool HasPngHeader(byte[] bytes) =>
+        bytes.Length >= 45 &&
+        bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+        bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) is > 0 and <= 1024 &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is > 0 and <= 1024 &&
+        bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8);
 
     // ============================================================ subjects
 

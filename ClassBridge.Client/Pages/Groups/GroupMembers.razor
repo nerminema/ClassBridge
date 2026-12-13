@@ -41,7 +41,7 @@ else
         <div class="alert alert-danger" role="alert">@_error</div>
     }
 
-    @if (IsStaff && !Group.IsArchived)
+    @if (Group.ManageStudents && !Group.IsArchived)
     {
         <details class="card card-body mb-3" open="@(_members.Count <= 1)">
             <summary class="fw-bold">Add members</summary>
@@ -208,7 +208,7 @@ else
                             }
                         </div>
 
-                        @if (IsStaff && !Group.IsArchived && HasActions(member))
+                        @if (Group.ManageStudents && !Group.IsArchived && HasActions(member))
                         {
                             <div class="card-footer d-flex flex-wrap gap-1">
                                 @if (member.Status == GroupMemberStatus.Banned)
@@ -362,7 +362,7 @@ else
 
     private async Task LoadCandidatesAsync()
     {
-        if (!IsStaff || Group?.IsArchived != false)
+        if (Group?.ManageStudents != true || Group.IsArchived)
         {
             return;
         }
@@ -494,7 +494,7 @@ else
     // Groups a student can be moved to (where this user is also staff).
     private async Task LoadTransferTargetsAsync()
     {
-        if (!IsStaff || Group?.IsArchived != false)
+        if (Group?.ManageStudents != true || Group.IsArchived)
         {
             _targets = [];
             return;

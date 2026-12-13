@@ -46,7 +46,7 @@ public static class PortalNavigation
 
         new("Workspace", "Dashboard", "dashboard", null, Everyone, Everyone),
 
-        new("Administration", "Users and permissions", "students", "/users", Teacher, NotBuilt),
+        new("Administration", "Users and permissions", "students", "/users", Teacher, Teacher),
         new("Administration", "Students", "students", "/students", Teacher, Teacher),
         new("Administration", "Parents", "students", "/parents", Teacher, Teacher),
         new("Administration", "Parent links", "approval", "/parents/links", Teacher, Teacher),
@@ -76,22 +76,24 @@ public static class PortalNavigation
         new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, Parent),
         new("My family", "Payments", "report", "/parent/payments", Parent, Parent),
         new("My family", "Monthly reports", "report", "/parent/reports", Parent, Parent),
+        new("My family", "Teacher reports", "report", "/family/reports", Parent, Parent, FullPageLoad: true),
 
         new("Communication", "Announcements", "announcement", "/announcements", Staff, Teacher),
         new("Communication", "Notifications", "notification", "/notifications", Everyone, Everyone),
         new("Communication", "Messages", "message", "/conversations", Everyone, Everyone),
         new("Communication", "Complaints", "report", "/complaints", Everyone, Everyone),
 
-        new("Reports", "Academic reports", "report", "/reports/academic", Teacher, NotBuilt),
+        new("Reports", "Academic reports", "report", "/reports/academic", Teacher, Teacher, FullPageLoad: true),
         new("Reports", "Attendance summary", "attendance", "/attendance/summary", Staff, Staff),
-        new("Reports", "Monthly report generator", "report", "/reports/monthly", Teacher, NotBuilt),
+        new("Reports", "Monthly report generator", "report", "/reports/monthly", Teacher, Teacher, FullPageLoad: true),
 
         new("Settings", "Notification preferences", "notification", "/notification-preferences", Everyone, Everyone),
         new("Settings", "Email delivery log", "message", "/notification-deliveries", Teacher, Teacher),
+        new("Settings", "Google Forms", "quiz", "/settings/google-forms", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Email settings", "settings", "/settings/email", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Audit log", "approval", "/audit", Teacher, Teacher),
         new("Settings", "Archived records", "report", "/archive", Teacher, Teacher),
-        new("Settings", "Workspace settings", "settings", "/settings", Teacher, NotBuilt),
+        new("Settings", "Workspace settings", "settings", "/settings", Teacher, Teacher),
     ];
 
     public static IEnumerable<PortalNavigationItem> ForUser(ClaimsPrincipal user) =>

@@ -270,6 +270,7 @@ public sealed class GroupOption
 
 public sealed class GroupDetails
 {
+    public bool ManageStudents { get; set; }
     public int Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
@@ -584,6 +585,7 @@ public sealed class LessonPurchaseResult
 
 public sealed class ClassroomSession
 {
+    public string ZoneId { get; set; } = "Africa/Cairo";
     public int Id { get; set; }
 
     public string Title { get; set; } = string.Empty;

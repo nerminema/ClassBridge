@@ -1,0 +1,80 @@
+@page "/users"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Workspace
+@using Microsoft.AspNetCore.Authorization
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Users and permissions · ClassBridge</PageTitle>
+<PortalPageHeader Section="Administration" Title="Users and permissions"
+    Description="Set assistant access separately for each active group.">
+    <Actions><a href="/staff">Assign staff</a> <a href="/audit">Audit log</a></Actions>
+</PortalPageHeader>
+<PortalPanel Title="Assistant permissions" Description="Mark new allows first entries only. Correct also allows edits to saved attendance and notes.">
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <input class="form-control flex-grow-1 w-auto" type="search" aria-label="Search assistants and groups"
+               placeholder="Name, email or group" @bind="search" @bind:event="oninput" />
+        <button class="btn btn-outline-secondary" disabled="@Busy" @onclick="Load">Reload saved values</button>
+    </div>
+    @if (ErrorMessage != null) { <p class="alert alert-danger" role="alert">@ErrorMessage</p> }
+    @if (Notice != null) { <p class="alert alert-success" role="status">@Notice</p> }
+    @if (rows.Count == 0 && ErrorMessage == null)
+    {
+        <p role="status">@(Busy ? "Loading assistants…" : "No active assistants. Assign an assistant to a group in Staff.")</p>
+    }
+    else if (!Visible.Any() && ErrorMessage == null) { <p>No matching assistants or groups.</p> }
+    @foreach (var row in Visible)
+    {
+        var item = row.Item;
+        <article class="permission" @key="item.MemberId">
+            <div><strong>@item.Name</strong><small class="d-block text-muted">@item.Email</small>
+                <span class="badge text-bg-light">@item.GroupName</span>
+            </div>
+            <label>Attendance
+                <select class="form-select" disabled="@Busy" @bind="row.Level" @bind:after="Clear">
+                    <option value="Blocked">No access</option>
+                    <option value="View">View only</option>
+                    <option value="Mark">Mark new</option>
+                    <option value="Correct">Mark and correct</option>
+                </select>
+            </label>
+            <label><input type="checkbox" disabled="@Busy" @bind="row.Manage" @bind:after="Clear" /> Manage students
+                <small class="d-block text-muted">Add, move, remove, ban or unban</small>
+            </label>
+            <button class="btn btn-primary" disabled="@(Busy || !row.Changed)" @onclick="() => Save(row)">Save</button>
+        </article>
+    }
+</PortalPanel>
+
+@code {
+    private sealed class Edit(AssistantAccess item)
+    {
+        public AssistantAccess Item = item;
+        public AttendanceAccess Level = item.Level;
+        public bool Manage = item.ManageStudents;
+        public bool Changed => Item.Level != Level || Item.ManageStudents != Manage;
+    }
+
+    private List<Edit> rows = [];
+    private string search = "";
+    private IEnumerable<Edit> Visible => rows.Where(r =>
+        $"{r.Item.Name} {r.Item.Email} {r.Item.GroupName}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
+    private void Clear() => Notice = null;
+    protected override Task OnInitializedAsync() => Load();
+
+    private Task Load() => RunAsync(async () =>
+    {
+        Notice = null;
+        rows = (await Gateway.GetPermissionsAsync()).Select(item => new Edit(item)).ToList();
+    });
+
+    private Task Save(Edit row) => RunAsync(async () =>
+    {
+        var item = row.Item;
+        var change = new ChangeAssistantAccess(item.MemberId, item.Level, item.ManageStudents, row.Level, row.Manage);
+        await Gateway.SavePermissionsAsync(change);
+        row.Item = item with { Level = change.Level, ManageStudents = change.ManageStudents };
+        Notice = $"Permissions saved for {item.Name} in {item.GroupName}.";
+    });
+}

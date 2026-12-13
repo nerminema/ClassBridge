@@ -63,6 +63,8 @@ public class AttendanceStudentRow
 
 public class AttendanceRegister
 {
+    public AttendanceAccess Level { get; set; }
+    public string ZoneId { get; set; } = "Africa/Cairo";
     public int SessionId { get; set; }
 
     public string Title { get; set; } = string.Empty;
@@ -103,6 +105,7 @@ public class SaveAttendanceRequest
 // One row in the history (SCR-37).
 public class AttendanceHistoryItem
 {
+    public bool CanCorrect { get; set; }
     public int RecordId { get; set; }
 
     public int SessionId { get; set; }
@@ -165,8 +168,13 @@ public class AttendanceChangeItem
 }
 
 // One student in the summary (SCR-38).
+public sealed record AttendanceClock(string ZoneId = "Africa/Cairo", int Threshold = 85);
+
 public class AttendanceSummaryRow
 {
+    public int Threshold { get; set; } = 85;
+    public string WorkspaceName { get; set; } = "";
+    public string ZoneId { get; set; } = "Africa/Cairo";
     public int StudentId { get; set; }
 
     public string StudentName { get; set; } = string.Empty;
@@ -188,9 +196,8 @@ public class AttendanceSummaryRow
     public decimal? Percent { get; set; }
 
     public bool IsLow =>
-        Percent is { } percent &&
         CountedSessions >= AttendanceLimits.MinSessionsForAlert &&
-        percent < AttendanceLimits.LowAttendancePercent;
+        (Present + Late) * 100m < Threshold * (decimal)CountedSessions;
 }
 
 public class AttendanceSummaryResponse

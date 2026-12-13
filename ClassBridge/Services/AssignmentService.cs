@@ -1,6 +1,8 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using ClassBridge.Client.Contracts;
+using ClassBridge.Client.Pages;
+using System.Text.RegularExpressions;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +13,13 @@ public sealed class AssignmentService
 {
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
 
-    public AssignmentService(
+    private readonly TeacherGoogle _google;
+
+    public AssignmentService(TeacherGoogle google,
         IDbContextFactory<ApplicationDbContext> contextFactory)
     {
         _contextFactory = contextFactory;
+        _google = google;
     }
 
     public async Task<AssignmentListResponse> GetAssignmentsAsync(
@@ -136,6 +141,7 @@ public sealed class AssignmentService
             CreatedAtUtc = DateTime.UtcNow
         };
 
+        await LinkForm(assignment, request, user);
         Apply(assignment, request);
 
         context.Assignments.Add(assignment);
@@ -188,12 +194,48 @@ public sealed class AssignmentService
                 NormalizeGroupId(request.GroupId));
         }
 
+        await LinkForm(assignment, request, user);
         Apply(assignment, request);
         assignment.UpdatedAtUtc = DateTime.UtcNow;
 
         await context.SaveChangesAsync();
 
         return ToDetails(assignment);
+    }
+
+    private async Task LinkForm(Assignment assignment, SaveAssignmentRequest input, ClaimsPrincipal user)
+    {
+        if (string.IsNullOrWhiteSpace(input.GoogleEditorUrl))
+        {
+            // Preserve the teacher marker after unlinking so legacy mappings cannot resume.
+            assignment.GoogleFormId = null;
+            return;
+        }
+        var match = Regex.Match(input.GoogleEditorUrl.Trim(),
+            @"\Ahttps://docs\.google\.com/forms/(?:u/[0-9]+/)?d/([A-Za-z0-9_-]{1,256})/edit/?(?:[?#].*)?\z");
+        if (!match.Success) throw new ValidationException("Paste the Google Forms editor URL ending in /edit.");
+        var id = match.Groups[1].Value;
+        var owner = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        FormsReader.Form form;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            var connection = await _google.Open(owner, timeout.Token);
+            form = await connection.Reader.GetForm(id, timeout.Token);
+        }
+        catch (Exception)
+        {
+            throw new ValidationException("Check your editor link and access, then reconnect under Settings → Google Forms.");
+        }
+        if (form.Settings?.EmailCollectionType != "VERIFIED")
+            throw new ValidationException("In Google Forms set Collect email addresses to Verified.");
+        if (string.IsNullOrEmpty(form.ResponderUri) || !FormsReader.Matches(form.ResponderUri, form.ResponderUri))
+            throw new ValidationException("Publish the Google Form and check its responder link.");
+        input.Instructions = AssignmentGoogleForm.Join(AssignmentGoogleForm.Split(input.Instructions).Text, form.ResponderUri);
+        if (input.Instructions.Length > 4000)
+            throw new ValidationException("Shorten the instructions to make room for the Google Form link.");
+        assignment.GoogleFormId = id;
+        assignment.GoogleTeacherId = owner;
     }
 
     private static void Validate(SaveAssignmentRequest request)
@@ -252,6 +294,8 @@ public sealed class AssignmentService
             GroupId = assignment.GroupId,
             GroupName = assignment.Group?.Name,
             Title = assignment.Title,
+            GoogleEditorUrl = assignment.GoogleFormId == null ? null :
+                $"https://docs.google.com/forms/d/{assignment.GoogleFormId}/edit",
             Instructions = assignment.Instructions,
             DueAtUtc = assignment.DueAtUtc,
             MaxScore = assignment.MaxScore,

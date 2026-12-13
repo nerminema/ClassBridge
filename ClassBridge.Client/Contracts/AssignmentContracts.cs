@@ -33,6 +33,7 @@ public sealed class AssignmentListResponse
 
 public sealed class AssignmentDetails
 {
+    public string? GoogleEditorUrl { get; set; }
     public int Id { get; set; }
 
     public int? GroupId { get; set; }
@@ -56,6 +57,7 @@ public sealed class AssignmentDetails
 
 public sealed class SaveAssignmentRequest
 {
+    [StringLength(2048)] public string? GoogleEditorUrl { get; set; }
     // Leave empty to give the homework to every student in the workspace.
     public int? GroupId { get; set; }
 

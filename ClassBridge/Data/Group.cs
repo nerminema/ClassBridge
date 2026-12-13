@@ -74,6 +74,9 @@ public class Group
 // The group role lives here, not on the account.
 public class GroupMember
 {
+    public AttendanceAccess AttendanceLevel { get; set; } = AttendanceAccess.Correct;
+    public bool ManageStudents { get; set; } = true;
+
     public int Id { get; set; }
 
     public int GroupId { get; set; }

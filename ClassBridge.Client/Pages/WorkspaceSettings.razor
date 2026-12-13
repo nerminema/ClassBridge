@@ -1,0 +1,134 @@
+@page "/settings"
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Workspace
+@using ClassBridge.Client.Contracts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@inherits WorkspacePageBase
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>Workspace settings · ClassBridge</PageTitle>
+<PortalPageHeader Section="Settings" Title="Workspace settings"
+                  Description="Manage the teaching workspace you own." />
+@if (ErrorMessage != null)
+{
+    <p class="alert alert-danger" role="alert">@ErrorMessage</p>
+}
+@if (Notice != null)
+{
+    <p class="alert alert-success" role="status">@Notice</p>
+}
+@if (profile is null)
+{
+    @if (Busy) { <p role="status">Loading workspace…</p> }
+    else { <button class="btn btn-outline-primary" @onclick="Reload">Try again</button> }
+}
+else
+{
+    <div class="settings-grid">
+        <PortalPanel Title="Institution profile" Description="Your name and logo appear on the teacher dashboard.">
+            <EditForm Model="profile" OnValidSubmit="Save" FormName="workspace-profile">
+                <DataAnnotationsValidator />
+                <fieldset disabled="@Busy" @oninput="ClearNotice">
+                    <div class="brand">
+                        @if (profile.LogoPng is { } logo)
+                        {
+                            <img alt="Logo preview" src="data:image/png;base64,@Convert.ToBase64String(logo)" />
+                            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="Remove">Remove logo</button>
+                        }
+                        <label>Logo
+                            <InputFile @key="fileKey" class="form-control" accept="image/png" OnChange="SelectLogo" />
+                            <small>PNG · up to 256 KB and 1024 × 1024 pixels</small>
+                        </label>
+                    </div>
+                    <label>Workspace name
+                        <InputText class="form-control" maxlength="150" @bind-Value="profile.Name" />
+                    </label>
+                    <label>Contact email
+                        <InputText class="form-control" type="email" maxlength="254" @bind-Value="profile.ContactEmail" />
+                    </label>
+                    <label>Phone
+                        <InputText class="form-control" type="tel" maxlength="30" @bind-Value="profile.ContactPhone" />
+                    </label>
+                    <label>Address
+                        <InputTextArea class="form-control" rows="2" maxlength="250" @bind-Value="profile.Address" />
+                    </label>
+                    <label>Attendance alert threshold (%)
+                        <InputNumber class="form-control" min="1" max="100" @bind-Value="profile.AttendanceThreshold" />
+                        <small>Alert below this percentage after at least @AttendanceLimits.MinSessionsForAlert counted sessions.</small>
+                    </label>
+                    <label>Session and attendance time zone
+                        <InputSelect class="form-select" @bind-Value="profile.TimeZoneId">
+                            @foreach (var zone in ClassBridge.Client.Services.WorkspaceTime.Supported)
+                            {
+                                <option value="@zone">@zone</option>
+                            }
+                        </InputSelect>
+                    </label>
+                    <ValidationSummary />
+                    <button class="btn btn-primary" type="submit">Save changes</button>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="Reload">Discard and reload</button>
+                </fieldset>
+            </EditForm>
+        </PortalPanel>
+        <aside>
+            <PortalPanel Title="How changes apply">
+                <strong>Time zone</strong>
+                <p>Session dates and attendance use this zone. Existing sessions keep their original instant. Homework and quiz deadlines still use Cairo time.</p>
+                <strong>Attendance alert</strong>
+                <p>Reports update on refresh. Notifications are sent on a new drop below the threshold, never retroactively.</p>
+            </PortalPanel>
+            <PortalPanel Title="Related settings">
+                <nav aria-label="Related settings">
+                    <a href="/terms">Academic terms</a>
+                    <a href="/teacher/grade-publication">Grade publication</a>
+                    <a href="/notification-preferences">Notification preferences</a>
+                    <a href="/settings/email" data-enhance-nav="false">Test email delivery</a>
+                    <a href="/audit">Audit log</a>
+                    <a href="/teacher/dashboard">Back to dashboard</a>
+                </nav>
+            </PortalPanel>
+        </aside>
+    </div>
+}
+
+@code {
+    private WorkspaceProfile? profile;
+    private int fileKey;
+
+    protected override Task OnInitializedAsync() => Reload();
+
+    private void ClearNotice() => Notice = null;
+
+    private Task Reload() => RunAsync(async () =>
+    {
+        Notice = null;
+        profile = await Gateway.GetProfileAsync();
+        fileKey++;
+    });
+
+    private Task Save() => RunAsync(async () =>
+    {
+        profile = await Gateway.SaveProfileAsync(profile!);
+        fileKey++;
+        Notice = "Workspace settings saved.";
+    });
+
+    private void Remove()
+    {
+        Notice = null;
+        profile!.LogoPng = null;
+        fileKey++;
+    }
+
+    private Task SelectLogo(InputFileChangeEventArgs e) => RunAsync(async () =>
+    {
+        Notice = null;
+        if (e.File.Size is 0 or > WorkspaceProfile.MaxBytes)
+            throw new WorkspaceOperationException(400, "Choose a PNG file up to 256 KB.");
+        await using var source = e.File.OpenReadStream(WorkspaceProfile.MaxBytes);
+        using var buffer = new MemoryStream();
+        await source.CopyToAsync(buffer);
+        profile!.LogoPng = buffer.ToArray();
+    });
+}

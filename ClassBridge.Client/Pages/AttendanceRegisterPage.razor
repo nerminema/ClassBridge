@@ -23,7 +23,7 @@ else
     <h1 class="h3 mb-1">@register.Title</h1>
     <p class="text-muted">
         @(register.GroupName ?? "All students") &middot;
-        @WorkspaceTime.ToLocal(register.StartsAtUtc).ToString("ddd dd MMM yyyy, HH:mm")
+        @WorkspaceTime.ToLocal(register.StartsAtUtc, register.ZoneId).ToString("ddd dd MMM yyyy, HH:mm") · @register.ZoneId
     </p>
 
     @if (!string.IsNullOrEmpty(error))
@@ -46,9 +46,11 @@ else
     }
     else
     {
+        @if (register.Level == AttendanceAccess.View) { <p role="status">View only. Contact your teacher to change attendance.</p> }
+        else if (register.Level == AttendanceAccess.Mark) { <p role="status">You can mark new entries. Saved entries are locked.</p> }
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
             <span class="text-muted">@rows.Count(r => r.Status is not null) of @rows.Count marked</span>
-            <button class="btn btn-sm btn-outline-success" @onclick="MarkAllPresent" disabled="@saving">
+            <button class="btn btn-sm btn-outline-success" @onclick="MarkAllPresent" disabled="@(saving || register.Level < AttendanceAccess.Mark)">
                 Mark all present
             </button>
         </div>
@@ -81,7 +83,7 @@ else
                                         <button type="button"
                                                 class="btn @(row.Status == current ? ActiveClass(current) : "btn-outline-secondary")"
                                                 @onclick="() => row.Status = current"
-                                                disabled="@saving">
+                                                disabled="@(saving || !Editable(row))">
                                             @current
                                         </button>
                                     }
@@ -93,7 +95,7 @@ else
                                        placeholder="Optional note"
                                        @bind="row.Note"
                                        @bind:event="oninput"
-                                       disabled="@saving" />
+                                       disabled="@(saving || !Editable(row))" />
                             </td>
                         </tr>
                     }
@@ -144,8 +146,11 @@ else
     private bool NeedsReason =>
         rows.Any(r => r.Original is not null && r.Status is not null && r.Status != r.Original);
 
+    private bool Editable(Row row) => register?.Level == AttendanceAccess.Correct ||
+        (register?.Level == AttendanceAccess.Mark && row.Original is null);
+
     private bool CanSave =>
-        rows.Any(r => r.Status is not null) &&
+        rows.Any(r => Editable(r) && r.Status is not null) &&
         (!NeedsReason || !string.IsNullOrWhiteSpace(reason));
 
     protected override async Task OnInitializedAsync()
@@ -206,7 +211,7 @@ else
             var request = new SaveAttendanceRequest
             {
                 Entries = rows
-                    .Where(r => r.Status is not null)
+                    .Where(r => Editable(r) && r.Status is not null)
                     .Select(r => new AttendanceEntry
                     {
                         StudentId = r.StudentId,

@@ -9,6 +9,7 @@
 <PageTitle>Attendance summary</PageTitle>
 
 <h1 class="h3 mb-3">Attendance summary</h1>
+<p class="text-muted">Date filters · @clock.ZoneId</p>
 
 <div class="card mb-3">
     <div class="card-body">
@@ -59,7 +60,7 @@ else
     <p class="text-muted">
         @summary.SessionCount sessions with attendance taken. Late counts as attended.
         Excused sessions are not included in the percentage.
-        Attendance below @AttendanceLimits.LowAttendancePercent.ToString("0")% is highlighted.
+        Alerts use each workspace’s threshold after three counted sessions.
     </p>
 
     <div class="table-responsive">
@@ -80,6 +81,7 @@ else
                     <tr class="@(row.IsLow ? "table-danger" : null)">
                         <td>
                             @row.StudentName
+                            <small class="d-block">@row.WorkspaceName · Alert below @(row.Threshold)%</small>
                             @if (!string.IsNullOrEmpty(row.StudentCode))
                             {
                                 <div class="small text-muted">@row.StudentCode</div>
@@ -111,6 +113,7 @@ else
 }
 
 @code {
+    private AttendanceClock clock = new();
     private List<GroupOption> groups = [];
     private AttendanceSummaryResponse? summary;
     private string groupId = string.Empty;
@@ -123,6 +126,7 @@ else
     {
         try
         {
+            clock = await Gateway.GetClockAsync();
             groups = await Gateway.GetGroupsAsync();
         }
         catch (Exception)
@@ -172,8 +176,8 @@ else
     private int? CurrentGroup() => int.TryParse(groupId, out var id) ? id : null;
 
     private DateTime? FromUtc() =>
-        fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
+        fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date, clock.ZoneId);
 
     private DateTime? ToUtc() =>
-        toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+        toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1), clock.ZoneId);
 }

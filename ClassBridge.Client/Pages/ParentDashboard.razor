@@ -19,6 +19,7 @@
         <div><span class="eyebrow">My family</span><h1>@Heading</h1></div>
         <button type="button" @onclick="Load" disabled="@loading">Refresh</button>
     </header>
+    @if (Report) { <p><a href="/family/reports" data-enhance-nav="false">Open reports published by teachers →</a></p> }
     @if (loading)
     {
         <p role="status">Loading your family's progress…</p>
@@ -40,7 +41,7 @@
         var child = children.FirstOrDefault(x => x.ProfileId == selected) ?? children[0];
         var data = child.Progress;
         var month = period.Length == 0 ? Month(data.ServerNowUtc) : period;
-        var sessions = child.Sessions.Where(s => !Report || Month(s.StartsAtUtc) == month).ToList();
+        var sessions = child.Sessions.Where(s => !Report || WorkspaceTime.ToLocal(s.StartsAtUtc, s.ZoneId).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) == month).ToList();
         var present = sessions.Count(s => s.Status == AttendanceStatus.Present);
         var late = sessions.Count(s => s.Status == AttendanceStatus.Late);
         var absent = sessions.Count(s => s.Status == AttendanceStatus.Absent);
@@ -115,9 +116,15 @@
             <a href="/parent/children"><PortalIcon Name="quiz"/><strong>@available</strong>Open quizzes</a>
             <a href="/parent/children"><PortalIcon Name="grades"/><strong>@StudentWorkText.Percent(average)</strong>Grade average</a>
         </div>
-        @if (counted >= AttendanceLimits.MinSessionsForAlert && rate < AttendanceLimits.LowAttendancePercent)
+        @foreach (var school in sessions.GroupBy(x => x.WorkspaceId))
         {
-            <p class="warn" role="status">Attendance is below @AttendanceLimits.LowAttendancePercent.ToString("0")%. @absent of @counted counted sessions missed.</p>
+            var rule = school.First();
+            var schoolAbsent = school.Count(x => x.Status == AttendanceStatus.Absent);
+            var total = school.Count(x => x.Status is AttendanceStatus.Present or AttendanceStatus.Late or AttendanceStatus.Absent);
+            @if (total >= AttendanceLimits.MinSessionsForAlert && (total - schoolAbsent) * 100m < rule.Threshold * (decimal)total)
+            {
+                <p class="warn" role="status">@rule.WorkspaceName · Attendance is below @(rule.Threshold)%. @schoolAbsent of @total counted sessions missed.</p>
+            }
         }
         @if (missed > 0 && view != "attendance")
         {
@@ -189,7 +196,7 @@
                 @if (sessions.Count == 0) { <p>No attendance recorded.</p> }
                 @foreach (var s in sessions.Take(Limit))
                 {
-                    <div class="entry"><div><b>@s.Title</b><small>@StudentWorkText.Date(s.StartsAtUtc)</small></div>
+                    <div class="entry"><div><b>@s.Title</b><small>@WorkspaceTime.Format(s.StartsAtUtc, s.ZoneId) · @s.ZoneId</small></div>
                         <span class="@(s.Status == AttendanceStatus.Absent ? "absent" : "")">@s.Status</span>
                     </div>
                 }

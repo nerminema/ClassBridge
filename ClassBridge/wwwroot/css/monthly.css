@@ -1,0 +1,8 @@
+main { max-width:1100px; overflow-wrap:anywhere }
+nav,form,.publication,.notice { margin-top:1.25rem }
+.notes { flex-basis:100% }
+textarea { font:inherit; border:1px solid #bbcbe0; padding:12px; border-radius:8px; resize:vertical; width:100% }
+.publication,.note,.notice { display:block; padding:16px; background:white; border-left:4px solid #3262cf; border-radius:6px }
+.notice { color:#07563f; border-color:#09825e }
+.note { white-space:pre-wrap }
+@media print { .screen { display:none } }
