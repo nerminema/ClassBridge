@@ -1,0 +1,141 @@
+using System.Security.Claims;
+using System.Reflection;
+using ClassBridge.Client.Contracts;
+using ParentDashboard = ClassBridge.Client.Pages.ParentDashboard;
+using ClassBridge.Client.Services;
+using ClassBridge.Data;
+using ClassBridge.Models;
+using ClassBridge.Services;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+static void Check(bool valid, string name)
+{
+    if (!valid) throw new Exception(name);
+    Console.WriteLine("PASS " + name);
+}
+
+static ClaimsPrincipal Account(string id, string role = "Parent") => new(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, id), new Claim(ClaimTypes.Role, role)], "Test"));
+
+var services = new ServiceCollection().AddLogging();
+services.AddDbContextFactory<ApplicationDbContext>(o => o.UseInMemoryDatabase("family"));
+var gateway = DispatchProxy.Create<IParentGateway, FamilyFake>();
+var fake = (FamilyFake)gateway;
+var nav = new TestNavigation();
+services.AddSingleton(gateway);
+var attendance = DispatchProxy.Create<IAttendanceGateway, AttendanceFake>();
+services.AddSingleton(attendance);
+services.AddSingleton<NavigationManager>(nav);
+await using var provider = services.BuildServiceProvider();
+var factory = provider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
+var service = new StudentProgressService(factory);
+await using var db = factory.CreateDbContext();
+db.Users.AddRange(new ApplicationUser { Id = "a" }, new ApplicationUser { Id = "b" });
+db.Workspaces.Add(new Workspace { Id = 1, Name = "School", OwnerUserId = "staff" });
+for (int i = 1; i <= 4; i++)
+{
+    db.Users.Add(new ApplicationUser { Id = $"child{i}", ParentUserId = i == 4 ? "b" : "a",
+        ParentLinkStatus = i == 3 ? ParentLinks.Pending : ParentLinks.Confirmed });
+    db.Students.Add(new Student { Id = i, WorkspaceId = 1, UserId = $"child{i}", FullName = $"Child {i}" });
+}
+var now = DateTime.UtcNow;
+db.Assignments.Add(new Assignment { Id = 1, WorkspaceId = 1, Title = "Science", MaxScore = 10,
+    IsPublished = true, DueAtUtc = now.AddDays(1) });
+db.HomeworkSubmissions.AddRange(
+    new HomeworkSubmission { WorkspaceId = 1, AssignmentId = 1, StudentId = 1,
+        SubmittedAtUtc = now, PublishedAtUtc = now, Score = 8, TeacherFeedback = "Well done" },
+    new HomeworkSubmission { WorkspaceId = 1, AssignmentId = 1, StudentId = 2,
+        SubmittedAtUtc = now, Score = 3, TeacherFeedback = "Private draft" });
+for (int id = 1; id <= 4; id++)
+{
+    db.ClassSessions.Add(new ClassSession { Id = id, WorkspaceId = 1, Title = $"Session {id}", StartsAtUtc = now,
+        Status = id == 4 ? SessionStatus.Cancelled : SessionStatus.Scheduled });
+    db.AttendanceRecords.Add(new AttendanceRecord { SessionId = id, WorkspaceId = 1, StudentId = 1,
+        Status = id == 1 ? AttendanceStatus.Absent : AttendanceStatus.Present });
+}
+await db.SaveChangesAsync();
+fake.Rows = await service.GetFamilyAsync(Account("a"));
+Check(fake.Rows.Count == 2 && fake.Rows.All(c => c.ProfileId < 3), "Only confirmed children of this parent");
+Check((await service.GetFamilyAsync(Account("b"))).Single().ProfileId == 4, "Independent families");
+Check(fake.Rows[0].Sessions.Count == 3 && fake.Rows[1].Sessions.Count == 0, "Attendance isolation and cancellations");
+Check(fake.Rows[0].Progress.Groups.Single().Grades.Single().Score == 8, "Published result");
+Check(fake.Rows[1].Progress.Groups.Single().Grades.Count == 0 &&
+      fake.Rows[1].Progress.Homework.Single().Score == null, "Unpublished grades hidden");
+try { await service.GetFamilyAsync(Account("a", "Student")); throw new Exception("Role check missing"); }
+catch (UnauthorizedAccessException) { Console.WriteLine("PASS Parent role required"); }
+
+async Task<string> Render(string path)
+{
+    nav.Go(path);
+    await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+    return await renderer.Dispatcher.InvokeAsync(async () =>
+        (await renderer.RenderComponentAsync<ParentDashboard>()).ToHtmlString());
+}
+
+foreach (var page in new[] { "dashboard", "children", "attendance", "reports" })
+{
+    var html = await Render(page);
+    Check(html.Contains("Child 1") && html.Contains("Child 2") && html.Contains("66.7%") &&
+        html.Contains("below 85%") && !html.Contains("Child 3") && !html.Contains("Private draft"), page);
+}
+(await db.Users.FindAsync("child1"))!.ParentLinkStatus = ParentLinks.Declined;
+await db.SaveChangesAsync();
+fake.Rows = await service.GetFamilyAsync(Account("a"));
+Check(fake.Rows.Single().ProfileId == 2, "Removed child excluded after refresh");
+fake.Rows = [];
+Check((await Render("dashboard")).Contains("No confirmed links"), "Empty family");
+
+async Task<string> AssistantPage()
+{
+    await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+    return await renderer.Dispatcher.InvokeAsync(async () =>
+        (await renderer.RenderComponentAsync<ClassBridge.Client.Pages.AssistantDashboard>()).ToHtmlString());
+}
+
+Check((await AssistantPage()).Contains("No active groups"), "Assistant without groups");
+((AttendanceFake)attendance).Groups = [new() { Id = 7, Name = "Science" }];
+var dashboard = await AssistantPage();
+Check(dashboard.Contains("/attendance/41") && !dashboard.Contains("/attendance/42") &&
+    !dashboard.Contains("/attendance/43"), "Only active sessions for selected group");
+Check(dashboard.Contains("Needs follow-up") && !dashboard.Contains("Too early") &&
+    !dashboard.Contains("At threshold"), "Attendance alert threshold and minimum sample");
+
+public class AttendanceFake : DispatchProxy
+{
+    public List<GroupOption> Groups { get; set; } = [];
+    protected override object Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        nameof(IAttendanceGateway.GetGroupsAsync) => Task.FromResult(Groups),
+        nameof(IAttendanceGateway.GetSessionsAsync) when args![2] is 7 =>
+            Task.FromResult(new List<AttendanceSessionItem>
+            {
+                new() { SessionId = 41, GroupId = 7, StartsAtUtc = DateTime.UtcNow },
+                new() { SessionId = 42, GroupId = 7, IsCancelled = true },
+                new() { SessionId = 43, GroupId = 8 }
+            }),
+        nameof(IAttendanceGateway.GetSummaryAsync) when args![0] is 7 =>
+            Task.FromResult(new AttendanceSummaryResponse { Rows = [
+                new() { StudentName = "Needs follow-up", Absent = 3, Percent = 0 },
+                new() { StudentName = "Too early", Absent = 2, Percent = 0 },
+                new() { StudentName = "At threshold", Present = 17, Absent = 3, Percent = 85 }
+            ] }),
+        _ => throw new NotSupportedException()
+    };
+}
+
+public class FamilyFake : DispatchProxy
+{
+    public List<FamilyChild> Rows { get; set; } = [];
+    protected override object Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == nameof(IParentGateway.GetFamilyAsync) ? Task.FromResult(Rows) : throw new NotSupportedException();
+}
+
+sealed class TestNavigation : NavigationManager
+{
+    public TestNavigation() => Initialize("https://localhost/", "https://localhost/parent/dashboard");
+    public void Go(string path) => Uri = BaseUri + "parent/" + path;
+}

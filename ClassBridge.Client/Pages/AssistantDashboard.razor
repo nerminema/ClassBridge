@@ -3,18 +3,122 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Roles = "Assistant")]
 
-@* In the Client project like every other portal page: the interactive router
-   only scans this assembly, so a page in the server project showed
-   "Not Found". *@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@inject IAttendanceGateway Attendance
 
 <PageTitle>Assistant dashboard - ClassBridge</PageTitle>
 <PortalPageHeader Title="Assistant dashboard" Section="Teaching"
-                  Description="The groups you help with and their attendance." />
+                  Description="Check the next seven days and follow up on attendance." />
 
-<PortalPanel Title="Quick actions" Description="Open a section.">
+<div class="tools">
+    @if (groups.Count > 0)
+    {
+        <label>Group
+            <select class="form-select" disabled="@busy" @bind="groupId" @bind:after="Load">
+                @foreach (var group in groups)
+                {
+                    <option value="@group.Id">@group.Name</option>
+                }
+            </select>
+        </label>
+    }
+    <button class="btn btn-outline-primary" disabled="@busy" @onclick="Load">Refresh</button>
+</div>
+@if (busy)
+{
+    <p role="status">Loading attendance…</p>
+}
+else if (error != null)
+{
+    <p role="alert">@error</p>
+}
+else if (groups.Count == 0)
+{
+    <p>No active groups yet. Ask your teacher to add you as an assistant.</p>
+}
+else
+{
+    <div class="overview">
+        <PortalPanel Title="Next seven days" Description="Starting today · Cairo time">
+            @if (sessions.Count == 0)
+            {
+                <p>No sessions scheduled for this group.</p>
+            }
+            @foreach (var item in sessions)
+            {
+                <a class="entry" href="/attendance/@item.SessionId">
+                    <span><strong>@item.Title</strong><small>@WorkspaceTime.Format(item.StartsAtUtc)</small></span>
+                    <span>@item.MarkedCount/@item.StudentCount marked ›</span>
+                </a>
+            }
+        </PortalPanel>
+        <PortalPanel Title="Attendance alerts" Description="Below 85% across at least three counted sessions">
+            @if (alerts.Count == 0)
+            {
+                <p>No attendance alerts for this group.</p>
+            }
+            @foreach (var row in alerts)
+            {
+                <div class="entry">
+                    <span>@row.StudentName <small>@row.Absent absent out of @row.CountedSessions</small></span>
+                    <strong class="text-danger">@(row.Percent?.ToString("0.##"))%</strong>
+                </div>
+            }
+            <a href="/attendance/summary">Full attendance summary</a>
+        </PortalPanel>
+    </div>
+}
+<PortalPanel Title="Quick actions">
     <div class="cb-quick-actions">
         <a href="/groups"><PortalIcon Name="groups" /> My groups</a>
         <a href="/attendance"><PortalIcon Name="attendance" /> Attendance</a>
+        <a href="/attendance/history">History &amp; corrections</a>
         <a href="/conversations"><PortalIcon Name="message" /> Messages</a>
     </div>
 </PortalPanel>
+
+@code {
+    private List<GroupOption> groups = [];
+    private List<AttendanceSessionItem> sessions = [];
+    private List<AttendanceSummaryRow> alerts = [];
+    private int groupId;
+    private bool busy;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        sessions.Clear();
+        alerts.Clear();
+        try
+        {
+            groups = await Attendance.GetGroupsAsync();
+            if (groups.Count == 0) return;
+            if (!groups.Any(g => g.Id == groupId)) groupId = groups[0].Id;
+
+            var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
+            var items = await Attendance.GetSessionsAsync(WorkspaceTime.ToUtc(today),
+                WorkspaceTime.ToUtc(today.AddDays(7)), groupId);
+            sessions = items.Where(s => !s.IsCancelled && s.GroupId == groupId)
+                .OrderBy(s => s.StartsAtUtc).ToList();
+            var summary = await Attendance.GetSummaryAsync(groupId, null, null);
+            alerts = summary.Rows.Where(r => r.IsLow).OrderBy(r => r.Percent).ToList();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            groups = [];
+            error = "No group access. Ask your teacher to check your assistant assignment.";
+        }
+        catch (Exception)
+        {
+            groups = [];
+            error = "Could not load attendance. Please refresh to try again.";
+        }
+        finally { busy = false; }
+    }
+}

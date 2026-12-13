@@ -95,7 +95,7 @@ public class LoginModel : PageModel
             return "/teacher/dashboard";
         }
 
-        if (Url.IsLocalUrl(ReturnUrl))
+        if (Url.IsLocalUrl(ReturnUrl) && ReturnUrl is not ("/" or "~/"))
         {
             return ReturnUrl!;
         }
