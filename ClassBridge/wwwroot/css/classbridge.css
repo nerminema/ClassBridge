@@ -41,7 +41,9 @@ body {
 .cb-shell button:disabled {
     cursor:not-allowed;
 }
-.cb-shell a,.cb-account-page a {
+/* :where() keeps the old specificity, and links styled as buttons keep
+   Bootstrap's button colors (white text on .btn-primary/.btn-success). */
+.cb-shell a:where(:not(.btn)),.cb-account-page a:where(:not(.btn)) {
     color:var(--cb-blue);
 }
 .cb-shell :focus-visible,.cb-account-page :focus-visible {
