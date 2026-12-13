@@ -2,9 +2,6 @@ using ClassBridge.Client.Services;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
-Console.WriteLine(
-    $"Google ClientId configured: " +
-    $"{!string.IsNullOrWhiteSpace(builder.Configuration["GoogleForms:ClientId"])}");
 
 // The layout checks for the Student role on every page; don't log each "no" to
 // the browser console. (WebAssembly ignores the Logging section in appsettings.)
