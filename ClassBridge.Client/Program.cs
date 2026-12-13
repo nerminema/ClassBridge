@@ -2,7 +2,13 @@ using ClassBridge.Client.Services;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
+Console.WriteLine(
+    $"Google ClientId configured: " +
+    $"{!string.IsNullOrWhiteSpace(builder.Configuration["GoogleForms:ClientId"])}");
 
+Console.WriteLine(
+    $"Google ClientSecret configured: " +
+    $"{!string.IsNullOrWhiteSpace(builder.Configuration["GoogleForms:ClientSecret"])}");
 builder.Services.AddAuthorizationCore();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthenticationStateDeserialization();
