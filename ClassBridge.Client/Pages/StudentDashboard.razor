@@ -1,21 +1,174 @@
 @page "/student/dashboard"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Students
 @using ClassBridge.Client.Components.Portal
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Roles = "Student")]
+@inject IStudentWorkGateway Work
+@inject IAttendanceGateway Attendance
 
-@* Lives in the Client project like every other portal page: the interactive
-   router only scans this assembly, so a page in the server project showed
-   "Not Found" here. *@
+<PageTitle>Student dashboard · ClassBridge</PageTitle>
+<div class="study">
+    <header>
+        <div><h1>Student dashboard</h1>
+            @if (data != null)
+            {
+                <small>@WorkspaceTime.ToLocal(data.ServerNowUtc).ToString("dddd, d MMMM yyyy") · Cairo time</small>
+            }
+        </div>
+        <button type="button" disabled="@loading" @onclick="Load">@(loading ? "Loading…" : "Refresh")</button>
+    </header>
+    @if (error)
+    {
+        <p role="alert" class="alert alert-warning">We couldn't load your work. Refresh to try again.</p>
+    }
+    @if (data != null)
+    {
+        var next = tasks.FirstOrDefault(t => !t.Upcoming);
+        var classes = data.Groups.Where(g => g.GroupId > 0).ToList();
+        var shown = tasks.Where(t => filter == "All" || t.Kind == filter).ToList();
+        <section class="spot">
+            <div>
+                <span class="kicker">@(next == null ? "My learning" : "Up next · " + next.Kind)</span>
+                <h2>@(next?.Title ?? "No work due right now")</h2>
+                @if (next != null)
+                {
+                    <p>@next.Group · @next.When @StudentWorkText.Date(next.Time)</p>
+                }
+                else
+                {
+                    <p>Check your groups for lessons, class updates and materials.</p>
+                }
+                <a href="@(next?.Url ?? "/student/groups")">@(next?.Action ?? "Explore groups") →</a>
+            </div>
+            <svg viewBox="0 0 240 156" aria-hidden="true">
+                <circle cx="125" cy="80" r="74" fill="#ffffff12"/>
+                <g transform="rotate(-9 122 83)">
+                    <rect x="48" y="38" width="152" height="92" rx="7" fill="#64ddca"/>
+                    <path d="M124 42 Q88 24 55 34 V119 Q90 109 124 126 Q156 109 193 119 V34 Q158 24 124 42" fill="#fff"/>
+                    <path d="M124 42 V125" stroke="#bdd4eb" stroke-width="3"/>
+                    <path d="M68 54h36 M68 67h41 M68 80h32 M68 93h40 M139 88h36 M139 100h28" stroke="#aec6e5" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M141 61l10 10 23-25" stroke="#008975" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <path d="M85 113v27l9-7 9 7v-26" fill="#ffc467"/>
+                </g>
+            </svg>
+        </section>
+        <nav class="metrics" aria-label="Learning summary">
+            <a href="/student/homework"><PortalIcon Name="homework" /><strong>@tasks.Count(t => t.Kind == "Homework")</strong>Homework to do</a>
+            <a href="/student/quizzes"><PortalIcon Name="quiz" /><strong>@tasks.Count(t => t.Kind == "Quizzes" && !t.Upcoming)</strong>Open quizzes</a>
+            <a href="/student/performance"><PortalIcon Name="grades" /><strong>@StudentWorkText.Percent(average)</strong>Grade average</a>
+            <a href="/attendance/summary" class="@(low ? "low" : "")"><PortalIcon Name="attendance" /><strong>@StudentWorkText.Percent(attendance)</strong>@(attendanceError ? "View attendance" : "Attendance")</a>
+        </nav>
+        @if (low)
+        {
+            <p class="notice">Attendance is below @AttendanceLimits.LowAttendancePercent.ToString("0")%. <a href="/attendance/summary">Review sessions</a></p>
+        }
+        <div class="columns">
+            <section class="panel">
+                <div class="rowline"><h2>My tasks</h2><small>Cairo time</small></div>
+                <div class="tabs" role="group" aria-label="Filter tasks">
+                    @foreach (var tab in new[] { "All", "Homework", "Quizzes" })
+                    {
+                        <button type="button" aria-pressed="@(filter == tab ? "true" : "false")" @onclick="() => filter = tab">@tab</button>
+                    }
+                </div>
+                @if (shown.Count == 0) { <p class="empty">No pending tasks in this view.</p> }
+                @foreach (var t in shown)
+                {
+                    <a class="item" href="@t.Url" @key="t.Url">
+                        <span class="icon @(t.Kind == "Homework" ? "" : "quiz")"><PortalIcon Name="@(t.Kind == "Homework" ? "homework" : "quiz")" /></span>
+                        <span class="details"><b>@t.Title</b><small>@t.Group</small><small class="@(t.Late ? "late" : "")">@t.When @StudentWorkText.Date(t.Time)</small></span>
+                        <span class="action">@t.Action →</span>
+                    </a>
+                }
+            </section>
+            <div class="side">
+                <section class="panel">
+                    <div class="rowline"><h2>My groups</h2><a href="/student/groups">View all</a></div>
+                    @if (classes.Count == 0) { <p class="empty">Use your teacher's invitation to join a group.</p> }
+                    @foreach (var group in classes.Take(4))
+                    {
+                        <a class="item" href="@($"/groups/{group.GroupId}/classroom")">
+                            <span class="details"><b>@group.GroupName</b><small>@(group.IsLocked ? "Locked · Check access" : "Lessons and materials")</small></span><span>→</span>
+                        </a>
+                    }
+                </section>
+                <section class="panel">
+                    <div class="rowline"><h2>Latest grades</h2><a href="/student/performance">View all</a></div>
+                    @if (grades.Count == 0) { <p class="empty">Published results will appear here.</p> }
+                    @foreach (var grade in grades.Take(4))
+                    {
+                        <a class="item" href="/student/performance"><span class="details"><b>@grade.Title</b><small>@grade.Type · @StudentWorkText.Score(grade.Score, grade.MaxScore)</small></span><strong>@StudentWorkText.Percent(grade.Percent)</strong></a>
+                    }
+                </section>
+            </div>
+        </div>
+    }
+    <nav class="links" aria-label="Quick links">
+        <a href="/student/groups">Groups and materials</a>
+        <a href="/student/homework">All homework</a>
+        <a href="/student/quizzes">All quizzes</a>
+        <a href="/notifications">Notifications</a>
+        <a href="/conversations">Messages</a>
+        <a href="/complaints">Complaints</a>
+    </nav>
+</div>
 
-<PageTitle>Student dashboard - ClassBridge</PageTitle>
-<PortalPageHeader Title="Student dashboard" Section="My learning"
-                  Description="Your groups, homework, quizzes and published results." />
+@code {
+    private sealed record StudyTask(string Title, string Group, string Kind, DateTime Time,
+        string When, string Action, string Url, bool Running = false, bool Upcoming = false, bool Late = false);
+    private List<StudyTask> tasks = [];
+    private List<StudentGradeItem> grades = [];
+    private StudentProgressResponse? data;
+    private decimal? average, attendance;
+    private bool loading, error, low, attendanceError;
+    private string filter = "All";
 
-<PortalPanel Title="Quick actions" Description="Open a section.">
-    <div class="cb-quick-actions">
-        <a href="/student/groups"><PortalIcon Name="groups" /> Groups and materials</a>
-        <a href="/student/homework"><PortalIcon Name="homework" /> My homework</a>
-        <a href="/student/quizzes"><PortalIcon Name="quiz" /> My quizzes</a>
-        <a href="/student/performance"><PortalIcon Name="grades" /> Grades and attendance</a>
-    </div>
-</PortalPanel>
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        if (loading) return;
+        loading = true;
+        error = attendanceError = low = false;
+        attendance = null;
+        try
+        {
+            data = await Work.GetProgressAsync();
+            grades = data.Groups.SelectMany(g => g.Grades).OrderByDescending(g => g.DateUtc).ToList();
+            average = grades.Count == 0 ? null : Math.Round(grades.Average(g => g.Percent), 1);
+            var homework = data.Homework.Where(h => !h.IsLocked &&
+                h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue)
+                .Select(h => new StudyTask(h.Title, h.GroupName, "Homework", h.DueAtUtc,
+                    h.Status == StudentWorkStatus.Overdue ? "Late · Due" : "Due", "Open",
+                    $"/student/homework/{h.Id}", Late: h.Status == StudentWorkStatus.Overdue));
+            var quizzes = data.Quizzes.Where(q => !q.IsLocked && (q.CanRetake ||
+                q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress or StudentWorkStatus.Upcoming))
+                .Select(q => {
+                    var upcoming = q.Status == StudentWorkStatus.Upcoming;
+                    var running = q.Status == StudentWorkStatus.InProgress;
+                    return new StudyTask(q.Title, q.GroupName, "Quizzes",
+                        upcoming ? q.AvailableFromUtc : q.AvailableUntilUtc, upcoming ? "Opens" : "Closes",
+                        running ? "Continue" : upcoming ? "Details" : q.CanRetake ? "Retake" : "Start",
+                        running && q.InProgressAttemptId is int id ? $"/student/attempts/{id}" : $"/student/quizzes/{q.Id}",
+                        running, upcoming);
+                });
+            tasks = homework.Concat(quizzes).OrderByDescending(t => t.Running)
+                .ThenBy(t => t.Upcoming).ThenBy(t => t.Time).ToList();
+        }
+        catch (Exception) { data = null; error = true; }
+        try
+        {
+            var rows = (await Attendance.GetSummaryAsync(null, null, null)).Rows;
+            int count = rows.Sum(r => r.CountedSessions);
+            if (count > 0)
+            {
+                attendance = Math.Round(100m * rows.Sum(r => r.Present + r.Late) / count, 1);
+                low = count >= AttendanceLimits.MinSessionsForAlert && attendance < AttendanceLimits.LowAttendancePercent;
+            }
+        }
+        catch (Exception) { attendanceError = true; }
+        finally { loading = false; }
+    }
+}
