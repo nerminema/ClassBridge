@@ -315,7 +315,7 @@ else if (_result is not null)
                 await NotificationGateway.MarkAsReadAsync(item.Id);
             }
 
-            Navigation.NavigateTo(item.LinkUrl!);
+            Navigation.NavigateTo(item.LinkUrl!, forceLoad: item.LinkUrl!.StartsWith("/family/reports", StringComparison.Ordinal));
         }
         catch (Exception exception)
         {

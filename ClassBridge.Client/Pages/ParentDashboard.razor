@@ -19,6 +19,7 @@
         <div><span class="eyebrow">My family</span><h1>@Heading</h1></div>
         <button type="button" @onclick="Load" disabled="@loading">Refresh</button>
     </header>
+    @if (Report) { <p><a href="/family/reports" data-enhance-nav="false">Open reports published by teachers →</a></p> }
     @if (loading)
     {
         <p role="status">Loading your family's progress…</p>

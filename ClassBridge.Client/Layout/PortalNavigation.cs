@@ -76,6 +76,7 @@ public static class PortalNavigation
         new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, Parent),
         new("My family", "Payments", "report", "/parent/payments", Parent, Parent),
         new("My family", "Monthly reports", "report", "/parent/reports", Parent, Parent),
+        new("My family", "Teacher reports", "report", "/family/reports", Parent, Parent, FullPageLoad: true),
 
         new("Communication", "Announcements", "announcement", "/announcements", Staff, Teacher),
         new("Communication", "Notifications", "notification", "/notifications", Everyone, Everyone),
@@ -84,7 +85,7 @@ public static class PortalNavigation
 
         new("Reports", "Academic reports", "report", "/reports/academic", Teacher, Teacher, FullPageLoad: true),
         new("Reports", "Attendance summary", "attendance", "/attendance/summary", Staff, Staff),
-        new("Reports", "Monthly report generator", "report", "/reports/monthly", Teacher, NotBuilt),
+        new("Reports", "Monthly report generator", "report", "/reports/monthly", Teacher, Teacher, FullPageLoad: true),
 
         new("Settings", "Notification preferences", "notification", "/notification-preferences", Everyone, Everyone),
         new("Settings", "Email delivery log", "message", "/notification-deliveries", Teacher, Teacher),

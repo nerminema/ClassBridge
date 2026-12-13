@@ -38,6 +38,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Announcement> Announcements => Set<Announcement>();
 
+    public DbSet<MonthlyPublication> MonthlyPublications => Set<MonthlyPublication>();
+
     public DbSet<Notification> Notifications => Set<Notification>();
 
     public DbSet<NotificationPreference> NotificationPreferences =>

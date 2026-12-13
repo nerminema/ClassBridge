@@ -1,0 +1,59 @@
+@page "/reports/monthly"
+@model ClassBridge.Pages.Reports.MonthlyModel
+@{ Layout = "/Pages/Shared/_MonthlyLayout.cshtml"; }
+<nav><a href="/teacher/dashboard">← Teacher dashboard</a><a href="/reports/academic">Academic reports</a></nav>
+<h1 class="screen">Monthly report generator</h1>
+@if (Model.Notice != null) { <p class="screen notice" role="status">@Model.Notice</p> }
+<div asp-validation-summary="All" class="screen attention" role="alert"></div>
+@if (!Model.Students.Any())
+{
+    <p class="empty">No active students. <a href="/students">Manage students</a></p>
+}
+else
+{
+    <form method="get" action="/reports/monthly">
+        <label>Student
+            <select asp-for="StudentId" required>
+                <option value="">Choose a student</option>
+                @foreach (var student in Model.Students) { <option value="@student.Id">@student.Name</option> }
+            </select>
+        </label>
+        <label>Month<input asp-for="Period" type="month" required /></label>
+        <button type="submit" class="primary">Preview report</button>
+    </form>
+}
+@if (Model.Preview is { } preview)
+{
+    <partial name="_MonthlySummary" model="preview.Report" />
+    @if (preview.Recipient == null)
+    {
+        <p class="screen attention">Publishing requires an active, confirmed parent. <a href="/parents/links">Review parent links</a></p>
+    }
+    else
+    {
+        <form method="post" data-enhance="false">
+            <input type="hidden" name="StudentId" value="@Model.StudentId" />
+            <input type="hidden" name="Period" value="@Model.Period" />
+            <input type="hidden" name="Token" value="@Model.Token" />
+            <label class="notes">Teacher note for @preview.Report.Student.Name
+                <textarea asp-for="Note" maxlength="1500" rows="4" placeholder="Progress and next steps"></textarea>
+                <small>Review the note before publishing. The preview and PDF include your draft.</small>
+            </label>
+            <div>Recipient · <strong>@preview.Recipient</strong>
+                <small>@(preview.Published ? "Replaces this month’s report." : "The report will appear in the parent portal.")</small>
+            </div>
+            <button class="primary" type="submit">@(preview.Published ? "Update and notify" : "Publish and notify")</button>
+        </form>
+        <script>
+            const note = document.getElementById('Note');
+            const section = document.getElementById('teacher-note');
+            function showDraft() {
+                section.hidden = !note.value.trim();
+                section.querySelector('.note').textContent = note.value.trim();
+            }
+            note.addEventListener('input', showDraft);
+            window.addEventListener('beforeprint', showDraft);
+            showDraft();
+        </script>
+    }
+}

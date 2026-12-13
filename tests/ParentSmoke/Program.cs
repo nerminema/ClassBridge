@@ -340,6 +340,35 @@ using (var book = new ClosedXML.Excel.XLWorkbook(file))
         book.Worksheet("Results").LastRowUsed()!.RowNumber() == 5, "Excel opens with filtered numeric results");
 }
 
+var month = new DateOnly(2026, 12, 1);
+db.Roles.Add(new Microsoft.AspNetCore.Identity.IdentityRole { Id = "parentRole", Name = AppRoles.Parent });
+db.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<string> { RoleId = "parentRole", UserId = "a" });
+var linkedChild = (await db.Users.FindAsync("child1"))!;
+linkedChild.ParentLinkStatus = ParentLinks.Confirmed;
+await db.SaveChangesAsync();
+var preview = await settings.PreviewMonthlyAsync(teacher, 1, month);
+Check(preview.Recipient != null && preview.Report.Student.Passed == 1 && preview.Report.Student.Failed == 1,
+    "December preview uses best quiz scores");
+await Rejected(() => settings.PreviewMonthlyAsync(helper, 1, month), 403, "Assistant cannot preview monthly report");
+await Rejected(() => settings.PreviewMonthlyAsync(Account("owner2","Teacher"), 1, month), 404, "Foreign profile rejected");
+await Rejected(() => settings.PublishMonthlyAsync(teacher, 3, month, preview.Token, ""), 409, "Pending link cannot receive publication");
+await Rejected(() => settings.PublishMonthlyAsync(teacher, 1, month, "stale", ""), 409, "Preview must match before publication");
+var receipt = await settings.PublishMonthlyAsync(teacher, 1, month, preview.Token, "  Keep going  ");
+var copy = (await settings.ParentPublicationsAsync(Account("a"), receipt.Id)).Single();
+Check(copy.Report.Note == "Keep going" && copy.Report.Student.Average == preview.Report.Student.Average,
+    "Parent receives reviewed grades and note");
+await Rejected(() => settings.ParentPublicationsAsync(Account("b"), receipt.Id), 404, "Other family cannot read publication");
+await Rejected(() => settings.ParentPublicationsAsync(learner, receipt.Id), 403, "Student cannot open parent publication");
+await Rejected(() => settings.PublishMonthlyAsync(teacher, 1, month, preview.Token, "again"), 409, "Replay blocked");
+var refreshed = await settings.PreviewMonthlyAsync(teacher, 1, month);
+await Rejected(() => settings.PublishMonthlyAsync(teacher, 1, month, refreshed.Token, "Keep going"), 409, "Identical report not republished");
+var corrected = await settings.PublishMonthlyAsync(teacher, 1, month, refreshed.Token, "Updated note");
+Check(corrected.Id == receipt.Id && (await settings.ParentPublicationsAsync(Account("a"), null)).Single().Report.Note == "Updated note",
+    "Correction replaces same-month publication");
+linkedChild.ParentLinkStatus = ParentLinks.Declined;
+await db.SaveChangesAsync();
+await Rejected(() => settings.ParentPublicationsAsync(Account("a"), receipt.Id), 404, "Revoking link blocks previously published report");
+
 public class StudentFake : DispatchProxy
 {
     public StudentProgressResponse Progress { get; set; } = null!;
