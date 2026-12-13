@@ -69,7 +69,8 @@ public static class PortalNavigation
             ["/groups", "/join", "/student/lessons"]),
         new("My learning", "My homework", "homework", "/student/homework", Student, Student),
         new("My learning", "My quizzes", "quiz", "/student/quizzes", Student, Student, ["/student/attempts"]),
-        new("My learning", "Grades and attendance", "grades", "/student/performance", Student, Student),
+        new("My learning", "My grades", "grades", "/student/performance", Student, Student),
+        new("My learning", "Attendance", "attendance", "/attendance/summary", Student, Student),
 
         new("My family", "Children and progress", "students", "/parent/children", Parent, Parent),
         new("My family", "Child attendance", "attendance", "/parent/attendance", Parent, Parent),

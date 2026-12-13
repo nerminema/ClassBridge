@@ -30,6 +30,8 @@ var nav = new TestNavigation();
 services.AddSingleton(gateway);
 var attendance = DispatchProxy.Create<IAttendanceGateway, AttendanceFake>();
 services.AddSingleton(attendance);
+var work = DispatchProxy.Create<IStudentWorkGateway, StudentFake>();
+services.AddSingleton(work);
 services.AddSingleton<NavigationManager>(nav);
 await using var provider = services.BuildServiceProvider();
 var factory = provider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
@@ -68,6 +70,21 @@ Check(fake.Rows[1].Progress.Groups.Single().Grades.Count == 0 &&
       fake.Rows[1].Progress.Homework.Single().Score == null, "Unpublished grades hidden");
 try { await service.GetFamilyAsync(Account("a", "Student")); throw new Exception("Role check missing"); }
 catch (UnauthorizedAccessException) { Console.WriteLine("PASS Parent role required"); }
+
+async Task<string> StudentPage(StudentProgressResponse progress)
+{
+    ((StudentFake)work).Progress = progress;
+    await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+    return await renderer.Dispatcher.InvokeAsync(async () =>
+        (await renderer.RenderComponentAsync<ClassBridge.Client.Pages.StudentDashboard>()).ToHtmlString());
+}
+
+var student = await StudentPage(fake.Rows[0].Progress);
+Check(student.Contains("Science") && student.Contains("80%") && student.Contains("66.7%") && student.Contains("below 85%"),
+    "Student dashboard shows published grade and low attendance");
+var other = await StudentPage(fake.Rows[1].Progress);
+Check(!other.Contains("Private draft") && !other.Contains("30%") && other.Contains("/attendance/summary"),
+    "Student dashboard excludes unpublished feedback and scores");
 
 async Task<string> Render(string path)
 {
@@ -190,6 +207,14 @@ Check(dashboard.Contains("/attendance/41") && !dashboard.Contains("/attendance/4
 Check(dashboard.Contains("Needs follow-up") && !dashboard.Contains("Too early") &&
     !dashboard.Contains("At threshold"), "Attendance alert threshold and minimum sample");
 
+public class StudentFake : DispatchProxy
+{
+    public StudentProgressResponse Progress { get; set; } = null!;
+    protected override object Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == nameof(IStudentWorkGateway.GetProgressAsync)
+            ? Task.FromResult(Progress) : throw new NotSupportedException();
+}
+
 public class AttendanceFake : DispatchProxy
 {
     public List<GroupOption> Groups { get; set; } = [];
@@ -203,6 +228,10 @@ public class AttendanceFake : DispatchProxy
                 new() { SessionId = 42, GroupId = 7, IsCancelled = true },
                 new() { SessionId = 43, GroupId = 8 }
             }),
+        nameof(IAttendanceGateway.GetSummaryAsync) when args![0] is null =>
+            Task.FromResult(new AttendanceSummaryResponse { Rows = [
+                new() { Present = 2, Absent = 1 }
+            ] }),
         nameof(IAttendanceGateway.GetSummaryAsync) when args![0] is 7 =>
             Task.FromResult(new AttendanceSummaryResponse { Rows = [
                 new() { StudentName = "Needs follow-up", Absent = 3, Percent = 0 },
