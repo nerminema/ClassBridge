@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using ClassBridge.Client.Services;
 
 namespace ClassBridge.Client.Contracts;
 
@@ -39,11 +40,14 @@ public sealed class SaveQuizRequest : IValidatableObject
     [StringLength(4000, ErrorMessage = "Description cannot exceed 4000 characters.")]
     public string Description { get; set; } = string.Empty;
 
-    public DateTime AvailableFromUtc { get; set; } =
-        DateTime.UtcNow.Date.AddDays(1);
+    // Midnight in Cairo, so the form shows 00:00 (UTC midnight shows as 02:00).
+    public DateTime AvailableFromUtc { get; set; } = CairoMidnight(daysAhead: 1);
 
-    public DateTime AvailableUntilUtc { get; set; } =
-        DateTime.UtcNow.Date.AddDays(8);
+    public DateTime AvailableUntilUtc { get; set; } = CairoMidnight(daysAhead: 8);
+
+    private static DateTime CairoMidnight(int daysAhead) =>
+        WorkspaceTime.ToUtc(
+            WorkspaceTime.ToLocal(DateTime.UtcNow).Date.AddDays(daysAhead));
 
     [Range(1, 600,
         ErrorMessage = "Duration must be between 1 and 600 minutes.")]

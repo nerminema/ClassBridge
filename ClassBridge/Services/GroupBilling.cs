@@ -18,7 +18,7 @@ public static class GroupBilling
         Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
             .ToLowerInvariant();
 
-    // The first renewal day (at 00:00 UTC) after the given moment, for a
+    // The first renewal day (at 00:00 in Cairo) after the given moment, for a
     // monthly group. A student who pays today is covered until then.
     public static DateTime NextRenewalAfter(DateTime fromUtc, int renewalDay) =>
         BillingCycle.PeriodEndAfter(BillingInterval.Monthly, renewalDay, fromUtc);

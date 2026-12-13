@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ClassBridge.Client.Services;
 
 namespace ClassBridge.Client.Contracts;
 
@@ -129,7 +130,8 @@ public static class BillingCycle
         interval == BillingInterval.Weekly ? 7 : GroupPricing.MaxRenewalDay;
 
     // The end of the paid period for a payment made at fromUtc: the next
-    // renewal day (00:00 UTC), plus the extra months of longer plans.
+    // renewal day (00:00 in Cairo, returned as UTC), plus the extra months of
+    // longer plans.
     public static DateTime PeriodEndAfter(
         BillingInterval interval,
         int renewalDay,
@@ -140,33 +142,38 @@ public static class BillingCycle
             return Forever;
         }
 
-        fromUtc = DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc);
+        // Work on the Cairo calendar and convert only the result: the UTC date
+        // is still the day before during the first hours of a Cairo day.
+        var from = WorkspaceTime.ToLocal(fromUtc);
 
         if (interval == BillingInterval.Weekly)
         {
             var weekday = Math.Clamp(renewalDay, 1, 7) % 7; // 7 -> Sunday (0)
-            var date = fromUtc.Date;
-            var ahead = (weekday - (int)date.DayOfWeek + 7) % 7;
-            var candidate = DateTime.SpecifyKind(date.AddDays(ahead), DateTimeKind.Utc);
-            return candidate > fromUtc ? candidate : candidate.AddDays(7);
+            var ahead = (weekday - (int)from.DayOfWeek + 7) % 7;
+            var candidate = from.Date.AddDays(ahead);
+            return WorkspaceTime.ToUtc(candidate > from ? candidate : candidate.AddDays(7));
         }
 
         var day = Math.Clamp(renewalDay, GroupPricing.MinRenewalDay, GroupPricing.MaxRenewalDay);
-        var next = new DateTime(fromUtc.Year, fromUtc.Month, day, 0, 0, 0, DateTimeKind.Utc);
+        var next = new DateTime(from.Year, from.Month, day);
 
-        if (next <= fromUtc)
+        if (next <= from)
         {
             next = next.AddMonths(1);
         }
 
-        return next.AddMonths(MonthsIn(interval) - 1);
+        return WorkspaceTime.ToUtc(next.AddMonths(MonthsIn(interval) - 1));
     }
 
     // The start of the cycle that ends at cycleEndUtc.
-    public static DateTime StartOf(BillingInterval interval, DateTime cycleEndUtc) =>
-        interval == BillingInterval.Weekly
-            ? cycleEndUtc.AddDays(-7)
-            : cycleEndUtc.AddMonths(-MonthsIn(interval));
+    public static DateTime StartOf(BillingInterval interval, DateTime cycleEndUtc)
+    {
+        var end = WorkspaceTime.ToLocal(cycleEndUtc);
+
+        return WorkspaceTime.ToUtc(interval == BillingInterval.Weekly
+            ? end.AddDays(-7)
+            : end.AddMonths(-MonthsIn(interval)));
+    }
 
     public static DateTime StartOf(DateTime cycleEndUtc) =>
         StartOf(BillingInterval.Monthly, cycleEndUtc);

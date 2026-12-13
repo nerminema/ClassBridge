@@ -535,6 +535,11 @@ body {
     border-collapse:collapse;
     text-align:left;
 }
+/* Bootstrap's -1px margin makes the table 1px taller than its wrapper, which
+   shows a scrollbar even with one row. */
+.cb-table caption.visually-hidden {
+    margin:0!important;
+}
 .cb-table th {
     font-size:10.5px;
     color:#75849a;

@@ -21,7 +21,6 @@
         <div class="col-12 col-sm-6">
             <label class="form-label" for="subject-name">Name</label>
             <InputText id="subject-name" class="form-control" maxlength="100" placeholder="e.g. Mathematics" @bind-Value="_form.Name" />
-            <ValidationMessage For="() => _form.Name" class="text-danger small" />
         </div>
         <div class="col-6 col-sm-3">
             <label class="form-label" for="subject-code">Code (optional)</label>
@@ -32,6 +31,8 @@
             @if (_editingId is not null)
             { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="CancelEdit">Cancel</button> }
         </div>
+        @* On its own row, so an error doesn't push the fields out of line. *@
+        <div class="col-12"><ValidationSummary class="text-danger small mb-0" /></div>
     </EditForm>
 </PortalPanel>
 
