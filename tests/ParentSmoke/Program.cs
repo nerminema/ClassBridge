@@ -86,6 +86,27 @@ foreach (var page in new[] { "dashboard", "children", "attendance", "reports" })
 await db.SaveChangesAsync();
 fake.Rows = await service.GetFamilyAsync(Account("a"));
 Check(fake.Rows.Single().ProfileId == 2, "Removed child excluded after refresh");
+
+// Self-registered children: accepted by the parent, but no student profile yet.
+db.Users.AddRange(
+    new ApplicationUser { Id = "c" },
+    new ApplicationUser { Id = "new1", FullName = "New One", ParentUserId = "c", ParentLinkStatus = ParentLinks.Confirmed, CreatedAtUtc = now },
+    new ApplicationUser { Id = "new2", FullName = "New Two", ParentUserId = "c", ParentLinkStatus = ParentLinks.Confirmed, CreatedAtUtc = now.AddMinutes(1) },
+    new ApplicationUser { Id = "new3", FullName = "Still Pending", ParentUserId = "c", ParentLinkStatus = ParentLinks.Pending, CreatedAtUtc = now });
+await db.SaveChangesAsync();
+fake.Rows = await service.GetFamilyAsync(Account("c"));
+Check(fake.Rows.Select(c => c.Name).SequenceEqual(["New One", "New Two"]) &&
+      fake.Rows.Select(c => c.ProfileId).SequenceEqual([-1, -2]), "Confirmed children without a profile are listed, pending are not");
+foreach (var page in new[] { "dashboard", "children", "attendance", "reports" })
+{
+    var html = await Render(page);
+    Check(html.Contains("Not in a group yet") && html.Contains("New Two") && !html.Contains("No confirmed links") &&
+        !html.Contains("#-1") && !html.Contains("No homework to show"), "No profile: " + page);
+}
+db.Students.Add(new Student { Id = 9, WorkspaceId = 1, UserId = "new2", FullName = "New Two" });
+await db.SaveChangesAsync();
+fake.Rows = await service.GetFamilyAsync(Account("c"));
+Check(fake.Rows.Select(c => c.ProfileId).SequenceEqual([9, -1]), "Child with a profile shows real progress, the other stays listed");
 fake.Rows = [];
 Check((await Render("dashboard")).Contains("No confirmed links"), "Empty family");
 

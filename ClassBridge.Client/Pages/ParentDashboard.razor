@@ -29,7 +29,7 @@
     {
         <section class="box">
             <h2>No confirmed links yet</h2>
-            <p>Ask your child's teacher to confirm your parent link. Once confirmed, refresh this page.</p>
+            <p>Accept your child's request on <a href="/account/profile" data-enhance-nav="false">your profile</a>, or ask their teacher to confirm your parent link. Then refresh this page.</p>
             <a href="/conversations">Open messages →</a>
         </section>
     }
@@ -59,7 +59,7 @@
                 <select id="childPicker" @bind="selected">
                     @foreach (var c in children)
                     {
-                        <option value="@c.ProfileId">@c.Name · #@c.ProfileId</option>
+                        <option value="@c.ProfileId">@c.Name@(c.ProfileId > 0 ? $" · #{c.ProfileId}" : "")</option>
                     }
                 </select>
             </div>
@@ -80,6 +80,15 @@
                 <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text</a>
             }
         </nav>
+        @if (child.ProfileId < 0)
+        {
+            <section class="box">
+                <h2>Not in a group yet</h2>
+                <p>You are linked to @child.Name. Homework, quizzes, grades and attendance will show here once they join a group or a teacher adds them to a class.</p>
+            </section>
+        }
+        else
+        {
         @if (Report)
         {
             <p class="note">Cairo time · Homework by due date, quizzes by closing date and attendance by session date. Results use the homework publication date or best quiz attempt date.</p>
@@ -156,6 +165,7 @@
                 <small>Late counts as attended. Excused sessions are excluded.</small>
             </section>
         </div>
+        }
     }
     <footer>
         <a href="/conversations">Messages</a>

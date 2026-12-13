@@ -34,7 +34,6 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                               where !s.IsArchived
                               orderby s.FullName, s.Id
                               select new { child.Id, s.FullName, ProfileId = s.Id }).ToListAsync();
-        if (profiles.Count == 0) return [];
         var ids = profiles.Select(x => x.ProfileId).ToList();
         var records = await (from r in db.AttendanceRecords.AsNoTracking()
                              join session in db.ClassSessions.AsNoTracking() on r.SessionId equals session.Id
@@ -52,6 +51,20 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             var sessions = records.Where(r => childIds.Contains(r.StudentId))
                 .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status)).ToList();
             family.Add(new FamilyChild(child.First().FullName, child.First().ProfileId, progress, sessions));
+        }
+
+        // A child who registered on their own has no student profile until they
+        // join a group or a teacher adds them. The link still counts, so list
+        // them (with placeholder ids) instead of "No confirmed links yet".
+        var withProfile = profiles.Select(x => x.Id).ToHashSet();
+        var accounts = await linked.OrderBy(u => u.CreatedAtUtc).ThenBy(u => u.Id)
+            .Select(u => new { u.Id, u.FullName }).ToListAsync();
+        var placeholder = 0;
+        foreach (var account in accounts.Where(u => !withProfile.Contains(u.Id)))
+        {
+            family.Add(new FamilyChild(
+                string.IsNullOrWhiteSpace(account.FullName) ? "Student" : account.FullName,
+                --placeholder, new StudentProgressResponse { ServerNowUtc = DateTime.UtcNow }, []));
         }
         return family;
     }
