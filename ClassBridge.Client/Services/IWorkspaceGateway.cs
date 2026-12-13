@@ -5,6 +5,9 @@ namespace ClassBridge.Client.Services;
 // Teacher-only workspace screens. Errors arrive as WorkspaceOperationException.
 public interface IWorkspaceGateway
 {
+    Task<WorkspaceProfile> GetProfileAsync();
+    Task<WorkspaceProfile> SaveProfileAsync(WorkspaceProfile profile);
+
     Task<List<SubjectItem>> GetSubjectsAsync(bool includeArchived);
     Task<SubjectItem> SaveSubjectAsync(int? id, SaveSubjectRequest request);
     Task SetSubjectArchivedAsync(int id, bool archived);

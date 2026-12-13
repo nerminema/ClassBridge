@@ -15,6 +15,16 @@ namespace ClassBridge.Controllers;
 [TypeFilter(typeof(WorkspaceOperationExceptionFilter))]
 public sealed class WorkspaceController(WorkspaceService workspace) : ControllerBase
 {
+    [HttpGet("profile")]
+    public async Task<ActionResult<WorkspaceProfile>> GetProfile() =>
+        Ok(await workspace.GetProfileAsync(User));
+
+    [HttpPut("profile")]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(400_000)]
+    public async Task<ActionResult<WorkspaceProfile>> SaveProfile([FromBody] WorkspaceProfile profile) =>
+        Ok(await workspace.SaveProfileAsync(User, profile));
+
     // ---------------------------------------------------------- subjects
 
     [HttpGet("subjects")]

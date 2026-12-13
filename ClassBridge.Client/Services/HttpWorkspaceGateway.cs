@@ -7,6 +7,12 @@ namespace ClassBridge.Client.Services;
 
 public sealed class HttpWorkspaceGateway(HttpClient http) : IWorkspaceGateway
 {
+    public Task<WorkspaceProfile> GetProfileAsync() =>
+        SendAsync<WorkspaceProfile>(HttpMethod.Get, "api/workspace/profile");
+
+    public Task<WorkspaceProfile> SaveProfileAsync(WorkspaceProfile profile) =>
+        SendAsync<WorkspaceProfile>(HttpMethod.Put, "api/workspace/profile", profile);
+
     public Task<List<SubjectItem>> GetSubjectsAsync(bool includeArchived) =>
         SendAsync<List<SubjectItem>>(HttpMethod.Get, $"api/workspace/subjects?includeArchived={Bool(includeArchived)}");
 

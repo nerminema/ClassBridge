@@ -90,7 +90,7 @@ public static class PortalNavigation
         new("Settings", "Email settings", "settings", "/settings/email", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Audit log", "approval", "/audit", Teacher, Teacher),
         new("Settings", "Archived records", "report", "/archive", Teacher, Teacher),
-        new("Settings", "Workspace settings", "settings", "/settings", Teacher, NotBuilt),
+        new("Settings", "Workspace settings", "settings", "/settings", Teacher, Teacher),
     ];
 
     public static IEnumerable<PortalNavigationItem> ForUser(ClaimsPrincipal user) =>

@@ -20,6 +20,57 @@ public sealed class WorkspaceService(
     public const int AuditPageSize = 50;
     public const int ArchivePageSize = 30;
 
+    private static WorkspaceProfile Profile(Workspace w) => new()
+    {
+        Id = w.Id, Name = w.Name, ContactEmail = w.ContactEmail, ContactPhone = w.ContactPhone,
+        Address = w.Address, LogoPng = w.LogoPng, Version = w.SettingsVersion
+    };
+
+    public async Task<WorkspaceProfile> GetProfileAsync(ClaimsPrincipal user)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var id = await GetWorkspaceIdAsync(db, user);
+        return Profile(await db.Workspaces.AsNoTracking().SingleAsync(w => w.Id == id));
+    }
+
+    public async Task<WorkspaceProfile> SaveProfileAsync(ClaimsPrincipal user, WorkspaceProfile input)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var id = await GetWorkspaceIdAsync(db, user);
+        const string conflict = "Workspace settings changed. Reload before saving again.";
+        if (input.Id != id) throw Error(409, conflict);
+        var w = await db.Workspaces.SingleAsync(x => x.Id == id);
+        if (w.SettingsVersion != input.Version) throw Error(409, conflict);
+
+        static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        input.Name = input.Name?.Trim() ?? "";
+        input.ContactEmail = Clean(input.ContactEmail);
+        input.ContactPhone = Clean(input.ContactPhone);
+        input.Address = Clean(input.Address);
+        Validate(input);
+        if (input.LogoPng is { } logo && !HasPngHeader(logo))
+            throw Error(400, "Choose a PNG logo up to 1024 × 1024 pixels and 256 KB.");
+
+        w.Name = input.Name;
+        w.Address = input.Address;
+        w.ContactPhone = input.ContactPhone;
+        w.ContactEmail = input.ContactEmail;
+        w.LogoPng = input.LogoPng;
+        w.SettingsVersion = Guid.NewGuid();
+        WorkspaceAudit.Add(db, id, user, "workspace.update", "Workspace", Id(id), w.Name);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateConcurrencyException) { throw Error(409, conflict); }
+        return Profile(w);
+    }
+
+    private static bool HasPngHeader(byte[] bytes) =>
+        bytes.Length >= 45 &&
+        bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+        bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) is > 0 and <= 1024 &&
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is > 0 and <= 1024 &&
+        bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8);
+
     // ============================================================ subjects
 
     public async Task<List<SubjectItem>> GetSubjectsAsync(ClaimsPrincipal user, bool includeArchived)

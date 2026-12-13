@@ -9,6 +9,7 @@
 @inject IAssignmentGateway Assignments
 @inject IQuizGateway Quizzes
 @inject IStudentGateway Students
+@inject IWorkspaceGateway Workspace
 
 <PageTitle>@Title · ClassBridge</PageTitle>
 <div class="teacher">
@@ -18,6 +19,16 @@
                 @(AssessmentsOnly ? "← Teacher dashboard" : "Teaching workspace")
             </a>
             <h1>@Title</h1>
+            @if (!AssessmentsOnly)
+            {
+                <a href="/settings" title="Workspace settings">
+                    @if (profile?.LogoPng is { } logo)
+                    {
+                        <img width="36" height="36" style="object-fit:contain" alt="" src="data:image/png;base64,@Convert.ToBase64String(logo)" />
+                    }
+                    @(profile?.Name ?? "Workspace settings") · Settings
+                </a>
+            }
         </div>
         <div class="actions">
             <a class="primary" href="/assignments/new">+ New assignment</a>
@@ -100,6 +111,7 @@
 </div>
 
 @code {
+    private WorkspaceProfile? profile;
     private bool AssessmentsOnly => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').EndsWith("/teacher/assessments", StringComparison.OrdinalIgnoreCase);
     private string Title => AssessmentsOnly ? "Assessments" : "Teacher dashboard";
     private int Limit => AssessmentsOnly ? 10 : 3;
@@ -128,6 +140,8 @@
         catch (Exception) { tests = null; failed = true; }
         if (!AssessmentsOnly)
         {
+            try { profile = await Workspace.GetProfileAsync(); }
+            catch (Exception) { profile = null; failed = true; }
             try { studentCount = (await Students.GetStudentsAsync(null)).TotalCount; }
             catch (Exception) { studentCount = null; failed = true; }
         }

@@ -142,6 +142,40 @@ Check(dashboard.Contains("/attendance/41") && !dashboard.Contains("/attendance/4
 Check(dashboard.Contains("Needs follow-up") && !dashboard.Contains("Too early") &&
     !dashboard.Contains("At threshold"), "Attendance alert threshold and minimum sample");
 
+var settings = new WorkspaceService(factory, new GroupService(factory));
+db.WorkspaceMembers.Add(new WorkspaceMember { WorkspaceId = 1, UserId = "staff" });
+db.Workspaces.Add(new Workspace { Id = 2, Name = "Other school", OwnerUserId = "owner2" });
+db.WorkspaceMembers.Add(new WorkspaceMember { WorkspaceId = 2, UserId = "owner2" });
+await db.SaveChangesAsync();
+var teacher = Account("staff", "Teacher");
+var edit = await settings.GetProfileAsync(teacher);
+var stale = await settings.GetProfileAsync(teacher);
+edit.Name = "  Alexandria School  ";
+edit.ContactEmail = "school@example.org";
+edit.LogoPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+var saved = await settings.SaveProfileAsync(teacher, edit);
+var stored = await settings.GetProfileAsync(teacher);
+Check(stored.Name == "Alexandria School" && stored.ContactEmail == edit.ContactEmail &&
+    stored.LogoPng!.SequenceEqual(edit.LogoPng), "Workspace profile and logo persist");
+async Task Rejected(Func<Task> action, int code, string label)
+{
+    try { await action(); throw new Exception(label); }
+    catch (WorkspaceOperationException ex) when (ex.StatusCode == code) { Check(true, label); }
+}
+await Rejected(() => settings.GetProfileAsync(Account("staff", "Assistant")), 403, "Assistant cannot read settings");
+await Rejected(() => settings.SaveProfileAsync(Account("owner2", "Teacher"), saved), 409, "Cross-workspace update blocked");
+await Rejected(() => settings.SaveProfileAsync(teacher, stale), 409, "Stale edit blocked");
+saved.LogoPng = [1, 2];
+await Rejected(() => settings.SaveProfileAsync(teacher, saved), 400, "Invalid logo blocked");
+saved.LogoPng = null;
+saved.Name = " ";
+await Rejected(() => settings.SaveProfileAsync(teacher, saved), 400, "Blank name blocked");
+saved.Name = stored.Name;
+await settings.SaveProfileAsync(teacher, saved);
+Check((await settings.GetProfileAsync(teacher)).LogoPng == null &&
+    await db.WorkspaceAuditEntries.CountAsync(a => a.Action == "workspace.update") == 2,
+    "Logo removed and only successful saves audited");
+
 public class StudentFake : DispatchProxy
 {
     public StudentProgressResponse Progress { get; set; } = null!;
