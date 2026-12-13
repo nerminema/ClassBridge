@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace ClassBridge.Services;
 
 internal sealed class GoogleFormsSync(
-    IDbContextFactory<ApplicationDbContext> factory, FormsReader reader,
+    IDbContextFactory<ApplicationDbContext> factory, FormsReader legacyReader, TeacherGoogle google,
     IConfiguration configuration, ILogger<GoogleFormsSync> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -16,31 +16,60 @@ internal sealed class GoogleFormsSync(
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
         do
         {
-            foreach (var entry in configuration.GetSection("GoogleForms:Assignments").GetChildren())
+            try { await Poll(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception error)
             {
-                if (!int.TryParse(entry.Key, out var id) || id <= 0 ||
-                    entry.Value is not string formId || !Regex.IsMatch(formId, @"\A[A-Za-z0-9_-]{1,256}\z"))
-                {
-                    log.LogWarning("Google Forms mapping invalid. Use assignment ID and editor form ID.");
-                    continue;
-                }
-                try { await Sync(id, formId, ct); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception error)
-                {
-                    log.LogWarning("Google Forms assignment {Id} failed ({Type}, HTTP {Status}). Retrying next cycle.",
-                        id, error.GetType().Name, (error as HttpRequestException)?.StatusCode);
-                }
+                log.LogWarning("Cannot load Forms assignments ({Type}). Retrying next cycle.", error.GetType().Name);
             }
         } while (await timer.WaitForNextTickAsync(ct));
     }
 
-    private async Task Sync(int id, string formId, CancellationToken ct)
+    internal async Task Poll(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var jobs = await db.Assignments.AsNoTracking()
+            .Where(a => a.GoogleFormId != null && a.GoogleTeacherId != null && a.IsPublished && !a.IsArchived &&
+                a.Workspace.IsActive && a.Workspace.OwnerUserId == a.GoogleTeacherId &&
+                a.Workspace.Members.Any(m => m.UserId == a.GoogleTeacherId && m.IsActive))
+            .Select(a => new { a.Id, a.GoogleFormId, a.GoogleTeacherId }).ToListAsync(ct);
+        var connections = new Dictionary<string, (FormsReader Reader, Guid Version)>();
+        foreach (var job in jobs)
+            await Run(job.Id, job.GoogleFormId!, job.GoogleTeacherId);
+        foreach (var entry in configuration.GetSection("GoogleForms:Assignments").GetChildren())
+            if (int.TryParse(entry.Key, out var id) && id > 0 && entry.Value is string value)
+                await Run(id, value, null);
+
+        async Task Run(int id, string formId, string? teacher)
+        {
+            if (!Regex.IsMatch(formId, @"\A[A-Za-z0-9_-]{1,256}\z")) return;
+            try
+            {
+                if (teacher == null)
+                    await Sync(id, formId, legacyReader, null, null, ct);
+                else
+                {
+                    if (!connections.TryGetValue(teacher, out var link))
+                        connections[teacher] = link = await google.Open(teacher, ct);
+                    await Sync(id, formId, link.Reader, teacher, link.Version, ct);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception error)
+            {
+                log.LogWarning("Google Forms assignment {Id} failed ({Type}, HTTP {Status}). Retrying next cycle.",
+                    id, error.GetType().Name, (error as HttpRequestException)?.StatusCode);
+            }
+        }
+    }
+
+    private async Task Sync(int id, string formId, FormsReader reader, string? teacher, Guid? version, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         var assignment = await db.Assignments.AsNoTracking()
             .SingleOrDefaultAsync(a => a.Id == id && a.IsPublished && !a.IsArchived, ct);
-        if (assignment is null) return;
+        if (assignment is null || assignment.GoogleTeacherId != teacher ||
+            (teacher != null && assignment.GoogleFormId != formId)) return;
 
         var form = await reader.GetForm(formId, ct);
         if (form.Settings?.EmailCollectionType != "VERIFIED" ||
@@ -69,7 +98,7 @@ internal sealed class GoogleFormsSync(
                 if (score is decimal earned && response.LastSubmittedTime.UtcDateTime > assignment.DueAtUtc)
                     score = Math.Min(earned, Math.Round(assignment.MaxScore * (100 - assignment.LatePenaltyPercent) / 100, 2));
                 var result = await Save(assignment, group.Key.ToUpperInvariant(), formId + ":" + response.ResponseId,
-                    response.LastSubmittedTime.UtcDateTime, text, score, ct);
+                    response.LastSubmittedTime.UtcDateTime, text, score, version, ct);
                 if (result > 0) changed++;
                 if (result < 0) skipped++;
             }
@@ -81,7 +110,7 @@ internal sealed class GoogleFormsSync(
     }
 
     private async Task<int> Save(Assignment source, string email, string key, DateTime submitted,
-        string text, decimal? score, CancellationToken ct)
+        string text, decimal? score, Guid? version, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
@@ -90,6 +119,14 @@ internal sealed class GoogleFormsSync(
             a.DueAtUtc != source.DueAtUtc || a.LatePenaltyPercent != source.LatePenaltyPercent ||
             a.MaxScore != source.MaxScore || a.GroupId != source.GroupId || a.WorkspaceId != source.WorkspaceId ||
             (submitted > a.DueAtUtc && !a.AllowLateSubmissions)) return -1;
+
+        if (a.GoogleTeacherId != source.GoogleTeacherId || a.GoogleFormId != source.GoogleFormId) return -1;
+        if (a.GoogleTeacherId != null &&
+            (!await db.TeacherGoogleConnections.AnyAsync(c => c.TeacherId == a.GoogleTeacherId &&
+                c.Version == version && !c.Teacher.IsDisabled, ct) ||
+             !await db.Workspaces.AnyAsync(w => w.Id == a.WorkspaceId && w.IsActive &&
+                w.OwnerUserId == a.GoogleTeacherId && w.Members.Any(m => m.UserId == a.GoogleTeacherId && m.IsActive), ct)))
+            return -1;
 
         var students = await (from s in db.Students
                               join u in db.Users on s.UserId equals u.Id

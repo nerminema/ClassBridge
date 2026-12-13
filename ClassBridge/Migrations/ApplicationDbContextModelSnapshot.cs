@@ -17,7 +17,7 @@ namespace ClassBridge.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -152,6 +152,27 @@ namespace ClassBridge.Migrations
                         .IsUnique();
 
                     b.ToTable("StoredFiles", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Data.TeacherGoogleConnection", b =>
+                {
+                    b.Property<string>("TeacherId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ProtectedRefreshToken")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TeacherId");
+
+                    b.ToTable("TeacherGoogleConnections");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.AcademicTerm", b =>
@@ -305,6 +326,12 @@ namespace ClassBridge.Migrations
 
                     b.Property<DateTime>("DueAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("GoogleFormId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GoogleTeacherId")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("GroupId")
                         .HasColumnType("int");
@@ -2030,6 +2057,17 @@ namespace ClassBridge.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Data.TeacherGoogleConnection", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Teacher");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.AcademicTerm", b =>

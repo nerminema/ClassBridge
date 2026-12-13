@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="FormsSmoke" />
     <ProjectReference Include="..\ClassBridge.Client\ClassBridge.Client.csproj" />
     <PackageReference Include="Google.Apis.Auth" Version="1.70.0" />
     <PackageReference Include="MailKit" Version="5.0.0" />

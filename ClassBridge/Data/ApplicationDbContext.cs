@@ -46,6 +46,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<NotificationDelivery> NotificationDeliveries =>
         Set<NotificationDelivery>();
 
+    public DbSet<TeacherGoogleConnection> TeacherGoogleConnections => Set<TeacherGoogleConnection>();
     public DbSet<Assignment> Assignments => Set<Assignment>();
 
     public DbSet<HomeworkSubmission> HomeworkSubmissions =>

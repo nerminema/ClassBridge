@@ -86,6 +86,7 @@ public static class PortalNavigation
 
         new("Settings", "Notification preferences", "notification", "/notification-preferences", Everyone, Everyone),
         new("Settings", "Email delivery log", "message", "/notification-deliveries", Teacher, Teacher),
+        new("Settings", "Google Forms", "quiz", "/settings/google-forms", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Email settings", "settings", "/settings/email", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Audit log", "approval", "/audit", Teacher, Teacher),
         new("Settings", "Archived records", "report", "/archive", Teacher, Teacher),

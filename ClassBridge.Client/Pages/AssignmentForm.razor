@@ -75,14 +75,25 @@ else
         </div>
 
         <div class="mb-3">
-            <label for="formUrl" class="form-label">Google Form (optional)</label>
-            <input id="formUrl" class="form-control" type="url" maxlength="4000"
-                   placeholder="https://docs.google.com/forms/d/e/.../viewform"
-                   @bind="_formUrl" @bind:event="oninput" />
-            <div class="form-text">Publish the form and paste the responder link. Use the full link for inline display. Automatic import requires a full link and server setup.</div>
-            @if (AssignmentGoogleForm.IsValid(_formUrl.Trim()))
+            <label for="editorUrl" class="form-label">Google Forms · Automatic sync</label>
+            <input id="editorUrl" class="form-control" type="url" maxlength="2048"
+                   placeholder="https://docs.google.com/forms/d/.../edit"
+                   @bind="_model.GoogleEditorUrl" @bind:event="oninput" />
+            <div class="form-text">
+                <a href="/settings/google-forms" target="_blank" rel="noopener" data-enhance-nav="false">Connect with Google</a>
+                once, then paste the editor link. Students receive only the responder link.
+                Use verified emails and publish the form before sharing.
+            </div>
+            @if (string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
             {
-                <a href="@(_formUrl.Trim())" target="_blank" rel="noopener noreferrer">Preview Google Form ↗</a>
+                <label for="formUrl" class="form-label mt-3">Responder link only (optional)</label>
+                <input id="formUrl" class="form-control" type="url" maxlength="4000"
+                       placeholder="https://docs.google.com/forms/d/e/.../viewform"
+                       @bind="_formUrl" @bind:event="oninput" />
+                @if (AssignmentGoogleForm.IsValid(_formUrl.Trim()))
+                {
+                    <a href="@(_formUrl.Trim())" target="_blank" rel="noopener noreferrer">Preview Google Form ↗</a>
+                }
             }
         </div>
 
@@ -230,6 +241,7 @@ else
                     GroupId = assignment.GroupId,
                     Title = assignment.Title,
                     Instructions = assignment.Instructions,
+                    GoogleEditorUrl = assignment.GoogleEditorUrl,
                     DueAtUtc = assignment.DueAtUtc,
                     MaxScore = assignment.MaxScore,
                     AllowLateSubmissions = assignment.AllowLateSubmissions,
@@ -262,7 +274,7 @@ else
             return;
         }
 
-        var url = _formUrl.Trim();
+        var url = string.IsNullOrWhiteSpace(_model.GoogleEditorUrl) ? _formUrl.Trim() : "";
         if (url.Length > 0 && !AssignmentGoogleForm.IsValid(url))
         {
             _error = "Use a Google Forms responder link ending in /viewform or a forms.gle short link.";
@@ -276,6 +288,7 @@ else
         }
         var request = new SaveAssignmentRequest
         {
+            GoogleEditorUrl = _model.GoogleEditorUrl,
             Title = _model.Title, Instructions = instructions, GroupId = _model.GroupId,
             DueAtUtc = _model.DueAtUtc, MaxScore = _model.MaxScore,
             AllowLateSubmissions = _model.AllowLateSubmissions,

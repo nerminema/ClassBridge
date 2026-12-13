@@ -1,0 +1,37 @@
+@page "/settings/google-forms"
+@model ClassBridge.Pages.Settings.GoogleFormsModel
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Google Forms";
+}
+<h1 class="h3">Google Forms</h1>
+<p>Connect your teaching account to read forms and import answers and draft grades every five minutes.</p>
+@if (Request.Query["result"] == "failed")
+{
+    <p class="alert alert-warning" role="alert">Connection failed. Sign in again and grant both read permissions.</p>
+}
+@if (Model.Email != null)
+{
+    <p class="alert alert-success">Linked account <strong>@Model.Email</strong></p>
+    <p>Paste the form's editor URL in an assignment. Enable verified email collection and publish the form for students.</p>
+    <a href="/assignments/new" class="btn btn-primary mb-3">New assignment</a>
+}
+@if (!Model.Enabled || !Request.IsHttps)
+{
+    <p class="alert alert-info">Google connection requires HTTPS and server OAuth settings. Contact your administrator.</p>
+}
+else
+{
+    <form method="post" asp-page-handler="Connect" class="mb-3">
+        <button class="btn btn-outline-primary">@(Model.Email == null ? "Connect with Google" : "Reconnect with Google")</button>
+    </form>
+}
+@if (Model.Email != null)
+{
+    <form method="post" asp-page-handler="Disconnect">
+        <p class="small">Disconnect stops imports for this account and removes its saved credential. Existing submissions remain.</p>
+        <button class="btn btn-outline-danger">Disconnect</button>
+    </form>
+    <a href="https://myaccount.google.com/connections" class="d-block mt-2">Manage access in Google</a>
+}
+<a class="d-block mt-4" href="/teacher/dashboard">Back to dashboard</a>

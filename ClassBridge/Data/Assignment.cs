@@ -15,6 +15,8 @@ public class Assignment
 
     public string Title { get; set; } = string.Empty;
 
+    public string? GoogleFormId { get; set; }
+    public string? GoogleTeacherId { get; set; }
     public string Instructions { get; set; } = string.Empty;
 
     public DateTime DueAtUtc { get; set; }

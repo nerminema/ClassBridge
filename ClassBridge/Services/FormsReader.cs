@@ -5,7 +5,7 @@ using Google.Apis.Auth.OAuth2;
 
 namespace ClassBridge.Services;
 
-internal sealed class FormsReader(IHttpClientFactory clients)
+internal sealed class FormsReader(IHttpClientFactory clients, string? teacherToken = null)
 {
     private GoogleCredential? credential;
 
@@ -40,10 +40,14 @@ internal sealed class FormsReader(IHttpClientFactory clients)
 
     private async Task<T> Read<T>(string path, CancellationToken ct) where T : class
     {
-        credential ??= (await GoogleCredential.GetApplicationDefaultAsync(ct)).CreateScoped(
-            "https://www.googleapis.com/auth/forms.body.readonly",
-            "https://www.googleapis.com/auth/forms.responses.readonly");
-        var token = await ((ITokenAccess)credential).GetAccessTokenForRequestAsync(null, ct);
+        var token = teacherToken;
+        if (token == null)
+        {
+            credential ??= (await GoogleCredential.GetApplicationDefaultAsync(ct)).CreateScoped(
+                "https://www.googleapis.com/auth/forms.body.readonly",
+                "https://www.googleapis.com/auth/forms.responses.readonly");
+            token = await ((ITokenAccess)credential).GetAccessTokenForRequestAsync(null, ct);
+        }
         using var client = clients.CreateClient("ClassBridgeForms");
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://forms.googleapis.com/v1/forms/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
