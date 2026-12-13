@@ -4,6 +4,7 @@ namespace ClassBridge.Client.Services;
 
 public interface IParentGateway
 {
+    Task<List<FamilyChild>> GetFamilyAsync();
     Task<ParentListResponse> GetParentsAsync(string? search, int page = 1);
     Task<ParentDetailsResponse> GetParentAsync(string userId);
     Task<CreateParentResponse> CreateParentAsync(CreateParentRequest request);

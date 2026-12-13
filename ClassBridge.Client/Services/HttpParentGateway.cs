@@ -7,6 +7,9 @@ namespace ClassBridge.Client.Services;
 
 public sealed class HttpParentGateway(HttpClient http) : IParentGateway
 {
+    public Task<List<FamilyChild>> GetFamilyAsync() =>
+        SendAsync<List<FamilyChild>>(HttpMethod.Get, "api/family");
+
     public Task<ParentListResponse> GetParentsAsync(string? search, int page = 1) =>
         SendAsync<ParentListResponse>(HttpMethod.Get,
             $"api/parents?page={page}&search={Uri.EscapeDataString(search ?? string.Empty)}");
