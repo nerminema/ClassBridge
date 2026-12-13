@@ -13,9 +13,51 @@ namespace ClassBridge.Services;
 // list and the student's own grades, but the items open the payment prompt.
 public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContext> contextFactory)
 {
-    public async Task<StudentProgressResponse> GetAsync(ClaimsPrincipal user)
+    public Task<StudentProgressResponse> GetAsync(ClaimsPrincipal user) =>
+        ReadProgressAsync(StudentAccess.GetUserId(user));
+
+    public async Task<List<FamilyChild>> GetFamilyAsync(ClaimsPrincipal user)
     {
-        var userId = StudentAccess.GetUserId(user);
+        var parent = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user.Identity?.IsAuthenticated != true || !user.IsInRole(AppRoles.Parent) ||
+            string.IsNullOrWhiteSpace(parent)) throw new UnauthorizedAccessException();
+
+        await using var db = await contextFactory.CreateDbContextAsync();
+        if (!await db.Users.AnyAsync(u => u.Id == parent && !u.IsDisabled))
+            throw new UnauthorizedAccessException();
+
+        // Resolve every child on the server. The browser never supplies a student ID.
+        var linked = db.Users.AsNoTracking().Where(u => u.ParentUserId == parent &&
+            u.ParentLinkStatus == ParentLinks.Confirmed && !u.IsDisabled);
+        var profiles = await (from child in linked
+                              join s in db.Students.AsNoTracking() on child.Id equals s.UserId
+                              where !s.IsArchived
+                              orderby s.FullName, s.Id
+                              select new { child.Id, s.FullName, ProfileId = s.Id }).ToListAsync();
+        if (profiles.Count == 0) return [];
+        var ids = profiles.Select(x => x.ProfileId).ToList();
+        var records = await (from r in db.AttendanceRecords.AsNoTracking()
+                             join session in db.ClassSessions.AsNoTracking() on r.SessionId equals session.Id
+                             where ids.Contains(r.StudentId) && session.Status != Models.SessionStatus.Cancelled
+                             orderby session.StartsAtUtc descending
+                             select new { r.StudentId, session.Title, session.StartsAtUtc, r.Status }).ToListAsync();
+
+        var family = new List<FamilyChild>();
+        foreach (var child in profiles.GroupBy(x => x.Id))
+        {
+            var progress = await ReadProgressAsync(child.Key);
+            if (!await linked.AnyAsync(u => u.Id == child.Key)) continue;
+            foreach (var quiz in progress.Quizzes) quiz.InProgressAttemptId = null;
+            var childIds = child.Select(x => x.ProfileId).ToHashSet();
+            var sessions = records.Where(r => childIds.Contains(r.StudentId))
+                .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status)).ToList();
+            family.Add(new FamilyChild(child.First().FullName, child.First().ProfileId, progress, sessions));
+        }
+        return family;
+    }
+
+    private async Task<StudentProgressResponse> ReadProgressAsync(string userId)
+    {
         var now = DateTime.UtcNow;
 
         await using var context = await contextFactory.CreateDbContextAsync();

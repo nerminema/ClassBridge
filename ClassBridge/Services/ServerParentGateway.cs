@@ -9,11 +9,15 @@ namespace ClassBridge.Services;
 // Server rendering calls the service directly with the signed-in user.
 public sealed class ServerParentGateway(
     ParentService parents,
+    StudentProgressService progress,
     AuthenticationStateProvider authentication,
     NavigationManager navigation) : IParentGateway
 {
     private async Task<ClaimsPrincipal> UserAsync() =>
         (await authentication.GetAuthenticationStateAsync()).User;
+
+    public async Task<List<FamilyChild>> GetFamilyAsync() =>
+        await progress.GetFamilyAsync(await UserAsync());
 
     public async Task<ParentListResponse> GetParentsAsync(string? search, int page = 1) =>
         await parents.GetParentsAsync(await UserAsync(), search, page);

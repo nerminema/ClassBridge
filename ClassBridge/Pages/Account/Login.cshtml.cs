@@ -42,7 +42,9 @@ public class LoginModel : PageModel
     {
         if (!ModelState.IsValid)
         {
-            ClearPassword();
+            // Keep the validation errors (e.g. "Enter your password.") here;
+            // ClearPassword() would remove them from ModelState.
+            Input.Password = string.Empty;
             return Page();
         }
 
@@ -93,7 +95,7 @@ public class LoginModel : PageModel
             return "/teacher/dashboard";
         }
 
-        if (Url.IsLocalUrl(ReturnUrl))
+        if (Url.IsLocalUrl(ReturnUrl) && ReturnUrl is not ("/" or "~/"))
         {
             return ReturnUrl!;
         }

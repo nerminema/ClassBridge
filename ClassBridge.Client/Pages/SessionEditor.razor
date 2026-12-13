@@ -264,7 +264,9 @@ else
                 await SessionGateway.CreateSessionAsync(request);
             }
 
-            Navigation.NavigateTo("/sessions");
+            // Open the week the session is in, with a confirmation.
+            Navigation.NavigateTo(
+                $"/sessions?date={_form.Date:yyyy-MM-dd}&saved=1");
         }
         catch (Exception exception)
         {
@@ -319,8 +321,8 @@ else
         [Range(1, int.MaxValue, ErrorMessage = "Select a group.")]
         public int GroupId { get; set; }
 
-        [Required]
-        [StringLength(150, MinimumLength = 2)]
+        [Required(ErrorMessage = "Enter a title.")]
+        [StringLength(150, MinimumLength = 2, ErrorMessage = "The title must be 2 to 150 characters.")]
         public string Title { get; set; } = string.Empty;
 
         public DateOnly Date { get; set; }

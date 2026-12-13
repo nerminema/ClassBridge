@@ -115,6 +115,23 @@ public sealed class MaterialService
                 "The file name is too long.");
         }
 
+        // Check the real content, not just the name: an .exe renamed to
+        // .pdf must not be stored and handed to students.
+        var header = new byte[512];
+        var headerLength = await content.ReadAtLeastAsync(
+            header, header.Length, throwOnEndOfStream: false, cancellationToken);
+
+        if (headerLength > 0 &&
+            !MaterialSignatures.Matches(extension, header.AsSpan(0, headerLength)))
+        {
+            throw new ValidationException(
+                "The file's content doesn't match its type. Check that it really is a " +
+                extension.TrimStart('.').ToUpperInvariant() + " file.");
+        }
+
+        // Put the bytes we already read back in front of the rest.
+        content = new PrefixedStream(header.AsMemory(0, headerLength), content);
+
         title = string.IsNullOrWhiteSpace(title)
             ? Path.GetFileNameWithoutExtension(originalName)
             : title.Trim();

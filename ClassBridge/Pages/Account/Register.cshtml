@@ -63,6 +63,7 @@
 
         <input asp-for="Input.Email"
                class="form-control"
+               type="email"
                autocomplete="username"
                placeholder="name@example.com" />
 
@@ -83,6 +84,37 @@
         <span asp-validation-for="Input.PhoneNumber"
               class="text-danger">
         </span>
+    </div>
+
+    @{
+        var linkedRole = Model.Input.Role;
+        var showLinked = linkedRole == "Student" || linkedRole == "Parent";
+        var linkedLabel = linkedRole == "Parent"
+            ? "Your child's phone number"
+            : "Your parent's phone number";
+        var linkedHelp = linkedRole == "Parent"
+            ? "The phone number your child registered with."
+            : "We use it to link your account to your parent's account.";
+    }
+
+    @* Shown for Student and Parent only. The script below switches it when the
+       role changes; the server sets the starting state so it survives a reload. *@
+    <div class="mb-3" id="linked-phone-group" hidden="@(showLinked ? null : "hidden")">
+        <label asp-for="Input.LinkedPhoneNumber"
+               class="form-label"
+               id="linked-phone-label">@linkedLabel</label>
+
+        <input asp-for="Input.LinkedPhoneNumber"
+               class="form-control"
+               type="tel"
+               autocomplete="off"
+               placeholder="e.g. 01012345678" />
+
+        <span asp-validation-for="Input.LinkedPhoneNumber"
+              class="text-danger">
+        </span>
+
+        <div class="form-text" id="linked-phone-help">@linkedHelp</div>
     </div>
 
     <div class="mb-3">
@@ -126,3 +158,42 @@
     </p>
 
 </form>
+
+<script>
+    (function () {
+        var group = document.getElementById('linked-phone-group');
+        var label = document.getElementById('linked-phone-label');
+        var help = document.getElementById('linked-phone-help');
+        var input = document.getElementById('Input_LinkedPhoneNumber');
+        var roleError = document.querySelector('[data-valmsg-for="Input.Role"]');
+        var radios = document.querySelectorAll('input[name="Input.Role"]');
+
+        function sync(clearRoleError) {
+            var checked = document.querySelector('input[name="Input.Role"]:checked');
+            var role = checked ? checked.value : '';
+            var show = role === 'Student' || role === 'Parent';
+
+            group.hidden = !show;
+            input.required = show;
+
+            if (role === 'Parent') {
+                label.textContent = "Your child's phone number";
+                help.textContent = 'The phone number your child registered with.';
+            } else {
+                label.textContent = "Your parent's phone number";
+                help.textContent = "We use it to link your account to your parent's account.";
+            }
+
+            // The old "Choose an account type." message no longer applies.
+            if (clearRoleError && role && roleError) {
+                roleError.textContent = '';
+            }
+        }
+
+        radios.forEach(function (radio) {
+            radio.addEventListener('change', function () { sync(true); });
+        });
+
+        sync(false);
+    })();
+</script>

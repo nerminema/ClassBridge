@@ -356,7 +356,7 @@ else
                 await LessonGateway.CreateLessonAsync(_form);
             }
 
-            Navigation.NavigateTo("/lessons");
+            Navigation.NavigateTo("/lessons?saved=1");
         }
         catch (Exception exception)
         {

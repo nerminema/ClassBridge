@@ -16,6 +16,11 @@
     Organize lessons and their learning materials.
 </p>
 
+@if (SavedFromQuery == 1)
+{
+    <div class="alert alert-success" role="status">Lesson saved.</div>
+}
+
 <div class="row g-2 mb-3 align-items-end">
     <div class="col-12 col-md-5">
         <label for="lesson-search" class="form-label">
@@ -211,6 +216,9 @@ else if (_result is not null)
             : 1;
 
     // Opened from a group's classroom: show that group only.
+    [SupplyParameterFromQuery(Name = "saved")]
+    public int? SavedFromQuery { get; set; }
+
     [SupplyParameterFromQuery(Name = "groupId")]
     public int? GroupIdFromQuery { get; set; }
 

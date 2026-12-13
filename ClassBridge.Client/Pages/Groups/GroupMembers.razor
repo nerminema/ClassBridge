@@ -187,7 +187,7 @@ else
                                 @if (BillingCycle.IsForever(member.PaidUntilUtc))
                                 {
                                     <div class="small text-success">
-                                        @(Group?.BillingInterval == BillingInterval.PerLesson ? "Member · pays per lesson" : "Paid in full")
+                                        @(Group.BillingInterval ==BillingInterval.PerLesson ? "Member · pays per lesson" : "Paid in full")
                                     </div>
                                 }
                                 else if (member.PaidUntilUtc is { } paid && paid > DateTime.UtcNow)
