@@ -176,6 +176,28 @@ Check((await settings.GetProfileAsync(teacher)).LogoPng == null &&
     await db.WorkspaceAuditEntries.CountAsync(a => a.Action == "workspace.update") == 2,
     "Logo removed and only successful saves audited");
 
+var rules = await settings.GetProfileAsync(teacher);
+rules.AttendanceThreshold = 101;
+await Rejected(() => settings.SaveProfileAsync(teacher, rules), 400, "Reject out-of-range threshold");
+rules.AttendanceThreshold = 60;
+rules.TimeZoneId = "Unknown/Nowhere";
+await Rejected(() => settings.SaveProfileAsync(teacher, rules), 400, "Reject invalid zone");
+rules.TimeZoneId = "Asia/Dubai";
+await settings.SaveProfileAsync(teacher, rules);
+var reader = new AttendanceService(factory, null!, provider.GetRequiredService<ILogger<AttendanceService>>());
+Check(await reader.GetClockAsync(teacher) == new AttendanceClock("Asia/Dubai", 60), "Teacher rules saved");
+Check(await reader.GetClockAsync(Account("owner2", "Teacher")) == new AttendanceClock(), "Other school retains default rules");
+var learner = Account("child1", "Student");
+var attendanceRow = (await reader.GetSummaryAsync(learner, null, null, null)).Rows.Single();
+Check(attendanceRow.Threshold == 60 && !attendanceRow.IsLow && attendanceRow.Percent == 66.7m,
+    "Student summary uses configured threshold");
+Check((await reader.GetClockAsync(learner)).ZoneId == "Asia/Dubai", "Student date filters use school time");
+var instant = new DateTime(2026, 12, 13, 21, 0, 0, DateTimeKind.Utc);
+var local = WorkspaceTime.ToLocal(instant, "Asia/Dubai");
+Check(local.Day == 14 && local.Hour == 1 && WorkspaceTime.ToUtc(local, "Asia/Dubai") == instant &&
+    WorkspaceTime.ToLocal(instant).Day == 13, "Local midnight and UTC round trip are isolated");
+foreach (var zone in WorkspaceTime.Supported) _ = WorkspaceTime.ToLocal(instant, zone);
+
 public class StudentFake : DispatchProxy
 {
     public StudentProgressResponse Progress { get; set; } = null!;
@@ -189,6 +211,7 @@ public class AttendanceFake : DispatchProxy
     public List<GroupOption> Groups { get; set; } = [];
     protected override object Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
+        nameof(IAttendanceGateway.GetClockAsync) => Task.FromResult(new AttendanceClock()),
         nameof(IAttendanceGateway.GetGroupsAsync) => Task.FromResult(Groups),
         nameof(IAttendanceGateway.GetSessionsAsync) when args![2] is 7 =>
             Task.FromResult(new List<AttendanceSessionItem>

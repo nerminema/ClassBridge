@@ -22,6 +22,7 @@ public sealed class WorkspaceService(
 
     private static WorkspaceProfile Profile(Workspace w) => new()
     {
+        TimeZoneId = w.TimeZoneId, AttendanceThreshold = w.AttendanceThreshold,
         Id = w.Id, Name = w.Name, ContactEmail = w.ContactEmail, ContactPhone = w.ContactPhone,
         Address = w.Address, LogoPng = w.LogoPng, Version = w.SettingsVersion
     };
@@ -51,6 +52,10 @@ public sealed class WorkspaceService(
         if (input.LogoPng is { } logo && !HasPngHeader(logo))
             throw Error(400, "Choose a PNG logo up to 1024 × 1024 pixels and 256 KB.");
 
+        if (!WorkspaceTime.Supported.Contains(input.TimeZoneId))
+            throw Error(400, "Choose a supported time zone.");
+        w.TimeZoneId = input.TimeZoneId;
+        w.AttendanceThreshold = input.AttendanceThreshold;
         w.Name = input.Name;
         w.Address = input.Address;
         w.ContactPhone = input.ContactPhone;

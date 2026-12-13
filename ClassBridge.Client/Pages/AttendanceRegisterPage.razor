@@ -23,7 +23,7 @@ else
     <h1 class="h3 mb-1">@register.Title</h1>
     <p class="text-muted">
         @(register.GroupName ?? "All students") &middot;
-        @WorkspaceTime.ToLocal(register.StartsAtUtc).ToString("ddd dd MMM yyyy, HH:mm")
+        @WorkspaceTime.ToLocal(register.StartsAtUtc, register.ZoneId).ToString("ddd dd MMM yyyy, HH:mm") · @register.ZoneId
     </p>
 
     @if (!string.IsNullOrEmpty(error))

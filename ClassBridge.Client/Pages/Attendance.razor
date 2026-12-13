@@ -10,6 +10,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h1 class="h3 mb-0">Attendance</h1>
+<p class="text-muted">Date filters · @clock.ZoneId</p>
     <div class="d-flex gap-2">
         <a class="btn btn-outline-secondary" href="/attendance/history">History &amp; corrections</a>
         <a class="btn btn-outline-secondary" href="/attendance/summary">Summary</a>
@@ -76,7 +77,7 @@ else
                     <tr>
                         <td>@session.Title</td>
                         <td>@(session.GroupName ?? "All students")</td>
-                        <td>@WorkspaceTime.ToLocal(session.StartsAtUtc).ToString("ddd dd MMM yyyy, HH:mm")</td>
+                        <td>@WorkspaceTime.ToLocal(session.StartsAtUtc, clock.ZoneId).ToString("ddd dd MMM yyyy, HH:mm")</td>
                         <td>
                             @if (session.IsCancelled)
                             {
@@ -107,6 +108,7 @@ else
 }
 
 @code {
+    private AttendanceClock clock = new();
     private List<GroupOption> groups = [];
     private List<AttendanceSessionItem> sessions = [];
     private string groupId = string.Empty;
@@ -117,18 +119,19 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
-        fromDate = today.AddDays(-30);
-        toDate = today.AddDays(7);
-
         try
         {
+            clock = await Gateway.GetClockAsync();
             groups = await Gateway.GetGroupsAsync();
         }
         catch (Exception)
         {
             // The list still works without the group filter.
         }
+
+        var today = WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId).Date;
+        fromDate = today.AddDays(-30);
+        toDate = today.AddDays(7);
 
         await LoadAsync();
     }
@@ -140,8 +143,8 @@ else
 
         try
         {
-            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
-            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date, clock.ZoneId);
+            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1), clock.ZoneId);
             int? group = int.TryParse(groupId, out var id) ? id : null;
 
             sessions = await Gateway.GetSessionsAsync(fromUtc, toUtc, group);

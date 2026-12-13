@@ -4,6 +4,8 @@ namespace ClassBridge.Client.Services;
 
 public interface IAttendanceGateway
 {
+    Task<AttendanceClock> GetClockAsync();
+
     Task<List<GroupOption>> GetGroupsAsync(CancellationToken cancellationToken = default);
 
     Task<List<AttendanceSessionItem>> GetSessionsAsync(

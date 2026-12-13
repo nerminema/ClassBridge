@@ -196,6 +196,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Workspace>(entity =>
         {
             entity.ToTable("Workspaces");
+            entity.Property(w => w.AttendanceThreshold).HasDefaultValue(85);
+            entity.Property(w => w.TimeZoneId).HasDefaultValue("Africa/Cairo");
 
             entity.HasKey(workspace => workspace.Id);
 

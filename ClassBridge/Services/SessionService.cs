@@ -234,7 +234,7 @@ public sealed class SessionService
                 other.StartsAtUtc < input.EndsAtUtc &&
                 other.EndsAtUtc > input.StartsAtUtc)
             .OrderBy(other => other.StartsAtUtc)
-            .Select(other => new { other.Title, other.StartsAtUtc, other.EndsAtUtc })
+            .Select(other => new { other.Title, other.StartsAtUtc, other.EndsAtUtc, other.Workspace.TimeZoneId })
             .FirstOrDefaultAsync();
 
         if (clash is null)
@@ -242,8 +242,8 @@ public sealed class SessionService
             return;
         }
 
-        var start = Client.Services.WorkspaceTime.ToLocal(clash.StartsAtUtc);
-        var end = Client.Services.WorkspaceTime.ToLocal(clash.EndsAtUtc);
+        var start = Client.Services.WorkspaceTime.ToLocal(clash.StartsAtUtc, clash.TimeZoneId);
+        var end = Client.Services.WorkspaceTime.ToLocal(clash.EndsAtUtc, clash.TimeZoneId);
         var culture = System.Globalization.CultureInfo.InvariantCulture;
 
         throw new ValidationException(

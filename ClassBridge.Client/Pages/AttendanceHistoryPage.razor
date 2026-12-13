@@ -10,6 +10,7 @@
 
 <a class="btn btn-link ps-0" href="/attendance">&larr; Back to sessions</a>
 <h1 class="h3 mb-3">Attendance history &amp; corrections</h1>
+<p class="text-muted">Date filters · @clock.ZoneId</p>
 
 <div class="card mb-3">
     <div class="card-body">
@@ -114,7 +115,7 @@
                             <strong>@change.OldStatus &rarr; @change.NewStatus</strong>
                             <span class="text-muted">
                                 by @change.ChangedByName on
-                                @WorkspaceTime.ToLocal(change.ChangedAtUtc).ToString("dd MMM yyyy, HH:mm")
+                                @WorkspaceTime.ToLocal(change.ChangedAtUtc, clock.ZoneId).ToString("dd MMM yyyy, HH:mm")
                             </span>
                             <div>Reason: @change.Reason</div>
                         </li>
@@ -153,7 +154,7 @@ else
                 {
                     var current = item;
                     <tr>
-                        <td>@WorkspaceTime.ToLocal(item.SessionStartsAtUtc).ToString("dd MMM yyyy, HH:mm")</td>
+                        <td>@WorkspaceTime.ToLocal(item.SessionStartsAtUtc, clock.ZoneId).ToString("dd MMM yyyy, HH:mm")</td>
                         <td>
                             @item.SessionTitle
                             <div class="small text-muted">@(item.GroupName ?? "All students")</div>
@@ -188,6 +189,7 @@ else
 }
 
 @code {
+    private AttendanceClock clock = new();
     private List<GroupOption> groups = [];
     private List<AttendanceSummaryRow> students = [];
     private List<AttendanceHistoryItem> items = [];
@@ -217,17 +219,18 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
-        fromDate = today.AddDays(-30);
-        toDate = today;
-
         try
         {
+            clock = await Gateway.GetClockAsync();
             groups = await Gateway.GetGroupsAsync();
         }
         catch (Exception)
         {
         }
+
+        var today = WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId).Date;
+        fromDate = today.AddDays(-30);
+        toDate = today;
 
         await LoadStudentsAsync();
         await LoadAsync();
@@ -280,8 +283,8 @@ else
 
         try
         {
-            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date);
-            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1));
+            DateTime? fromUtc = fromDate is null ? null : WorkspaceTime.ToUtc(fromDate.Value.Date, clock.ZoneId);
+            DateTime? toUtc = toDate is null ? null : WorkspaceTime.ToUtc(toDate.Value.Date.AddDays(1), clock.ZoneId);
             int? group = int.TryParse(groupId, out var g) ? g : null;
             int? student = int.TryParse(studentId, out var s) ? s : null;
 

@@ -1101,6 +1101,7 @@ public sealed class GroupService
             .Take(20)
             .Select(session => new ClassroomSession
             {
+                ZoneId = session.Workspace.TimeZoneId,
                 Id = session.Id,
                 Title = session.Title,
                 StartsAtUtc = session.StartsAtUtc,

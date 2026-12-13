@@ -22,6 +22,11 @@ public class Workspace
     [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
     public Guid? SettingsVersion { get; set; }
 
+    public int AttendanceThreshold { get; set; } = 85;
+
+    [System.ComponentModel.DataAnnotations.MaxLength(64)]
+    public string TimeZoneId { get; set; } = "Africa/Cairo";
+
     public string OwnerUserId { get; set; } = string.Empty;
 
     public ApplicationUser OwnerUser { get; set; } = null!;

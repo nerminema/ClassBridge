@@ -39,7 +39,8 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                              join session in db.ClassSessions.AsNoTracking() on r.SessionId equals session.Id
                              where ids.Contains(r.StudentId) && session.Status != Models.SessionStatus.Cancelled
                              orderby session.StartsAtUtc descending
-                             select new { r.StudentId, session.Title, session.StartsAtUtc, r.Status }).ToListAsync();
+                             select new { r.StudentId, session.Title, session.StartsAtUtc, r.Status, session.WorkspaceId,
+                                 session.Workspace.Name, session.Workspace.TimeZoneId, session.Workspace.AttendanceThreshold }).ToListAsync();
 
         var family = new List<FamilyChild>();
         foreach (var child in profiles.GroupBy(x => x.Id))
@@ -49,7 +50,8 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             foreach (var quiz in progress.Quizzes) quiz.InProgressAttemptId = null;
             var childIds = child.Select(x => x.ProfileId).ToHashSet();
             var sessions = records.Where(r => childIds.Contains(r.StudentId))
-                .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status)).ToList();
+                .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status,
+                    r.WorkspaceId, r.Name, r.TimeZoneId, r.AttendanceThreshold)).ToList();
             family.Add(new FamilyChild(child.First().FullName, child.First().ProfileId, progress, sessions));
         }
 

@@ -20,6 +20,8 @@ public class ServerAttendanceGateway : IAttendanceGateway
     private async Task<System.Security.Claims.ClaimsPrincipal> UserAsync() =>
         (await _authentication.GetAuthenticationStateAsync()).User;
 
+    public async Task<AttendanceClock> GetClockAsync() => await _attendance.GetClockAsync(await UserAsync());
+
     public async Task<List<GroupOption>> GetGroupsAsync(CancellationToken cancellationToken = default) =>
         await _attendance.GetGroupsAsync(await UserAsync(), cancellationToken);
 

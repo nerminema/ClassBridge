@@ -5,6 +5,11 @@ namespace ClassBridge.Client.Contracts;
 public sealed class WorkspaceProfile
 {
     public const int MaxBytes = 256 * 1024;
+    [Range(1, 100)]
+    public int AttendanceThreshold { get; set; } = 85;
+    [Required, StringLength(64)]
+    public string TimeZoneId { get; set; } = "Africa/Cairo";
+
     public int Id { get; set; }
     public Guid? Version { get; set; }
 

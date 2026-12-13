@@ -581,6 +581,7 @@ public sealed class LessonPurchaseResult
 
 public sealed class ClassroomSession
 {
+    public string ZoneId { get; set; } = "Africa/Cairo";
     public int Id { get; set; }
 
     public string Title { get; set; } = string.Empty;

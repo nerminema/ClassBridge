@@ -53,6 +53,18 @@ else
                     <label>Address
                         <InputTextArea class="form-control" rows="2" maxlength="250" @bind-Value="profile.Address" />
                     </label>
+                    <label>Attendance alert threshold (%)
+                        <InputNumber class="form-control" min="1" max="100" @bind-Value="profile.AttendanceThreshold" />
+                        <small>Alert below this percentage after at least @AttendanceLimits.MinSessionsForAlert counted sessions.</small>
+                    </label>
+                    <label>Session and attendance time zone
+                        <InputSelect class="form-select" @bind-Value="profile.TimeZoneId">
+                            @foreach (var zone in ClassBridge.Client.Services.WorkspaceTime.Supported)
+                            {
+                                <option value="@zone">@zone</option>
+                            }
+                        </InputSelect>
+                    </label>
                     <ValidationSummary />
                     <button class="btn btn-primary" type="submit">Save changes</button>
                     <button class="btn btn-outline-secondary" type="button" @onclick="Reload">Discard and reload</button>
@@ -60,11 +72,11 @@ else
             </EditForm>
         </PortalPanel>
         <aside>
-            <PortalPanel Title="Current rules" Description="These apply across ClassBridge.">
+            <PortalPanel Title="How changes apply">
                 <strong>Time zone</strong>
-                <p>Cairo, Egypt</p>
+                <p>Session dates and attendance use this zone. Existing sessions keep their original instant. Homework and quiz deadlines still use Cairo time.</p>
                 <strong>Attendance alert</strong>
-                <p>Below @(AttendanceLimits.LowAttendancePercent)% after at least @AttendanceLimits.MinSessionsForAlert counted sessions.</p>
+                <p>Reports update on refresh. Notifications are sent on a new drop below the threshold, never retroactively.</p>
             </PortalPanel>
             <PortalPanel Title="Related settings">
                 <nav aria-label="Related settings">
