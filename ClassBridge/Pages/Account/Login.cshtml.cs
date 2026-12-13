@@ -93,6 +93,14 @@ public class LoginModel : PageModel
             return "/teacher/dashboard";
         }
 
+        // A generic home return should open the student's workspace.
+        // Keep explicit links to homework, invitations and other local pages.
+        if (ReturnUrl is "/" or "~/" && principal.IsInRole(AppRoles.Student) &&
+            !principal.IsInRole(AppRoles.Admin) && !principal.IsInRole(AppRoles.Assistant))
+        {
+            return "/student/dashboard";
+        }
+
         if (Url.IsLocalUrl(ReturnUrl))
         {
             return ReturnUrl!;
