@@ -6,4 +6,5 @@ public sealed record FamilyChild(string Name, int ProfileId, StudentProgressResp
 {
     public FamilyPayments Payments { get; init; } = new();
 }
-public sealed record FamilySession(string Title, DateTime StartsAtUtc, AttendanceStatus Status);
+public sealed record FamilySession(string Title, DateTime StartsAtUtc, AttendanceStatus Status,
+    int WorkspaceId, string WorkspaceName, string ZoneId, int Threshold);

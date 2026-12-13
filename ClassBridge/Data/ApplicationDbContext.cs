@@ -196,6 +196,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Workspace>(entity =>
         {
             entity.ToTable("Workspaces");
+            entity.Property(w => w.AttendanceThreshold).HasDefaultValue(85);
+            entity.Property(w => w.TimeZoneId).HasDefaultValue("Africa/Cairo");
 
             entity.HasKey(workspace => workspace.Id);
 
@@ -412,6 +414,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         // Group memberships: one row per person and group.
         builder.Entity<GroupMember>(entity =>
         {
+            entity.Property(m => m.AttendanceLevel).HasDefaultValue(Client.Contracts.AttendanceAccess.Correct).HasSentinel(Client.Contracts.AttendanceAccess.Correct).IsConcurrencyToken();
+            entity.Property(m => m.ManageStudents).HasDefaultValue(true).IsConcurrencyToken();
             entity.ToTable("GroupMembers");
 
             entity.HasKey(member => member.Id);

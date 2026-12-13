@@ -6,11 +6,13 @@
 
 @attribute [Authorize(Roles = "Teacher")]
 
+@inject IAttendanceGateway Attendance
 @inject ISessionGateway SessionGateway
 
 <PageTitle>Session Calendar - ClassBridge</PageTitle>
 
 <h1>Session Calendar</h1>
+<p class="text-muted">Session times · @clock.ZoneId</p>
 
 <p class="text-muted">
     View scheduled sessions by week and group.
@@ -105,7 +107,7 @@ else
 
             var daySessions = _sessions
                 .Where(item =>
-                    WorkspaceTime.ToLocal(item.StartsAtUtc).Date == day.Date)
+                    WorkspaceTime.ToLocal(item.StartsAtUtc, clock.ZoneId).Date == day.Date)
                 .OrderBy(item => item.StartsAtUtc)
                 .ToList();
 
@@ -126,9 +128,9 @@ else
                             <div class="border rounded p-2 mb-2 @(session.IsCancelled ? "bg-light text-muted" : "")"
                                  @key="session.Id">
                                 <div class="small">
-                                    @WorkspaceTime.ToLocal(session.StartsAtUtc).ToString("HH:mm")
+                                    @WorkspaceTime.ToLocal(session.StartsAtUtc, clock.ZoneId).ToString("HH:mm")
                                     -
-                                    @WorkspaceTime.ToLocal(session.EndsAtUtc).ToString("HH:mm")
+                                    @WorkspaceTime.ToLocal(session.EndsAtUtc, clock.ZoneId).ToString("HH:mm")
                                 </div>
 
                                 <div class="fw-semibold @(session.IsCancelled ? "text-decoration-line-through" : "")">
@@ -167,8 +169,8 @@ else
 }
 
 @code {
-    private DateTime _weekStart =
-        StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow).Date);
+    private AttendanceClock clock = new();
+    private DateTime _weekStart;
 
     // Opened from a group's classroom: show that group only.
     [SupplyParameterFromQuery(Name = "groupId")]
@@ -189,6 +191,9 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        try { clock = await Attendance.GetClockAsync(); }
+        catch (Exception) { _error = "Unable to load the workspace time zone. Please refresh."; _loading = false; return; }
+        _weekStart = StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId).Date);
         _groupFilter = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
         _saved = SavedFromQuery == 1;
 
@@ -234,8 +239,8 @@ else
 
         try
         {
-            var fromUtc = WorkspaceTime.ToUtc(_weekStart);
-            var toUtc = WorkspaceTime.ToUtc(_weekStart.AddDays(7));
+            var fromUtc = WorkspaceTime.ToUtc(_weekStart, clock.ZoneId);
+            var toUtc = WorkspaceTime.ToUtc(_weekStart.AddDays(7), clock.ZoneId);
 
             _sessions = await SessionGateway.GetSessionsAsync(
                 fromUtc,
@@ -265,7 +270,7 @@ else
     private async Task ThisWeekAsync()
     {
         _weekStart =
-            StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow).Date);
+            StartOfWeek(WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId).Date);
 
         await LoadAsync();
     }

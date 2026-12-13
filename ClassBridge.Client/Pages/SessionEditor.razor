@@ -8,12 +8,14 @@
 
 @attribute [Authorize(Roles = "Teacher")]
 
+@inject IAttendanceGateway Attendance
 @inject ISessionGateway SessionGateway
 @inject NavigationManager Navigation
 
 <PageTitle>@(IsEdit ? "Edit session" : "Add session") - ClassBridge</PageTitle>
 
 <h1>@(IsEdit ? "Edit session" : "Add session")</h1>
+<p class="text-muted">Session times · @clock.ZoneId</p>
 
 @if (_loading)
 {
@@ -152,6 +154,7 @@ else
 }
 
 @code {
+    private AttendanceClock clock = new();
     [Parameter]
     public int Id { get; set; }
 
@@ -174,6 +177,7 @@ else
     {
         try
         {
+            clock = await Attendance.GetClockAsync();
             if (IsEdit)
             {
                 var session = await SessionGateway.GetSessionAsync(Id);
@@ -187,8 +191,8 @@ else
                 _isCancelled = session.IsCancelled;
                 _cancellationReason = session.CancellationReason;
 
-                var start = WorkspaceTime.ToLocal(session.StartsAtUtc);
-                var end = WorkspaceTime.ToLocal(session.EndsAtUtc);
+                var start = WorkspaceTime.ToLocal(session.StartsAtUtc, clock.ZoneId);
+                var end = WorkspaceTime.ToLocal(session.EndsAtUtc, clock.ZoneId);
 
                 _form.GroupId = session.GroupId ?? 0;
                 _form.Title = session.Title;
@@ -204,7 +208,7 @@ else
                 _form.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery.Value : 0;
 
                 _form.Date = DateOnly.FromDateTime(
-                    WorkspaceTime.ToLocal(DateTime.UtcNow));
+                    WorkspaceTime.ToLocal(DateTime.UtcNow, clock.ZoneId));
                 _form.StartTime = new TimeOnly(9, 0);
                 _form.EndTime = new TimeOnly(10, 0);
             }
@@ -245,8 +249,8 @@ else
         {
             GroupId = _form.GroupId,
             Title = _form.Title,
-            StartsAtUtc = WorkspaceTime.ToUtc(startLocal),
-            EndsAtUtc = WorkspaceTime.ToUtc(endLocal),
+            StartsAtUtc = WorkspaceTime.ToUtc(startLocal, clock.ZoneId),
+            EndsAtUtc = WorkspaceTime.ToUtc(endLocal, clock.ZoneId),
             Location = _form.Location,
             Notes = _form.Notes
         };

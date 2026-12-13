@@ -220,6 +220,7 @@ public sealed class GroupService
                 SuspensionReason = group.SuspensionReason,
                 CreatedAtUtc = group.CreatedAtUtc,
                 MyRole = viewer.Role,
+                ManageStudents = viewer.Role == GroupRole.Teacher || (viewer.Role == GroupRole.Assistant && viewer.ManageStudents),
                 IsOwner = group.OwnerUserId == userId,
                 MemberCount = group.Members.Count(member =>
                     member.Status == GroupMemberStatus.Active),
@@ -511,7 +512,7 @@ public sealed class GroupService
                 row.PaidUntilUtc = DateTime.SpecifyKind(paid, DateTimeKind.Utc);
             }
 
-            row.CanManage = isStaff && GroupAccess.CanManage(
+            row.CanManage = isStaff && (viewer.Role == GroupRole.Teacher || viewer.ManageStudents) && GroupAccess.CanManage(
                 viewer.Role,
                 userId,
                 row.Role,
@@ -543,7 +544,7 @@ public sealed class GroupService
             return null;
         }
 
-        if (!GroupAccess.IsStaff(viewer.Role))
+        if ((viewer.Role == GroupRole.Assistant && !viewer.ManageStudents) || !GroupAccess.IsStaff(viewer.Role))
         {
             throw new UnauthorizedAccessException();
         }
@@ -604,7 +605,7 @@ public sealed class GroupService
             return false;
         }
 
-        if (!GroupAccess.IsStaff(viewer.Role) ||
+        if ((viewer.Role == GroupRole.Assistant && !viewer.ManageStudents) || !GroupAccess.IsStaff(viewer.Role) ||
             (request.Role == GroupRole.Assistant &&
              viewer.Role != GroupRole.Teacher))
         {
@@ -711,7 +712,7 @@ public sealed class GroupService
                 member.UserId == userId &&
                 member.Status == GroupMemberStatus.Active &&
                 (member.Role == GroupRole.Teacher ||
-                 member.Role == GroupRole.Assistant) &&
+                 (member.Role == GroupRole.Assistant && member.ManageStudents)) &&
                 member.GroupId != groupId &&
                 member.Group.WorkspaceId == source.WorkspaceId &&
                 !member.Group.IsArchived)
@@ -867,7 +868,7 @@ public sealed class GroupService
                     member.UserId == userId &&
                     member.Status == GroupMemberStatus.Active &&
                     (member.Role == GroupRole.Teacher ||
-                     member.Role == GroupRole.Assistant)));
+                     (member.Role == GroupRole.Assistant && member.ManageStudents))));
     }
 
     // Make or remove an assistant, remove, ban or unban a member.
@@ -906,7 +907,8 @@ public sealed class GroupService
         var target = rows.FirstOrDefault(member =>
             member.UserId == targetUserId);
 
-        if (actor is null || target is null || userId == targetUserId)
+        if (actor is null || target is null || userId == targetUserId ||
+            (actor.Role == GroupRole.Assistant && !actor.ManageStudents))
         {
             return false;
         }
@@ -1101,6 +1103,7 @@ public sealed class GroupService
             .Take(20)
             .Select(session => new ClassroomSession
             {
+                ZoneId = session.Workspace.TimeZoneId,
                 Id = session.Id,
                 Title = session.Title,
                 StartsAtUtc = session.StartsAtUtc,

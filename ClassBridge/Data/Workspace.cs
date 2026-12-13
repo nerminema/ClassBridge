@@ -8,6 +8,25 @@ public class Workspace
 
     public string Name { get; set; } = string.Empty;
 
+    [System.ComponentModel.DataAnnotations.MaxLength(254)]
+    public string? ContactEmail { get; set; }
+
+    [System.ComponentModel.DataAnnotations.MaxLength(30)]
+    public string? ContactPhone { get; set; }
+
+    [System.ComponentModel.DataAnnotations.MaxLength(250)]
+    public string? Address { get; set; }
+
+    public byte[]? LogoPng { get; set; }
+
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public Guid? SettingsVersion { get; set; }
+
+    public int AttendanceThreshold { get; set; } = 85;
+
+    [System.ComponentModel.DataAnnotations.MaxLength(64)]
+    public string TimeZoneId { get; set; } = "Africa/Cairo";
+
     public string OwnerUserId { get; set; } = string.Empty;
 
     public ApplicationUser OwnerUser { get; set; } = null!;

@@ -46,7 +46,7 @@ public static class PortalNavigation
 
         new("Workspace", "Dashboard", "dashboard", null, Everyone, Everyone),
 
-        new("Administration", "Users and permissions", "students", "/users", Teacher, NotBuilt),
+        new("Administration", "Users and permissions", "students", "/users", Teacher, Teacher),
         new("Administration", "Students", "students", "/students", Teacher, Teacher),
         new("Administration", "Parents", "students", "/parents", Teacher, Teacher),
         new("Administration", "Parent links", "approval", "/parents/links", Teacher, Teacher),
@@ -91,7 +91,7 @@ public static class PortalNavigation
         new("Settings", "Email settings", "settings", "/settings/email", Teacher, Teacher, FullPageLoad: true),
         new("Settings", "Audit log", "approval", "/audit", Teacher, Teacher),
         new("Settings", "Archived records", "report", "/archive", Teacher, Teacher),
-        new("Settings", "Workspace settings", "settings", "/settings", Teacher, NotBuilt),
+        new("Settings", "Workspace settings", "settings", "/settings", Teacher, Teacher),
     ];
 
     public static IEnumerable<PortalNavigationItem> ForUser(ClaimsPrincipal user) =>

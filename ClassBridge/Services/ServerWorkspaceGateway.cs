@@ -11,6 +11,18 @@ public sealed class ServerWorkspaceGateway(
 {
     private async Task<ClaimsPrincipal> U() => (await authentication.GetAuthenticationStateAsync()).User;
 
+    public async Task<List<AssistantAccess>> GetPermissionsAsync() =>
+        await workspace.GetPermissionsAsync(await U());
+
+    public async Task SavePermissionsAsync(ChangeAssistantAccess change) =>
+        await workspace.SavePermissionsAsync(await U(), change);
+
+    public async Task<WorkspaceProfile> GetProfileAsync() =>
+        await workspace.GetProfileAsync(await U());
+
+    public async Task<WorkspaceProfile> SaveProfileAsync(WorkspaceProfile profile) =>
+        await workspace.SaveProfileAsync(await U(), profile);
+
     public async Task<List<SubjectItem>> GetSubjectsAsync(bool includeArchived) =>
         await workspace.GetSubjectsAsync(await U(), includeArchived);
 

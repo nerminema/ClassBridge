@@ -308,7 +308,7 @@ else
                                     </div>
 
                                     <div class="small">
-                                        @Local(session.StartsAtUtc) - @WorkspaceTime.ToLocal(session.EndsAtUtc).ToString("HH:mm")
+                                        @WorkspaceTime.Format(session.StartsAtUtc, session.ZoneId) - @WorkspaceTime.ToLocal(session.EndsAtUtc, session.ZoneId).ToString("HH:mm") · @session.ZoneId
                                     </div>
 
                                     @if (!string.IsNullOrWhiteSpace(session.Location))

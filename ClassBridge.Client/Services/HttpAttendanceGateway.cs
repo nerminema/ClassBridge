@@ -16,6 +16,8 @@ public class HttpAttendanceGateway : IAttendanceGateway
         _http = http;
     }
 
+    public Task<AttendanceClock> GetClockAsync() => GetAsync<AttendanceClock>("api/attendance/clock", default);
+
     public Task<List<GroupOption>> GetGroupsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<List<GroupOption>>("api/attendance/groups", cancellationToken);
 

@@ -207,6 +207,104 @@ Check(dashboard.Contains("/attendance/41") && !dashboard.Contains("/attendance/4
 Check(dashboard.Contains("Needs follow-up") && !dashboard.Contains("Too early") &&
     !dashboard.Contains("At threshold"), "Attendance alert threshold and minimum sample");
 
+var settings = new WorkspaceService(factory, new GroupService(factory));
+db.WorkspaceMembers.Add(new WorkspaceMember { WorkspaceId = 1, UserId = "staff" });
+db.Workspaces.Add(new Workspace { Id = 2, Name = "Other school", OwnerUserId = "owner2" });
+db.WorkspaceMembers.Add(new WorkspaceMember { WorkspaceId = 2, UserId = "owner2" });
+await db.SaveChangesAsync();
+var teacher = Account("staff", "Teacher");
+var edit = await settings.GetProfileAsync(teacher);
+var stale = await settings.GetProfileAsync(teacher);
+edit.Name = "  Alexandria School  ";
+edit.ContactEmail = "school@example.org";
+edit.LogoPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+var saved = await settings.SaveProfileAsync(teacher, edit);
+var stored = await settings.GetProfileAsync(teacher);
+Check(stored.Name == "Alexandria School" && stored.ContactEmail == edit.ContactEmail &&
+    stored.LogoPng!.SequenceEqual(edit.LogoPng), "Workspace profile and logo persist");
+async Task Rejected(Func<Task> action, int code, string label)
+{
+    try { await action(); throw new Exception(label); }
+    catch (WorkspaceOperationException ex) when (ex.StatusCode == code) { Check(true, label); }
+}
+await Rejected(() => settings.GetProfileAsync(Account("staff", "Assistant")), 403, "Assistant cannot read settings");
+await Rejected(() => settings.SaveProfileAsync(Account("owner2", "Teacher"), saved), 409, "Cross-workspace update blocked");
+await Rejected(() => settings.SaveProfileAsync(teacher, stale), 409, "Stale edit blocked");
+saved.LogoPng = [1, 2];
+await Rejected(() => settings.SaveProfileAsync(teacher, saved), 400, "Invalid logo blocked");
+saved.LogoPng = null;
+saved.Name = " ";
+await Rejected(() => settings.SaveProfileAsync(teacher, saved), 400, "Blank name blocked");
+saved.Name = stored.Name;
+await settings.SaveProfileAsync(teacher, saved);
+Check((await settings.GetProfileAsync(teacher)).LogoPng == null &&
+    await db.WorkspaceAuditEntries.CountAsync(a => a.Action == "workspace.update") == 2,
+    "Logo removed and only successful saves audited");
+
+var rules = await settings.GetProfileAsync(teacher);
+rules.AttendanceThreshold = 101;
+await Rejected(() => settings.SaveProfileAsync(teacher, rules), 400, "Reject out-of-range threshold");
+rules.AttendanceThreshold = 60;
+rules.TimeZoneId = "Unknown/Nowhere";
+await Rejected(() => settings.SaveProfileAsync(teacher, rules), 400, "Reject invalid zone");
+rules.TimeZoneId = "Asia/Dubai";
+await settings.SaveProfileAsync(teacher, rules);
+var reader = new AttendanceService(factory, null!, provider.GetRequiredService<ILogger<AttendanceService>>());
+Check(await reader.GetClockAsync(teacher) == new AttendanceClock("Asia/Dubai", 60), "Teacher rules saved");
+Check(await reader.GetClockAsync(Account("owner2", "Teacher")) == new AttendanceClock(), "Other school retains default rules");
+var learner = Account("child1", "Student");
+var attendanceRow = (await reader.GetSummaryAsync(learner, null, null, null)).Rows.Single();
+Check(attendanceRow.Threshold == 60 && !attendanceRow.IsLow && attendanceRow.Percent == 66.7m,
+    "Student summary uses configured threshold");
+Check((await reader.GetClockAsync(learner)).ZoneId == "Asia/Dubai", "Student date filters use school time");
+var instant = new DateTime(2026, 12, 13, 21, 0, 0, DateTimeKind.Utc);
+var local = WorkspaceTime.ToLocal(instant, "Asia/Dubai");
+Check(local.Day == 14 && local.Hour == 1 && WorkspaceTime.ToUtc(local, "Asia/Dubai") == instant &&
+    WorkspaceTime.ToLocal(instant).Day == 13, "Local midnight and UTC round trip are isolated");
+foreach (var zone in WorkspaceTime.Supported) _ = WorkspaceTime.ToLocal(instant, zone);
+
+db.Users.Add(new ApplicationUser { Id = "helper", FullName = "Assistant One" });
+db.GroupMembers.AddRange(new GroupMember { UserId = "helper", GroupId = 1, Role = GroupRole.Assistant },
+    new GroupMember { UserId = "helper", GroupId = 2, Role = GroupRole.Assistant });
+db.ClassSessions.Add(new ClassSession { Id = 91, WorkspaceId = 1, GroupId = 1, Title = "Practice",
+    StartsAtUtc = now, EndsAtUtc = now.AddHours(1), Status = SessionStatus.Scheduled });
+await db.SaveChangesAsync();
+var helper = Account("helper", "Assistant");
+var assignments = await settings.GetPermissionsAsync(teacher);
+var first = assignments.Single(x => x.GroupName == "Maths");
+Check(first.Level == AttendanceAccess.Correct && first.ManageStudents, "Existing staff keep access");
+var limit = new ChangeAssistantAccess(first.MemberId, first.Level, true, AttendanceAccess.View, false);
+await Rejected(() => settings.SavePermissionsAsync(helper, limit), 403, "Assistant cannot change own permissions");
+await Rejected(() => settings.SavePermissionsAsync(Account("owner2", "Teacher"), limit), 404, "Permission changes isolated by workspace");
+await Rejected(() => settings.SavePermissionsAsync(teacher, limit with { Level = (AttendanceAccess)99 }), 400, "Unknown level rejected");
+await settings.SavePermissionsAsync(teacher, limit);
+await Rejected(() => settings.SavePermissionsAsync(teacher, limit), 409, "Stale permission edit rejected");
+var groupService = new GroupService(factory);
+Check(!await groupService.ApplyActionAsync(helper, 1, "child1", GroupMemberAction.Ban), "Student management denied");
+Check((await groupService.GetTransferTargetsAsync(helper, 2))!.Count == 0, "Restricted transfer destination excluded");
+Check((await reader.GetRegisterAsync(helper, 91))?.Level == AttendanceAccess.View, "View only can open register");
+async Task Denied(Func<Task> action, string label)
+{
+    try { await action(); throw new Exception(label); }
+    catch (UnauthorizedAccessException) { Check(true, label); }
+}
+var mark = new SaveAttendanceRequest { Entries = [new AttendanceEntry { StudentId = 1, Status = AttendanceStatus.Present }] };
+await Denied(() => reader.SaveRegisterAsync(helper, 91, mark), "View only cannot save");
+await settings.SavePermissionsAsync(teacher, new(first.MemberId, AttendanceAccess.View, false, AttendanceAccess.Mark, false));
+await reader.SaveRegisterAsync(helper, 91, mark);
+var record = await db.AttendanceRecords.SingleAsync(r => r.SessionId == 91);
+Check(record.Status == AttendanceStatus.Present, "Mark new can record first attendance");
+mark.Entries[0].Note = "edited";
+await Denied(() => reader.SaveRegisterAsync(helper, 91, mark), "Mark new cannot edit saved notes");
+await Denied(() => reader.CorrectAsync(helper, record.Id, new() { Status = AttendanceStatus.Late, Reason = "Late" }),
+    "Mark new cannot correct from history");
+await settings.SavePermissionsAsync(teacher, new(first.MemberId, AttendanceAccess.Mark, false, AttendanceAccess.Blocked, true));
+Check(await reader.GetRegisterAsync(helper, 91) == null && (await reader.GetGroupsAsync(helper)).Single().Id == 2,
+    "No access blocks direct register but leaves second group visible");
+Check((await settings.GetPermissionsAsync(teacher)).Single(x => x.GroupName == "Physics").Level == AttendanceAccess.Correct,
+    "Same assistant retains independent group permissions");
+Check(await db.WorkspaceAuditEntries.CountAsync(a => a.Action == "staff.permissions") == 3, "Permission changes audited");
+
 public class StudentFake : DispatchProxy
 {
     public StudentProgressResponse Progress { get; set; } = null!;
@@ -220,6 +318,7 @@ public class AttendanceFake : DispatchProxy
     public List<GroupOption> Groups { get; set; } = [];
     protected override object Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
+        nameof(IAttendanceGateway.GetClockAsync) => Task.FromResult(new AttendanceClock()),
         nameof(IAttendanceGateway.GetGroupsAsync) => Task.FromResult(Groups),
         nameof(IAttendanceGateway.GetSessionsAsync) when args![2] is 7 =>
             Task.FromResult(new List<AttendanceSessionItem>

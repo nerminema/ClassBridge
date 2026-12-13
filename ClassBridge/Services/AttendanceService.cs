@@ -30,8 +30,12 @@ public class AttendanceService
         string UserId,
         string Role,
         int? WorkspaceId,
-        List<int> GroupIds)
+        List<int> GroupIds,
+        Dictionary<int, AttendanceAccess>? Levels = null)
     {
+        public AttendanceAccess Level(int? groupId) => IsTeacher ? AttendanceAccess.Correct :
+            groupId is int id && Levels != null ? Levels.GetValueOrDefault(id, AttendanceAccess.Blocked) : AttendanceAccess.Blocked;
+
         public bool IsTeacher => Role == AppRoles.Teacher;
 
         public bool IsAssistant => Role == AppRoles.Assistant;
@@ -154,7 +158,7 @@ public class AttendanceService
 
         return session is null
             ? null
-            : await BuildRegisterAsync(context, session, cancellationToken);
+            : await BuildRegisterAsync(context, session, access, cancellationToken);
     }
 
     public async Task<AttendanceRegister?> SaveRegisterAsync(
@@ -181,6 +185,9 @@ public class AttendanceService
             throw new ValidationException(
                 "Attendance cannot be taken for a cancelled session.");
         }
+
+        var level = access.Level(session.GroupId);
+        if (level < AttendanceAccess.Mark) throw new UnauthorizedAccessException();
 
         if (request.Entries.Count == 0)
         {
@@ -219,6 +226,9 @@ public class AttendanceService
         var existing = await context.AttendanceRecords
             .Where(r => r.SessionId == session.Id)
             .ToDictionaryAsync(r => r.StudentId, cancellationToken);
+
+        if (level == AttendanceAccess.Mark && entries.Any(e => existing.ContainsKey(e.StudentId)))
+            throw new UnauthorizedAccessException();
 
         var reason = request.Reason?.Trim();
 
@@ -299,7 +309,7 @@ public class AttendanceService
 
         await AfterChangeAsync(context, session, notify, affected, before, cancellationToken);
 
-        return await BuildRegisterAsync(context, session, cancellationToken);
+        return await BuildRegisterAsync(context, session, access, cancellationToken);
     }
 
     // ------------------------------------------------------------ SCR-37
@@ -353,7 +363,7 @@ public class AttendanceService
 
         return new AttendanceHistoryResponse
         {
-            Items = await ToItemsAsync(context, rows, cancellationToken),
+            Items = await ToItemsAsync(context, access, rows, cancellationToken),
             TotalCount = total,
             Page = page,
             PageSize = PageSize
@@ -387,6 +397,8 @@ public class AttendanceService
         {
             return null;
         }
+
+        if (access.Level(session.GroupId) != AttendanceAccess.Correct) throw new UnauthorizedAccessException();
 
         if (!Enum.IsDefined(request.Status))
         {
@@ -459,7 +471,7 @@ public class AttendanceService
 
         return row is null
             ? null
-            : (await ToItemsAsync(context, [row], cancellationToken))[0];
+            : (await ToItemsAsync(context, access, [row], cancellationToken))[0];
     }
 
     public async Task<List<AttendanceChangeItem>?> GetChangesAsync(
@@ -504,6 +516,28 @@ public class AttendanceService
     // ------------------------------------------------------------ SCR-38
 
     // Groups the viewer can pick in the filters (staff only).
+    public async Task<AttendanceClock> GetClockAsync(ClaimsPrincipal user)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync();
+        var access = await GetAccessAsync(db, user);
+        if (!access.IsStaff)
+        {
+            var profiles = db.Students.Where(s => !s.IsArchived);
+            if (access.Role == AppRoles.Parent)
+            {
+                var children = db.Users.Where(u => u.ParentUserId == access.UserId &&
+                    !u.IsDisabled && u.ParentLinkStatus == ParentLinks.Confirmed).Select(u => u.Id);
+                profiles = profiles.Where(s => s.UserId != null && children.Contains(s.UserId));
+            }
+            else profiles = profiles.Where(s => s.UserId == access.UserId);
+            var zones = await profiles.Select(s => s.Workspace.TimeZoneId).Distinct().Take(2).ToListAsync();
+            // A combined date filter needs one explicit reference zone.
+            return zones.Count == 1 ? new AttendanceClock(zones[0]) : new AttendanceClock("UTC");
+        }
+        return await db.Workspaces.Where(w => w.Id == access.WorkspaceId)
+            .Select(w => new AttendanceClock(w.TimeZoneId, w.AttendanceThreshold)).SingleAsync();
+    }
+
     public async Task<List<GroupOption>> GetGroupsAsync(
         ClaimsPrincipal user,
         CancellationToken cancellationToken = default)
@@ -617,7 +651,11 @@ public class AttendanceService
 
         var records = await query.ToListAsync(cancellationToken);
 
-        var rows = students.Select(student =>
+        var rules = await context.Students.Where(s => studentIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.Workspace.Name, s.Workspace.TimeZoneId, s.Workspace.AttendanceThreshold })
+            .ToDictionaryAsync(s => s.Id, cancellationToken);
+
+        var rows = students.Where(s => rules.ContainsKey(s.Id)).Select(student =>
         {
             var mine = records.Where(r => r.StudentId == student.Id).ToList();
             var present = mine.Count(r => r.Status == AttendanceStatus.Present);
@@ -628,6 +666,9 @@ public class AttendanceService
 
             return new AttendanceSummaryRow
             {
+                Threshold = rules[student.Id].AttendanceThreshold,
+                WorkspaceName = rules[student.Id].Name,
+                ZoneId = rules[student.Id].TimeZoneId,
                 StudentId = student.Id,
                 StudentName = student.Name,
                 StudentCode = student.Code,
@@ -721,17 +762,18 @@ public class AttendanceService
             var after = await ComputeStatsAsync(
                 context, session.WorkspaceId, session.GroupId, affected, cancellationToken);
 
-            var teacherId = await context.Workspaces
+            var policy = await context.Workspaces
                 .Where(w => w.Id == session.WorkspaceId)
-                .Select(w => w.OwnerUserId)
-                .FirstOrDefaultAsync(cancellationToken);
+                .Select(w => new { w.OwnerUserId, w.AttendanceThreshold })
+                .SingleAsync(cancellationToken);
+            var teacherId = policy.OwnerUserId;
 
             foreach (var studentId in affected)
             {
-                var wasLow = IsLow(before.GetValueOrDefault(studentId));
+                var wasLow = IsLow(before.GetValueOrDefault(studentId), policy.AttendanceThreshold);
                 var nowStats = after.GetValueOrDefault(studentId);
 
-                if (wasLow || !IsLow(nowStats))
+                if (wasLow || !IsLow(nowStats, policy.AttendanceThreshold))
                 {
                     continue;
                 }
@@ -740,7 +782,7 @@ public class AttendanceService
                 var percent = nowStats.Attended * 100m / nowStats.Counted;
 
                 var message =
-                    $"{student.FullName}'s attendance is {percent:0.#}%, below {AttendanceLimits.LowAttendancePercent:0}%.";
+                    $"{student.FullName}'s attendance is {percent:0.#}%, below {policy.AttendanceThreshold:0}%.";
 
                 var recipients = new List<string>();
 
@@ -795,9 +837,9 @@ public class AttendanceService
         }
     }
 
-    private static bool IsLow((int Counted, int Attended) stats) =>
+    private static bool IsLow((int Counted, int Attended) stats, int threshold) =>
         stats.Counted >= AttendanceLimits.MinSessionsForAlert &&
-        stats.Attended * 100m / stats.Counted < AttendanceLimits.LowAttendancePercent;
+        stats.Attended * 100m / stats.Counted < threshold;
 
     // Counted = Present + Late + Absent, Attended = Present + Late.
     private static async Task<Dictionary<int, (int Counted, int Attended)>>
@@ -882,6 +924,7 @@ public class AttendanceService
 
     private static async Task<List<AttendanceHistoryItem>> ToItemsAsync(
         ApplicationDbContext context,
+        Access access,
         List<HistoryRow> rows,
         CancellationToken cancellationToken)
     {
@@ -892,6 +935,7 @@ public class AttendanceService
 
         return rows.Select(r => new AttendanceHistoryItem
         {
+            CanCorrect = access.Level(r.GroupId) == AttendanceAccess.Correct,
             RecordId = r.RecordId,
             SessionId = r.SessionId,
             SessionTitle = r.SessionTitle,
@@ -910,6 +954,7 @@ public class AttendanceService
     private static async Task<AttendanceRegister> BuildRegisterAsync(
         ApplicationDbContext context,
         ClassSession session,
+        Access access,
         CancellationToken cancellationToken)
     {
         var students = await GroupAccess
@@ -926,6 +971,9 @@ public class AttendanceService
 
         return new AttendanceRegister
         {
+            Level = access.Level(session.GroupId),
+            ZoneId = await context.Workspaces.Where(w => w.Id == session.WorkspaceId)
+                .Select(w => w.TimeZoneId).SingleAsync(cancellationToken),
             SessionId = session.Id,
             Title = session.Title,
             GroupName = session.Group?.Name,
@@ -1082,8 +1130,10 @@ public class AttendanceService
                 .Where(m => m.UserId == userId &&
                             m.Role == GroupRole.Assistant &&
                             m.Status == GroupMemberStatus.Active &&
-                            !m.Group.IsArchived)
-                .Select(m => new { m.GroupId, m.Group.WorkspaceId })
+                            !m.Group.IsArchived && m.Group.Workspace.IsActive &&
+                            (m.AttendanceLevel == AttendanceAccess.View || m.AttendanceLevel == AttendanceAccess.Mark ||
+                             m.AttendanceLevel == AttendanceAccess.Correct))
+                .Select(m => new { m.GroupId, m.Group.WorkspaceId, m.AttendanceLevel })
                 .ToListAsync();
 
             if (groups.Count == 0)
@@ -1099,8 +1149,8 @@ public class AttendanceService
                 AppRoles.Assistant,
                 workspaceId,
                 groups.Where(g => g.WorkspaceId == workspaceId)
-                    .Select(g => g.GroupId)
-                    .ToList());
+                    .Select(g => g.GroupId).ToList(),
+                groups.Where(g => g.WorkspaceId == workspaceId).ToDictionary(g => g.GroupId, g => g.AttendanceLevel));
         }
 
         if (user.IsInRole(AppRoles.Student))

@@ -18,6 +18,10 @@ public class AttendanceController : ControllerBase
         _attendance = attendance;
     }
 
+    [HttpGet("clock")]
+    public Task<IActionResult> GetClock() =>
+        RunAsync(async () => Ok(await _attendance.GetClockAsync(User)));
+
     [HttpGet("groups")]
     public Task<IActionResult> GetGroups(CancellationToken cancellationToken) =>
         RunAsync(async () =>
