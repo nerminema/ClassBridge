@@ -115,6 +115,7 @@ builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<IWorkspaceGateway, ServerWorkspaceGateway>();
 builder.Services.AddScoped<ParentService>();
+builder.Services.AddScoped<ParentLinkRequestService>();
 builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();

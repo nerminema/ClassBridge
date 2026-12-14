@@ -21,13 +21,16 @@ public class ProfileModel : PageModel
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly ApplicationDbContext _context;
     private readonly DbFileStore _files;
+    private readonly ParentLinkRequestService _linkRequests;
 
     public ProfileModel(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         ApplicationDbContext context,
-        DbFileStore files)
+        DbFileStore files,
+        ParentLinkRequestService linkRequests)
     {
+        _linkRequests = linkRequests;
         _userManager = userManager;
         _signInManager = signInManager;
         _context = context;
@@ -127,9 +130,15 @@ public class ProfileModel : PageModel
 
         string notice = string.Empty;
 
+        // Set when this save sends a parent a request they have not had yet.
+        string? newRequestTo = null;
+
         if (isStudent)
         {
             var newParentPhone = Details.ParentPhoneNumber!.Trim();
+            var waitingOn = user.ParentLinkStatus == ParentLinks.Pending
+                ? user.ParentUserId
+                : null;
 
             // A different number means starting over with a new link.
             var phoneChanged =
@@ -152,6 +161,11 @@ public class ProfileModel : PageModel
                 user.ParentLinkStatus = parentId is null
                     ? ParentLinks.None
                     : ParentLinks.Pending;
+
+                if (parentId != waitingOn)
+                {
+                    newRequestTo = parentId;
+                }
             }
 
             if (user.ParentLinkStatus != ParentLinks.Confirmed)
@@ -187,6 +201,11 @@ public class ProfileModel : PageModel
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(student => student.PhoneNumber, phone)
                     .SetProperty(student => student.UpdatedAtUtc, now));
+        }
+
+        if (newRequestTo is not null)
+        {
+            await _linkRequests.NotifyAsync(newRequestTo, user.FullName);
         }
 
         DetailsStatus = "Details updated successfully." + notice;
@@ -513,45 +532,10 @@ public class ProfileModel : PageModel
         }
     }
 
-    // Finds the one Parent or Teacher account that uses this phone number.
-    // Returns null when there is no match or more than one.
-    private async Task<string?> FindParentAccountAsync(
-        ApplicationUser student, string phone)
-    {
-        var key = MatchKey(phone);
-
-        // Too short to be a real number: don't guess.
-        if (key.Length < 7)
-        {
-            return null;
-        }
-
-        var roleIds = await _context.Roles
-            .Where(role => role.Name == AppRoles.Parent
-                        || role.Name == AppRoles.Teacher)
-            .Select(role => role.Id)
-            .ToListAsync();
-
-        // Stored numbers may contain spaces, dashes, brackets or a +, so strip
-        // them in the query and compare the last digits.
-        var matches = await _context.Users
-            .Where(u => u.Id != student.Id
-                && u.PhoneNumber != null
-                && u.PhoneNumber
-                    .Replace(" ", "")
-                    .Replace("-", "")
-                    .Replace("(", "")
-                    .Replace(")", "")
-                    .Replace("+", "")
-                    .EndsWith(key)
-                && _context.UserRoles.Any(link =>
-                    link.UserId == u.Id && roleIds.Contains(link.RoleId)))
-            .Select(u => u.Id)
-            .Take(2)
-            .ToListAsync();
-
-        return matches.Count == 1 ? matches[0] : null;
-    }
+    // The Parent (or Teacher) account this number means.
+    private Task<string?> FindParentAccountAsync(
+        ApplicationUser student, string phone) =>
+        ParentLinkRequestService.FindAccountAsync(_context, phone, student.Id);
 
     // Digits only, last 10: so 01012345678 and +201012345678 match.
     private static string MatchKey(string? phone)

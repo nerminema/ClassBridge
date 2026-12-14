@@ -15,8 +15,18 @@ namespace ClassBridge.Controllers;
 public sealed class FamilyController(
     StudentProgressService progress,
     FamilyPaymentService payments,
-    WorkspaceService workspace) : ControllerBase
+    WorkspaceService workspace,
+    ParentLinkRequestService linkRequests) : ControllerBase
 {
+    [HttpGet("link-requests")]
+    public async Task<ActionResult<List<FamilyLinkRequest>>> LinkRequests() =>
+        Ok(await linkRequests.GetRequestsAsync(User));
+
+    [HttpPost("link-requests/{studentUserId}/{answer:regex(^(accept|decline)$)}")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AnswerLinkRequest(string studentUserId, string answer) =>
+        await linkRequests.AnswerAsync(User, studentUserId, answer == "accept") ? NoContent() : NotFound();
+
     [HttpGet("reports")]
     public async Task<ActionResult<List<FamilyReport>>> Reports() =>
         Ok((await workspace.ParentPublicationsAsync(User, null))

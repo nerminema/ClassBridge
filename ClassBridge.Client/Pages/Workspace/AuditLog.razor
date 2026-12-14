@@ -8,8 +8,8 @@
 @inherits WorkspacePageBase
 @attribute [Authorize(Roles = "Teacher")]
 
-<PageTitle>Audit log - ClassBridge</PageTitle>
-<PortalPageHeader Title="Audit log" Section="Settings"
+<PageTitle>Workspace history - ClassBridge</PageTitle>
+<PortalPageHeader Title="Workspace history" Section="Settings"
                   Description="Sensitive changes in your workspace, by you and your assistants: who made them, when, and to what. Entries cannot be edited or deleted." />
 <StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
 
@@ -39,7 +39,7 @@
         <p class="small text-muted" role="status">@_result.TotalCount change(s)</p>
         <div class="cb-table-wrap">
             <table class="cb-table">
-                <caption class="visually-hidden">Audit log</caption>
+                <caption class="visually-hidden">Workspace history</caption>
                 <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Record</th><th scope="col">Details</th></tr></thead>
                 <tbody>
                     @foreach (var a in _result.Items)
@@ -67,7 +67,7 @@
         </div>
         @if (_result.TotalCount > _result.PageSize)
         {
-            <nav class="cb-toolbar mt-3" aria-label="Audit pages">
+            <nav class="cb-toolbar mt-3" aria-label="History pages">
                 <button class="cb-button is-secondary" type="button" disabled="@(_result.Page <= 1 || Busy)" @onclick="() => LoadAsync(_result.Page - 1)">Previous</button>
                 <span>Page @_result.Page of @Pages(_result.TotalCount, _result.PageSize)</span>
                 <button class="cb-button is-secondary" type="button" disabled="@(_result.Page >= Pages(_result.TotalCount, _result.PageSize) || Busy)" @onclick="() => LoadAsync(_result.Page + 1)">Next</button>

@@ -10,6 +10,21 @@ public sealed class HttpParentGateway(HttpClient http) : IParentGateway
     public Task<List<FamilyChild>> GetFamilyAsync() =>
         SendAsync<List<FamilyChild>>(HttpMethod.Get, "api/family");
 
+    public Task<List<FamilyLinkRequest>> GetLinkRequestsAsync() =>
+        SendAsync<List<FamilyLinkRequest>>(HttpMethod.Get, "api/family/link-requests");
+
+    public async Task<bool> AnswerLinkRequestAsync(string studentUserId, bool accept)
+    {
+        try
+        {
+            await SendAsync<object>(HttpMethod.Post,
+                $"api/family/link-requests/{Uri.EscapeDataString(studentUserId)}/{(accept ? "accept" : "decline")}",
+                new { }, expectBody: false);
+            return true;
+        }
+        catch (ParentOperationException exception) when (exception.StatusCode == 404) { return false; }
+    }
+
     public Task<List<FamilyReport>> GetPublishedReportsAsync() =>
         SendAsync<List<FamilyReport>>(HttpMethod.Get, "api/family/reports");
 

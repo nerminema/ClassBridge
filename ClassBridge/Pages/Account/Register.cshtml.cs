@@ -28,14 +28,17 @@ public class RegisterModel : PageModel
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly ApplicationDbContext _context;
     private readonly ParentService _parents;
+    private readonly ParentLinkRequestService _linkRequests;
 
     public RegisterModel(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         RoleManager<IdentityRole> roleManager,
         ApplicationDbContext context,
-        ParentService parents)
+        ParentService parents,
+        ParentLinkRequestService linkRequests)
     {
+        _linkRequests = linkRequests;
         _userManager = userManager;
         _signInManager = signInManager;
         _roleManager = roleManager;
@@ -267,6 +270,11 @@ public class RegisterModel : PageModel
             await LinkWaitingStudentsAsync(user, Input.LinkedPhoneNumber!);
         }
 
+        if (user.ParentLinkStatus == ParentLinks.Pending && user.ParentUserId is not null)
+        {
+            await _linkRequests.NotifyAsync(user.ParentUserId, user.FullName);
+        }
+
         await _signInManager.SignInAsync(user, isPersistent: false);
 
         var principal = await _signInManager.CreateUserPrincipalAsync(user);
@@ -327,40 +335,9 @@ public class RegisterModel : PageModel
                     link.UserId == u.Id && roleIds.Contains(link.RoleId)));
     }
 
-    // Finds the one Parent or Teacher account using this number (as Profile does).
-    private async Task<string?> FindParentAccountAsync(string phone)
-    {
-        var key = MatchKey(phone);
-
-        // Too short to be a real number: don't guess.
-        if (key.Length < 7)
-        {
-            return null;
-        }
-
-        var roleIds = await _context.Roles
-            .Where(role => role.Name == AppRoles.Parent
-                        || role.Name == AppRoles.Teacher)
-            .Select(role => role.Id)
-            .ToListAsync();
-
-        var matches = await _context.Users
-            .Where(u => u.PhoneNumber != null
-                && u.PhoneNumber
-                    .Replace(" ", "")
-                    .Replace("-", "")
-                    .Replace("(", "")
-                    .Replace(")", "")
-                    .Replace("+", "")
-                    .EndsWith(key)
-                && _context.UserRoles.Any(link =>
-                    link.UserId == u.Id && roleIds.Contains(link.RoleId)))
-            .Select(u => u.Id)
-            .Take(2)
-            .ToListAsync();
-
-        return matches.Count == 1 ? matches[0] : null;
-    }
+    // The Parent (or Teacher) account this number means (as Profile does).
+    private Task<string?> FindParentAccountAsync(string phone) =>
+        ParentLinkRequestService.FindAccountAsync(_context, phone);
 
     // A parent account a teacher created that has no password yet. Two things
     // must match, the phone number and either the email address or the number

@@ -369,6 +369,63 @@ linkedChild.ParentLinkStatus = ParentLinks.Declined;
 await db.SaveChangesAsync();
 await Rejected(() => settings.ParentPublicationsAsync(Account("a"), receipt.Id), 404, "Revoking link blocks previously published report");
 
+// Linking requests: a second child of a parent who already has one.
+foreach (var roleName in new[] { AppRoles.Parent, AppRoles.Teacher, AppRoles.Student })
+{
+    if (!await db.Roles.AnyAsync(r => r.Name == roleName))
+        db.Roles.Add(new Microsoft.AspNetCore.Identity.IdentityRole { Id = "link-" + roleName, Name = roleName });
+}
+await db.SaveChangesAsync();
+async Task<ApplicationUser> Person(string id, string roleName, string? phone = null, string? parentPhone = null)
+{
+    var person = new ApplicationUser { Id = id, FullName = id, PhoneNumber = phone, ParentPhoneNumber = parentPhone };
+    db.Users.Add(person);
+    var roleId = await db.Roles.Where(r => r.Name == roleName).Select(r => r.Id).FirstAsync();
+    db.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<string> { UserId = id, RoleId = roleId });
+    await db.SaveChangesAsync();
+    return person;
+}
+await Person("mum", AppRoles.Parent, "01020000001");
+await Person("samePhoneTeacher", AppRoles.Teacher, "+201020000001");
+var second = await Person("second", AppRoles.Student, "01030000002", "010 2000 0001");
+var third = await Person("third", AppRoles.Student, "01030000003", "01020000001");
+var declinedChild = await Person("declinedChild", AppRoles.Student, "01030000004", "01020000001");
+declinedChild.ParentLinkStatus = ParentLinks.Declined;
+await db.SaveChangesAsync();
+Check(await ParentLinkRequestService.FindAccountAsync(db, "01020000001") == "mum",
+    "Parent account wins over a teacher on the same number");
+var links = new ParentLinkRequestService(factory,
+    new NotificationService(factory, null!, Microsoft.Extensions.Options.Options.Create(new ClassBridge.Configuration.EmailSettings())),
+    Microsoft.Extensions.Logging.Abstractions.NullLogger<ParentLinkRequestService>.Instance);
+var waiting = await links.GetRequestsAsync(Account("mum"));
+Check(waiting.Select(r => r.StudentUserId).Order().SequenceEqual(["second", "third"]),
+    "Unmatched students become requests, declined ones do not");
+var notices = await db.Notifications.AsNoTracking().Where(n => n.RecipientUserId == "mum").ToListAsync();
+Check(notices.Count == 2 && notices.All(n => n.WorkspaceId == null && n.LinkUrl == "/parent/links"),
+    "Parent is notified once per request");
+await links.GetRequestsAsync(Account("mum"));
+Check(await db.Notifications.CountAsync(n => n.RecipientUserId == "mum") == 2, "Reloading does not notify again");
+Check(!await links.AnswerAsync(Account("a"), "second", true), "Another parent cannot answer the request");
+Check(await links.AnswerAsync(Account("mum"), "second", true) && await links.AnswerAsync(Account("mum"), "third", false),
+    "Parent accepts and declines");
+await db.Entry(second).ReloadAsync();
+await db.Entry(third).ReloadAsync();
+Check(second.ParentLinkStatus == ParentLinks.Confirmed && second.ParentUserId == "mum" &&
+      third.ParentLinkStatus == ParentLinks.Declined && third.ParentUserId == null, "Answers are saved");
+Check(!await links.AnswerAsync(Account("mum"), "second", false) && (await links.GetRequestsAsync(Account("mum"))).Count == 0,
+    "Answered requests are gone");
+
+fake.Requests = [new FamilyLinkRequest("child9", "Waiting Child", DateTime.UtcNow)];
+var tabbed = await Render("dashboard");
+Check(tabbed.Contains("Linking requests") && tabbed.Contains("text-bg-warning"), "Overview shows the request count");
+var linkTab = await Render("links");
+Check(linkTab.Contains("Waiting Child") && linkTab.Contains(">Accept<") && linkTab.Contains(">Decline<"), "Linking requests tab");
+var rows = fake.Rows;
+fake.Rows = [];
+Check((await Render("dashboard")).Contains("/parent/links"), "Parent with no children is sent to the request");
+Check((await Render("links")).Contains("Waiting Child"), "Requests show before any child is confirmed");
+fake.Rows = rows;
+
 Microsoft.AspNetCore.Mvc.IActionResult Landing(ClaimsPrincipal principal) => new ClassBridge.Pages.IndexModel
 {
     PageContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal } }
@@ -421,8 +478,11 @@ public class AttendanceFake : DispatchProxy
 public class FamilyFake : DispatchProxy
 {
     public List<FamilyChild> Rows { get; set; } = [];
+    public List<FamilyLinkRequest> Requests { get; set; } = [];
     protected override object Invoke(MethodInfo? method, object?[]? args) =>
-        method?.Name == nameof(IParentGateway.GetFamilyAsync) ? Task.FromResult(Rows) : throw new NotSupportedException();
+        method?.Name == nameof(IParentGateway.GetFamilyAsync) ? Task.FromResult(Rows)
+        : method?.Name == nameof(IParentGateway.GetLinkRequestsAsync) ? Task.FromResult(Requests)
+        : throw new NotSupportedException();
 }
 
 sealed class PaymentFake : IPaymentGateway

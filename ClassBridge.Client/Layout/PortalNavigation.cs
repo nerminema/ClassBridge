@@ -49,7 +49,7 @@ public static class PortalNavigation
         new("Dashboard", "Dashboard", "dashboard", "/referrer", "Referrer"),
 
         new("Home", "Home", "dashboard", "/student/dashboard", Student),
-        new("Home", "Home", "dashboard", "/parent/dashboard", Parent, ["/parent/children"]),
+        new("Home", "Home", "dashboard", "/parent/dashboard", Parent, ["/parent/children", "/parent/links"]),
 
         new("Groups", "Teaching groups", "groups", "/groups", Staff, ["/join"]),
         new("Groups", "Subjects", "materials", "/subjects", Teacher),
@@ -101,9 +101,7 @@ public static class PortalNavigation
         new(AccountMenu, "Users and permissions", "students", "/users", Teacher),
         new(AccountMenu, "Messaging limits", "message", "/messaging-limits", Teacher),
         new(AccountMenu, "Google Forms", "quiz", "/settings/google-forms", Teacher, FullPageLoad: true),
-        new(AccountMenu, "Email settings", "settings", "/settings/email", Teacher, FullPageLoad: true),
-        new(AccountMenu, "Email delivery log", "message", "/notification-deliveries", Teacher),
-        new(AccountMenu, "Audit log", "approval", "/audit", Teacher),
+        new(AccountMenu, "Workspace history", "approval", "/audit", Teacher),
         new(AccountMenu, "Archived records", "report", "/archive", Teacher),
     ];
 

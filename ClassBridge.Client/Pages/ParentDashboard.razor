@@ -5,6 +5,7 @@
 @page "/parent/payments"
 @page "/parent/homework"
 @page "/parent/quizzes"
+@page "/parent/links"
 @using System.Globalization
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
@@ -33,11 +34,40 @@
         <p class="alert alert-warning" role="alert">Unable to load your family. Refresh to try again.</p>
         @if (Focused) { <div>@RefreshButton</div> }
     }
+    else if (view == "links")
+    {
+        @Tabs
+        <section class="cb-panel">
+            <h2>Linking requests</h2>
+            <small>Accept only your own child. Once linked, you can see their classes, results and payments.</small>
+            @if (linkNotice is not null) { <p class="alert alert-success mb-0" role="status">@linkNotice</p> }
+            @if (linkError is not null) { <p class="alert alert-danger mb-0" role="alert">@linkError</p> }
+            @if (requests.Count == 0) { <p>No requests are waiting.</p> }
+            @foreach (var r in requests)
+            {
+                <div class="entry" @key="r.StudentUserId">
+                    <div><b data-no-tr>@r.Name</b><small>@($"Signed up {Day(r.RequestedUtc)}")</small></div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary" disabled="@answering" @onclick="() => Answer(r, true)">Accept</button>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@answering" @onclick="() => Answer(r, false)">Decline</button>
+                    </div>
+                </div>
+            }
+        </section>
+    }
     else if (children.Count == 0)
     {
+        @Tabs
         <section class="cb-panel">
             <h2>No confirmed links yet</h2>
-            <p>Accept your child's request on <a href="/account/profile" data-enhance-nav="false">your profile</a>, or ask their teacher to confirm your parent link. Then refresh this page.</p>
+            @if (requests.Count > 0)
+            {
+                <p>Your child is waiting for you. <a href="/parent/links">Open linking requests</a></p>
+            }
+            else
+            {
+                <p>Ask your child to enter your phone number on their profile, or ask their teacher to confirm your parent link. Then refresh this page.</p>
+            }
             <a href="/conversations">Open messages</a>
         </section>
     }
@@ -67,12 +97,7 @@
                 </div>
                 <div class="caption">@data.Groups.Count(g => g.GroupId > 0) groups · @marks.Count results<br />All dates in Cairo time</div>
             </section>
-            <nav class="cb-seg views" aria-label="Family views">
-                @foreach (var tab in Views)
-                {
-                    <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text</a>
-                }
-            </nav>
+            @Tabs
             if (!inGroup)
             {
                 @NoGroup(child)
@@ -210,7 +235,8 @@
 
     // Every other view is one section of the overview, opened up.
     private static readonly (string Path, string Text)[] Views = [
-        ("dashboard", "Overview"), ("attendance", "Attendance"), ("payments", "Payments"), ("reports", "Reports")];
+        ("dashboard", "Overview"), ("attendance", "Attendance"), ("payments", "Payments"), ("reports", "Reports"),
+        ("links", "Linking requests")];
     private static readonly (string Path, string Text, string Icon)[] Areas = [
         ("attendance", "Attendance", "attendance"), ("payments", "Payments", "payments"), ("reports", "Reports", "report"),
         ("homework", "Homework", "homework"), ("quizzes", "Quizzes", "quiz")];
@@ -222,12 +248,44 @@
         get
         {
             var last = new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last().ToLowerInvariant();
-            return Areas.Any(a => a.Path == last) ? last : "dashboard";
+            return last == "links" || Areas.Any(a => a.Path == last) ? last : "dashboard";
         }
     }
-    private bool Focused => view != "dashboard";
+    private bool Focused => Areas.Any(a => a.Path == view);
     private bool Report => view == "reports";
-    private string Heading => Focused ? Areas.First(a => a.Path == view).Text : "Parent dashboard";
+    private string Heading => Focused ? Areas.First(a => a.Path == view).Text
+        : view == "links" ? "Linking requests" : "Parent dashboard";
+
+    private RenderFragment Tabs =>
+        @<nav class="cb-seg views" aria-label="Family views">
+            @foreach (var tab in Views)
+            {
+                <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text@if (tab.Path == "links" && requests.Count > 0)
+                    {<span class="badge text-bg-warning ms-2">@requests.Count</span>}</a>
+            }
+        </nav>;
+
+    private List<FamilyLinkRequest> requests = [];
+    private string? linkNotice, linkError;
+    private bool answering;
+
+    private async Task Answer(FamilyLinkRequest request, bool accept)
+    {
+        if (answering) return;
+        answering = true;
+        linkNotice = linkError = null;
+        try
+        {
+            if (await Family.AnswerLinkRequestAsync(request.StudentUserId, accept))
+                linkNotice = accept
+                    ? $"{request.Name} is now linked to your account."
+                    : $"The request from {request.Name} was declined.";
+            else linkError = "That request is no longer available.";
+        }
+        catch (Exception) { linkError = "We could not save your answer. Please try again."; }
+        finally { answering = false; }
+        await Load();
+    }
 
     private List<FamilyChild> children = [];
     private bool loading, failed;
@@ -383,7 +441,7 @@
         if (!new Uri(args.Location).AbsolutePath.StartsWith("/parent/", StringComparison.OrdinalIgnoreCase)) return;
         _ = InvokeAsync(async () =>
         {
-            confirming = notice = payError = null;
+            confirming = notice = payError = linkNotice = linkError = null;
             StateHasChanged();
             await Load();
             StateHasChanged();
@@ -402,6 +460,8 @@
                 selected = children.FirstOrDefault()?.ProfileId ?? 0;
         }
         catch (Exception) { children = []; failed = true; }
+        try { requests = await Family.GetLinkRequestsAsync(); }
+        catch (Exception) { requests = []; if (view == "links") failed = true; }
         // The rest of the page still works if the published list cannot be read.
         try { published = await Family.GetPublishedReportsAsync(); }
         catch (Exception) { published = []; }

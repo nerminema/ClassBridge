@@ -23,6 +23,30 @@
 --bg-rgb:18,18,18;--surface-rgb:28,28,28;--text-rgb:237,237,237;--muted-rgb:168,168,168;--teal-rgb:212,212,212;--danger-rgb:248,113,113;--amber-ink-rgb:253,230,138;
 --shadow-card:0 0 0 1px var(--line);--shadow-pop:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.4)}
 
+/* Every drop-down list looks like the navigation menus. Browsers without
+   customizable select (Firefox, Safari) keep their own list. */
+@supports (appearance:base-select){
+select:not([multiple],[size]),select:not([multiple],[size])::picker(select){appearance:base-select}
+select:not([multiple],[size],[hidden]){display:inline-flex;align-items:center;gap:8px;overflow:hidden;white-space:nowrap;background-image:none;cursor:pointer}
+/* Where a box is as wide as its text, it would resize with each choice and
+   shift its row. */
+:is(.col-auto,.col-sm-auto,.col-md-auto,.col-lg-auto,.cb-toolbar)>select.form-select:not([multiple],[size],.form-select-sm){min-inline-size:12.5rem}
+select:not([multiple],[size]):disabled{cursor:default}
+select:not([multiple],[size])::picker-icon{content:"";flex:none;width:7px;height:7px;margin-inline:auto 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:rotate var(--dur-ui) var(--ease-out)}
+select:not([multiple],[size]):open::picker-icon{rotate:180deg}
+select:not([multiple],[size])::picker(select){margin-block:6px;min-inline-size:max(anchor-size(inline),180px);max-block-size:min(60vh,420px);overflow-y:auto;overscroll-behavior:contain;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
+select:not([multiple],[size]):open::picker(select){animation:cb-pick .18s var(--ease-out)}
+select:not([multiple],[size]) option{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 12px;border-radius:var(--r-md);background:none;color:var(--text);font-weight:500;font-size:15px;line-height:20px;white-space:normal;cursor:pointer}
+select:not([multiple],[size]) option::checkmark{display:none}
+select:not([multiple],[size]) option:checked{background:var(--teal-soft);color:var(--teal-soft-ink);font-weight:600}
+select:not([multiple],[size]) option:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+select:not([multiple],[size]) option:disabled{color:var(--text-muted);cursor:default}
+@media (hover:hover){
+select:not([multiple],[size]) option:not(:disabled):hover{background:var(--tint);color:var(--ink)}
+.theme-dark select:not([multiple],[size]) option:not(:disabled):hover{background:#FBBF24;color:#121212}}
+}
+@keyframes cb-pick{from{opacity:0;transform:scale(.97) translateY(-4px)}}
+
 /* Brand lockup: language and theme pick the file, so no script swaps images. */
 .lockup{display:block;height:32px;aspect-ratio:357/64;background:url(/img/brand/lockup-en.svg) no-repeat center/contain}
 html[lang=ar] .lockup{aspect-ratio:341/64;background-image:url(/img/brand/lockup-ar.svg)}

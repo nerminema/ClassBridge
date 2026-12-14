@@ -6,8 +6,8 @@ public class NotificationDelivery
 {
     public int Id { get; set; }
 
-    public int WorkspaceId { get; set; }
-    public Workspace Workspace { get; set; } = null!;
+    public int? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
 
     // Null when no in-app notification exists (for example, email only).
     public int? NotificationId { get; set; }

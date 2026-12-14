@@ -151,7 +151,7 @@ public sealed class NotificationService
     // notification and/or sends the email, and records every delivery
     // for the delivery history. Email problems are recorded, not thrown.
     public async Task CreateAsync(
-        int workspaceId,
+        int? workspaceId,
         string recipientUserId,
         NotificationType type,
         string title,

@@ -6,8 +6,9 @@ public class Notification
 {
     public int Id { get; set; }
 
-    public int WorkspaceId { get; set; }
-    public Workspace Workspace { get; set; } = null!;
+    // Null when no teacher is involved, e.g. a child asking to be linked.
+    public int? WorkspaceId { get; set; }
+    public Workspace? Workspace { get; set; }
 
     // The account that receives (and reads) the notification.
     public string RecipientUserId { get; set; } = string.Empty;

@@ -12,6 +12,7 @@ public sealed class ServerParentGateway(
     StudentProgressService progress,
     FamilyPaymentService payments,
     WorkspaceService workspace,
+    ParentLinkRequestService linkRequests,
     AuthenticationStateProvider authentication,
     NavigationManager navigation) : IParentGateway
 {
@@ -20,6 +21,12 @@ public sealed class ServerParentGateway(
 
     public async Task<List<FamilyChild>> GetFamilyAsync() =>
         await progress.GetFamilyAsync(await UserAsync());
+
+    public async Task<List<FamilyLinkRequest>> GetLinkRequestsAsync() =>
+        await linkRequests.GetRequestsAsync(await UserAsync());
+
+    public async Task<bool> AnswerLinkRequestAsync(string studentUserId, bool accept) =>
+        await linkRequests.AnswerAsync(await UserAsync(), studentUserId, accept);
 
     public async Task<List<FamilyReport>> GetPublishedReportsAsync() =>
         (await workspace.ParentPublicationsAsync(await UserAsync(), null))

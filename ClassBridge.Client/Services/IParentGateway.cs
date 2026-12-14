@@ -5,9 +5,15 @@ namespace ClassBridge.Client.Services;
 // A monthly report a teacher published to this parent.
 public sealed record FamilyReport(int Id, int ProfileId, DateOnly Month, string School, DateTime PublishedUtc, string ZoneId);
 
+// A student who asked to be linked to this parent and is waiting for an answer.
+public sealed record FamilyLinkRequest(string StudentUserId, string Name, DateTime RequestedUtc);
+
 public interface IParentGateway
 {
     Task<List<FamilyChild>> GetFamilyAsync();
+    Task<List<FamilyLinkRequest>> GetLinkRequestsAsync();
+    // False when that request is no longer waiting.
+    Task<bool> AnswerLinkRequestAsync(string studentUserId, bool accept);
     Task<List<FamilyReport>> GetPublishedReportsAsync();
 
     // Parent only: pay for a confirmed child (profileId from GetFamilyAsync).
