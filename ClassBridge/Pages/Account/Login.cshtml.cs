@@ -120,6 +120,11 @@ public class LoginModel : PageModel
             return "/parent/dashboard";
         }
 
+        if (principal.IsInRole(AppRoles.Referrer))
+        {
+            return "/referrer";
+        }
+
         return "/account/access-denied";
     }
 

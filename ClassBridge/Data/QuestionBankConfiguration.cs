@@ -30,6 +30,9 @@ public sealed class QuestionBankItemConfiguration
             item.Type
         });
 
+        entity.HasIndex(item => new { item.LessonId, item.Number })
+            .IsUnique();
+
         entity.HasOne(item => item.Workspace)
             .WithMany()
             .HasForeignKey(item => item.WorkspaceId)

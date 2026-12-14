@@ -23,4 +23,14 @@ public interface IQuizQuestionGateway
         int quizId,
         int questionId,
         bool up);
+
+    // The lessons with bank questions that are not in the quiz yet.
+    Task<List<BankLessonOption>> GetBankLessonsAsync(int? quizId = null);
+
+    // Copies random questions of a lesson's bank into the quiz.
+    Task<QuizQuestionsResponse?> AddFromBankAsync(
+        int quizId,
+        AddBankQuestionsRequest request);
+
+    Task<List<MissedQuestion>> GetMostMissedAsync(int take);
 }

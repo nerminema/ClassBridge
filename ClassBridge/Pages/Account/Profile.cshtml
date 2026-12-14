@@ -252,6 +252,11 @@
 @* ---------- Password ---------- *@
 <h3 class="h5 mb-3" id="password">Change password</h3>
 
+@if (User.HasClaim(ClassBridge.Services.StaffClaims.TempPassword, "1"))
+{
+    <div class="alert alert-warning" role="alert">You signed in with a temporary password. Choose your own password to continue to your pages.</div>
+}
+
 @if (!string.IsNullOrEmpty(Model.PasswordStatus))
 {
     <div class="alert alert-success" role="alert">@Model.PasswordStatus</div>

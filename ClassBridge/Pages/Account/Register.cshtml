@@ -1,297 +1,177 @@
 ﻿@page "/account/register"
+@using ClassBridge.Client.Contracts
 @model ClassBridge.Pages.Account.RegisterModel
 @{
-    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    Layout = "/Pages/Shared/_AuthLayout.cshtml";
     ViewData["Title"] = "Create account";
+    ViewData["Side"] = true;
+
+    const string passwordRule = "At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.";
+
+    // The landing page links here with the account type already chosen.
+    var role = Model.Input.Role;
+    if (role == "" && Request.Query["role"].ToString().ToLowerInvariant() is "teacher" or "student" or "parent")
+    {
+        var asked = Request.Query["role"].ToString().ToLowerInvariant();
+        role = char.ToUpperInvariant(asked[0]) + asked[1..];
+    }
 }
 
 @if (Model.ActivationLinkSent is { } linkSent)
 {
-    <h2 class="h4 mb-3">You already have a parent account</h2>
-
-    @if (linkSent)
-    {
-        <p role="status">
-            A teacher already created it for you. We sent a link to create
-            your password to the email address the teacher entered.
-        </p>
-    }
-    else
-    {
-        <p class="text-danger" role="alert">
-            A teacher already created it for you, but the email with the link to
-            create your password could not be sent. Try again later, or ask the
-            teacher to resend the invitation.
-        </p>
-    }
-
-    <p class="mb-0"><a href="/account/login">Go to sign in</a></p>
+    <div class="view">
+        <h1>You already have a parent account</h1>
+        @if (linkSent)
+        {
+            <p class="note" role="status">A teacher already created it for you. We sent a link to create your password to the email address the teacher entered.</p>
+        }
+        else
+        {
+            <p class="form-err" role="alert">A teacher already created it for you, but the email with the link to create your password could not be sent. Try again later, or ask the teacher to resend the invitation.</p>
+        }
+        <a href="/account/login" class="btn btn-primary btn-lg">Go to sign in</a>
+    </div>
     return;
 }
 
 @if (Model.ChoosingParentPassword)
 {
-    <h2 class="h4 mb-3">Create your password</h2>
-
-    @if (Model.ChildFound)
-    {
-        <p class="alert alert-success" role="status">
-            We found your child's account. Your parent account will be linked
-            to it as soon as you create your password.
-        </p>
-    }
-    else
-    {
-        <p class="alert alert-warning" role="status">
-            We could not match these two numbers to a student yet. You can still
-            create your account. Ask your child to check the parent's phone
-            number on their profile, then accept their request on yours.
-        </p>
-    }
-
-    <form method="post" asp-page="/Account/Register" asp-antiforgery="false">
+    <form class="view" method="post" asp-page="/Account/Register" asp-antiforgery="false" data-check>
         @Html.AntiForgeryToken()
-
-        <div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
-
         <input type="hidden" asp-for="Input.Role" />
         <input type="hidden" asp-for="Input.FullName" />
         <input type="hidden" asp-for="Input.PhoneNumber" />
         <input type="hidden" asp-for="Input.LinkedPhoneNumber" />
 
-        <div class="mb-3">
-            <label asp-for="Input.Email" class="form-label"></label>
-            <input asp-for="Input.Email" class="form-control" type="email"
-                   autocomplete="username" readonly />
+        <h1>Create your password</h1>
+
+        @if (Model.ChildFound)
+        {
+            <p class="note" role="status">We found your child's account. Your parent account will be linked to it as soon as you create your password.</p>
+        }
+        else
+        {
+            <p class="note note-amber" role="status">We could not match these two numbers to a student yet. You can still create your account. Ask your child to check the parent's phone number on their profile, then accept their request on yours.</p>
+        }
+
+        <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
+
+        <div class="field">
+            <label asp-for="Input.Email"></label>
+            <input asp-for="Input.Email" class="input ltr" type="email" autocomplete="username" readonly />
+        </div>
+        <div class="field">
+            <label asp-for="Input.Password"></label>
+            <input asp-for="Input.Password" class="input" autocomplete="new-password" data-strong="@passwordRule" aria-describedby="pw-hint" />
+            <p class="hint" id="pw-hint">@passwordRule</p>
+            <span asp-validation-for="Input.Password" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.ConfirmPassword"></label>
+            <input asp-for="Input.ConfirmPassword" class="input" autocomplete="new-password" />
+            <span asp-validation-for="Input.ConfirmPassword" class="err"></span>
         </div>
 
-        <div class="mb-3">
-            <label asp-for="Input.Password" class="form-label"></label>
-            <input asp-for="Input.Password" class="form-control"
-                   autocomplete="new-password" autofocus />
-            <span asp-validation-for="Input.Password" class="text-danger"></span>
-            <div class="form-text">
-                At least 8 characters, with an uppercase letter, a lowercase
-                letter, a number and a symbol.
-            </div>
-        </div>
-
-        <div class="mb-4">
-            <label asp-for="Input.ConfirmPassword" class="form-label"></label>
-            <input asp-for="Input.ConfirmPassword" class="form-control"
-                   autocomplete="new-password" />
-            <span asp-validation-for="Input.ConfirmPassword" class="text-danger"></span>
-        </div>
-
-        <button type="submit" name="Step" value="password" class="btn btn-primary w-100">
-            Create parent account
-        </button>
-
-        <button type="submit" name="Step" value="back" formnovalidate
-                class="btn btn-link w-100 mt-2">
-            Change my details
-        </button>
+        <button type="submit" name="Step" value="password" class="btn btn-cta btn-lg submit">Create parent account</button>
+        <button type="submit" name="Step" value="back" formnovalidate class="btn btn-text">Change my details</button>
     </form>
     return;
 }
 
-<h2 class="h4 mb-3">Create your account</h2>
+<nav class="seg" aria-label="Account">
+    <a href="/account/register" aria-current="page">New account</a>
+    <a href="/account/login">Sign in</a>
+</nav>
 
-<p class="text-muted">
-    Choose your account type and enter your details.
-</p>
-
-<form method="post"
-      asp-page="/Account/Register"
-      asp-antiforgery="false">
-
+<form class="view" method="post" asp-page="/Account/Register" asp-antiforgery="false" data-check data-register>
     @Html.AntiForgeryToken()
 
-    <div asp-validation-summary="ModelOnly"
-         class="text-danger mb-3"
-         role="alert">
-    </div>
+    <h1>Create your account</h1>
+    <p class="muted sub">Choose your account type and the form changes to match.</p>
 
-    <div class="mb-3">
-        <label class="form-label">I am a...</label>
+    <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
 
-        <div class="btn-group w-100" role="group" aria-label="Account type">
-            @foreach (var role in new[] { "Student", "Parent", "Teacher" })
-            {
-                <input type="radio"
-                       class="btn-check"
-                       id="role-@role"
-                       asp-for="Input.Role"
-                       value="@role"
-                       autocomplete="off" />
+    <fieldset class="roles-pick">
+        <legend class="label">Account type</legend>
+        @foreach (var (value, icon, about) in new[]
+        {
+            ("Student", "backpack", "Your lessons, homework and marks"),
+            ("Parent", "house", "Follow your son or daughter"),
+            ("Teacher", "presentation", "Create and run your groups")
+        })
+        {
+            <label class="role">
+                <input type="radio" name="Input.Role" value="@value" checked="@(role == value)" autocomplete="off" />
+                <span class="role-box"><svg class="ico" aria-hidden="true"><use href="/img/icons.svg#@icon" /></svg><b>@value</b><small>@about</small></span>
+            </label>
+        }
+        <span asp-validation-for="Input.Role" class="err" role="alert"></span>
+    </fieldset>
 
-                <label class="btn btn-outline-primary" for="role-@role">@role</label>
-            }
+    <div class="grid-2">
+        <div class="field">
+            <label asp-for="Input.FullName"></label>
+            <input asp-for="Input.FullName" class="input" autocomplete="name" />
+            <span asp-validation-for="Input.FullName" class="err"></span>
         </div>
-
-        <span asp-validation-for="Input.Role"
-              class="text-danger d-block mt-1">
-        </span>
+        <div class="field">
+            <label asp-for="Input.PhoneNumber"></label>
+            <input asp-for="Input.PhoneNumber" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678"
+                   data-pattern="@PhoneNumberAttribute.Pattern" data-pattern-msg="@PhoneNumberAttribute.Message" />
+            <span asp-validation-for="Input.PhoneNumber" class="err"></span>
+        </div>
     </div>
 
-    <div class="mb-3">
-        <label asp-for="Input.FullName" class="form-label"></label>
-
-        <input asp-for="Input.FullName"
-               class="form-control"
-               autocomplete="name"
-               placeholder="Your full name"
-               autofocus />
-
-        <span asp-validation-for="Input.FullName"
-              class="text-danger">
-        </span>
+    <div class="field">
+        <label asp-for="Input.Email"></label>
+        <input asp-for="Input.Email" class="input ltr" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false"
+               placeholder="name@example.com" data-pattern="@EmailFormatAttribute.Pattern" data-pattern-msg="@EmailFormatAttribute.Message" />
+        <p class="hint">You sign in with it, and use it if you forget your password.</p>
+        <span asp-validation-for="Input.Email" class="err"></span>
     </div>
 
-    <div class="mb-3">
-        <label asp-for="Input.Email" class="form-label"></label>
-
-        <input asp-for="Input.Email"
-               class="form-control"
-               type="email"
-               autocomplete="username"
-               placeholder="name@example.com" />
-
-        <span asp-validation-for="Input.Email"
-              class="text-danger">
-        </span>
+    @* Students give their parent's number and parents give their child's. The
+       server sets what shows first; js/register.js follows the choice. *@
+    <div class="cond-box" data-linked hidden="@(role is not ("Student" or "Parent"))">
+        <p class="cond-title"><svg class="ico" aria-hidden="true"><use href="/img/icons.svg#link" /></svg>
+            <span data-for="Student" hidden="@(role == "Parent")">Link your parent</span>
+            <span data-for="Parent" hidden="@(role != "Parent")">Link your son or daughter</span></p>
+        <p class="hint" data-for="Student" hidden="@(role == "Parent")">We use it to link your account to your parent's account.</p>
+        <p class="hint" data-for="Parent" hidden="@(role != "Parent")">The phone number your child registered with.</p>
+        <div class="field">
+            <label asp-for="Input.LinkedPhoneNumber">
+                <span data-for="Student" hidden="@(role == "Parent")">Your parent's phone number</span>
+                <span data-for="Parent" hidden="@(role != "Parent")">Your child's phone number</span></label>
+            <input asp-for="Input.LinkedPhoneNumber" class="input ltr" type="tel" inputmode="tel" autocomplete="off" placeholder="01012345678"
+                   data-required-student="Enter your parent's phone number." data-required-parent="Enter your child's phone number."
+                   data-pattern="@PhoneNumberAttribute.Pattern" data-pattern-msg="@PhoneNumberAttribute.Message" />
+            <span asp-validation-for="Input.LinkedPhoneNumber" class="err"></span>
+        </div>
     </div>
-
-    <div class="mb-3">
-        <label asp-for="Input.PhoneNumber" class="form-label"></label>
-
-        <input asp-for="Input.PhoneNumber"
-               class="form-control"
-               type="tel"
-               autocomplete="tel"
-               placeholder="e.g. 01012345678" />
-
-        <span asp-validation-for="Input.PhoneNumber"
-              class="text-danger">
-        </span>
-    </div>
-
-    @{
-        var linkedRole = Model.Input.Role;
-        var showLinked = linkedRole == "Student" || linkedRole == "Parent";
-        var linkedLabel = linkedRole == "Parent"
-            ? "Your child's phone number"
-            : "Your parent's phone number";
-        var linkedHelp = linkedRole == "Parent"
-            ? "The phone number your child registered with."
-            : "We use it to link your account to your parent's account.";
-    }
-
-    @* Shown for Student and Parent only. The script below switches it when the
-       role changes; the server sets the starting state so it survives a reload. *@
-    <div class="mb-3" id="linked-phone-group" hidden="@(showLinked ? null : "hidden")">
-        <label asp-for="Input.LinkedPhoneNumber"
-               class="form-label"
-               id="linked-phone-label">@linkedLabel</label>
-
-        <input asp-for="Input.LinkedPhoneNumber"
-               class="form-control"
-               type="tel"
-               autocomplete="off"
-               placeholder="e.g. 01012345678" />
-
-        <span asp-validation-for="Input.LinkedPhoneNumber"
-              class="text-danger">
-        </span>
-
-        <div class="form-text" id="linked-phone-help">@linkedHelp</div>
+    <div class="cond-box" data-teacher hidden="@(role != "Teacher")">
+        <p class="cond-title"><svg class="ico" aria-hidden="true"><use href="/img/icons.svg#sparkles" /></svg><span>Free for teachers</span></p>
+        <p class="hint">Create your first group as soon as you register. We keep 10% of what students pay you.</p>
     </div>
 
     @* Parents create their password in the next step. *@
-    <div id="password-group" hidden="@(linkedRole == "Parent" ? "hidden" : null)">
-    <div class="mb-3">
-        <label asp-for="Input.Password" class="form-label"></label>
-
-        <input asp-for="Input.Password"
-               class="form-control"
-               autocomplete="new-password"
-               placeholder="Create a password" />
-
-        <span asp-validation-for="Input.Password"
-              class="text-danger">
-        </span>
-
-        <div class="form-text">
-            At least 8 characters, with an uppercase letter, a lowercase
-            letter, a number and a symbol.
+    <div class="grid-2" data-passwords hidden="@(role == "Parent")">
+        <div class="field">
+            <label asp-for="Input.Password"></label>
+            <input asp-for="Input.Password" class="input" autocomplete="new-password" data-strong="@passwordRule" aria-describedby="pw-hint" />
+            <p class="hint" id="pw-hint">@passwordRule</p>
+            <span asp-validation-for="Input.Password" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.ConfirmPassword"></label>
+            <input asp-for="Input.ConfirmPassword" class="input" autocomplete="new-password" />
+            <span asp-validation-for="Input.ConfirmPassword" class="err"></span>
         </div>
     </div>
 
-    <div class="mb-4">
-        <label asp-for="Input.ConfirmPassword" class="form-label"></label>
-
-        <input asp-for="Input.ConfirmPassword"
-               class="form-control"
-               autocomplete="new-password"
-               placeholder="Repeat your password" />
-
-        <span asp-validation-for="Input.ConfirmPassword"
-              class="text-danger">
-        </span>
-    </div>
-    </div>
-
-    <button type="submit" class="btn btn-primary w-100" id="register-submit">
-        @(linkedRole == "Parent" ? "Continue" : "Create account")
+    <button type="submit" class="btn btn-cta btn-lg submit">
+        <span data-for="Student" hidden="@(role == "Parent")">Create account</span>
+        <span data-for="Parent" hidden="@(role != "Parent")">Continue</span>
     </button>
 
-    <p class="text-center text-muted mt-3 mb-0">
-        Already have an account?
-        <a href="/account/login">Sign in</a>
-    </p>
-
+    <p class="switch muted"><span>Already have an account?</span> <a href="/account/login">Sign in</a></p>
 </form>
-
-<script>
-    (function () {
-        var group = document.getElementById('linked-phone-group');
-        var label = document.getElementById('linked-phone-label');
-        var help = document.getElementById('linked-phone-help');
-        var input = document.getElementById('Input_LinkedPhoneNumber');
-        var passwords = document.getElementById('password-group');
-        var submit = document.getElementById('register-submit');
-        var roleError = document.querySelector('[data-valmsg-for="Input.Role"]');
-        var radios = document.querySelectorAll('input[name="Input.Role"]');
-
-        function sync(clearRoleError) {
-            var checked = document.querySelector('input[name="Input.Role"]:checked');
-            var role = checked ? checked.value : '';
-            var show = role === 'Student' || role === 'Parent';
-
-            group.hidden = !show;
-            input.required = show;
-
-            passwords.hidden = role === 'Parent';
-            submit.textContent = role === 'Parent' ? 'Continue' : 'Create account';
-
-            if (role === 'Parent') {
-                label.textContent = "Your child's phone number";
-                help.textContent = 'The phone number your child registered with.';
-            } else {
-                label.textContent = "Your parent's phone number";
-                help.textContent = "We use it to link your account to your parent's account.";
-            }
-
-            // The old "Choose an account type." message no longer applies.
-            if (clearRoleError && role && roleError) {
-                roleError.textContent = '';
-            }
-        }
-
-        radios.forEach(function (radio) {
-            radio.addEventListener('change', function () { sync(true); });
-        });
-
-        sync(false);
-    })();
-</script>

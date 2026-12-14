@@ -14,6 +14,10 @@ public class QuestionBankItem
 
     public Lesson Lesson { get; set; } = null!;
 
+    // The question's number inside its lesson. Never changes and is never
+    // given to another question, even after this one is removed.
+    public int Number { get; set; }
+
     public QuestionType Type { get; set; }
 
     public string Text { get; set; } = string.Empty;

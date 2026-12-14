@@ -1,0 +1,48 @@
+/* Academic and monthly reports, on screen and on paper. Loaded after classbridge.css. */
+.report{width:100%;max-width:calc(1240px + 2*var(--gutter));margin:auto;padding:16px max(var(--gutter),env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));overflow-wrap:anywhere}
+.report nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:16px}
+.report nav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;font-size:15px;text-decoration:none}
+.report nav svg{width:18px;height:18px}
+.report header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.report h1,.report header h2{margin:0}
+.report h2{margin:32px 0 6px}
+.report p{color:var(--text-muted);margin:0 0 16px;max-width:75ch}
+.report small{display:block;color:var(--text-muted);font-weight:400}
+.report .actions{display:flex;flex-wrap:wrap;gap:8px}
+.report form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-top:20px;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+.report form label{display:grid;gap:6px;flex:1 1 170px;min-width:0;font-weight:600;font-size:14px;line-height:20px}
+.report form .notes{flex-basis:100%}
+.report form .grow{flex:1;min-width:200px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:20px}
+.metrics div{padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);font-weight:500;font-size:14px;line-height:22px;color:var(--text-muted)}
+.metrics b{display:block;margin:4px 0;font:700 28px/38px var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
+.report .attention,.metrics .attention b{color:var(--amber-ink)}
+.report td.attention,.report p.attention{font-weight:600}
+.report .table-responsive{margin-bottom:8px}
+.report .table th[scope=row]{font-weight:600;min-width:150px}
+.report progress{display:block;width:88px;height:8px;margin-top:6px;border:0;border-radius:99px;overflow:hidden;background:var(--chip-plain);accent-color:var(--teal)}
+.report progress::-webkit-progress-bar{background:var(--chip-plain)}
+.report progress::-webkit-progress-value{background:var(--teal);border-radius:99px}
+.report progress::-moz-progress-bar{background:var(--teal)}
+.report .empty{padding:24px;text-align:center;max-width:none;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+.publication{display:block;margin-top:12px;padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);font-weight:600;color:var(--ink);text-decoration:none;transition:border-color var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
+.publication:active{transform:scale(.99)}
+@media (hover:hover){.publication:hover{border-color:var(--teal)}}
+.report .note{padding:16px 20px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);white-space:pre-wrap}
+@media (max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
+@media (max-width:600px){.metrics div{padding:12px 14px}.metrics b{font-size:22px;line-height:30px}.report form{padding:16px}.report form>.btn{flex:1}.report .actions{width:100%}.report .actions .btn{flex:1}}
+
+/* Paper is always light, whatever the screen uses. */
+@media print{
+@page{size:landscape;margin:12mm}
+:root,:root.theme-dark{--bg:#fff;--surface:#fff;--tint:#fff;--line:#CFE0DC;--text:#1C2B2A;--text-muted:#4A5E5B;--ink:#134E4A;--teal:#0F766E;--amber-ink:#92400E;--chip-plain:#EEF4F3}
+body{font-size:10pt;line-height:1.5}
+.report{padding:0;max-width:none}
+.report nav,.report form,.report .actions,.report progress,.report .screen{display:none!important}
+.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.table-responsive{overflow:visible;border:0}
+.report tr,.report h2,.metrics{break-inside:avoid}
+.report h2{break-after:avoid;margin-top:16px}
+.table>:not(caption)>*>*{padding:6px}
+.report a{color:inherit;text-decoration:none}
+}

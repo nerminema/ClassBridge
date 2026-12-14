@@ -84,6 +84,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
 
+    public DbSet<ReferrerProfile> Referrers => Set<ReferrerProfile>();
+
+    public DbSet<ReferredTeacher> ReferredTeachers => Set<ReferredTeacher>();
+
+    public DbSet<ReferralPayout> ReferralPayouts => Set<ReferralPayout>();
+
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
 
     public DbSet<AdminAuditEntry> AdminAuditEntries => Set<AdminAuditEntry>();
@@ -124,6 +130,49 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(payout => payout.GroupId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(payout => payout.GroupId);
+        });
+
+        builder.Entity<ReferrerProfile>(entity =>
+        {
+            entity.ToTable("Referrers");
+            entity.HasKey(item => item.UserId);
+            entity.Property(item => item.SharePercent).HasPrecision(5, 2);
+            entity.Property(item => item.SetupKeyHash).HasMaxLength(64);
+            entity.Property(item => item.WithdrawalRequestedEgp).HasPrecision(18, 2);
+            entity.Property(item => item.WithdrawalMethod).HasMaxLength(20);
+            entity.Property(item => item.WithdrawalDetailsProtected).HasMaxLength(2000);
+            entity.HasOne(item => item.User)
+                .WithOne()
+                .HasForeignKey<ReferrerProfile>(item => item.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ReferredTeacher>(entity =>
+        {
+            entity.ToTable("ReferredTeachers");
+            entity.HasKey(item => item.TeacherUserId);
+            entity.HasOne(item => item.TeacherUser)
+                .WithMany()
+                .HasForeignKey(item => item.TeacherUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Referrer)
+                .WithMany()
+                .HasForeignKey(item => item.ReferrerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ReferralPayout>(entity =>
+        {
+            entity.ToTable("ReferralPayouts");
+            entity.Property(item => item.AmountEgp).HasPrecision(18, 2);
+            entity.Property(item => item.Method).HasMaxLength(20).IsRequired();
+            entity.Property(item => item.Reference).HasMaxLength(100);
+            entity.Property(item => item.Note).HasMaxLength(300);
+            entity.Property(item => item.PaidByUserId).HasMaxLength(450).IsRequired();
+            entity.HasOne(item => item.Referrer)
+                .WithMany()
+                .HasForeignKey(item => item.ReferrerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<PaymentProviderSetting>(entity =>
@@ -366,6 +415,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasPrecision(18, 2);
 
             entity.HasIndex(payment => payment.CreatedAtUtc);
+
+            entity.Property(payment => payment.ReferrerUserId)
+                .HasMaxLength(450);
+
+            entity.Property(payment => payment.ReferralShareEgp)
+                .HasPrecision(18, 2);
+
+            entity.HasIndex(payment => payment.ReferrerUserId);
 
             entity.Property(payment => payment.ProviderReference)
                 .HasMaxLength(100);

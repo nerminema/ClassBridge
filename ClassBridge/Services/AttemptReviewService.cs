@@ -93,7 +93,8 @@ public sealed class AttemptReviewService
 
             if (question.Type != QuestionType.Written)
             {
-                answer.PointsAwarded = AutoScore(question, Parse(answer.AnswerJson));
+                // Keep the mark given when the attempt was submitted.
+                answer.PointsAwarded ??= AutoScore(question, Parse(answer.AnswerJson));
             }
 
             if (answer.PointsAwarded is { } awarded)
@@ -156,7 +157,7 @@ public sealed class AttemptReviewService
                 NeedsMark = written && answer is not null,
                 PointsAwarded = answer is null ? 0
                     : written ? answer.PointsAwarded
-                    : AutoScore(question, data!),
+                    : answer.PointsAwarded ?? AutoScore(question, data!),
                 Feedback = answer?.TeacherFeedback
             });
         }
@@ -187,11 +188,12 @@ public sealed class AttemptReviewService
             QuestionType.SingleChoice or QuestionType.MultipleChoice or QuestionType.TrueFalse =>
                 options.Where(o => o.IsCorrect).Select(o => o.Id).ToHashSet()
                     .SetEquals(data.OptionIds ?? []),
-            // An option written "include: word" accepts any answer that
-            // contains the word; any other option must match exactly.
+            // An option written "include: word" accepts any answer that has
+            // the word or is close to the sentence; any other option must
+            // match exactly.
             QuestionType.FillBlank =>
-                options.Any(o => IncludeTerm(o.Text) is { } term
-                    ? Contains(data.Text, term)
+                options.Any(o => AnswerMatcher.TermOf(o.Text) is { } term
+                    ? AnswerMatcher.Matches(data.Text, term, question.Text)
                     : Normalize(o.Text) == Normalize(data.Text)),
             QuestionType.Matching =>
                 options.All(o => data.Matches is not null &&
@@ -205,48 +207,21 @@ public sealed class AttemptReviewService
         return correct ? question.Points : 0;
     }
 
-    // Written questions: when the model answer has "include: word" lines
-    // and the student's text contains every one of them, the answer gets
-    // full marks without anyone marking it. Null means it needs a person
-    // (no include lines, or one of them is missing).
+    // Written questions: when the model answer has "include:" lines and
+    // the student's text matches every one of them, the answer gets full
+    // marks without anyone marking it. Null means it needs a person (no
+    // include lines, or one of them is not matched).
     internal static decimal? AutoScoreWritten(
         QuizQuestion question,
         QuizAnswerData data)
     {
-        var terms = IncludeTerms(question.ModelAnswer);
+        var terms = AnswerMatcher.TermsOf(question.ModelAnswer);
 
-        return terms.Count > 0 && terms.All(term => Contains(data.Text, term))
+        return terms.Count > 0 && terms.All(term =>
+                AnswerMatcher.Matches(data.Text, term, question.Text))
             ? question.Points
             : null;
     }
-
-    private static List<string> IncludeTerms(string? text) =>
-        (text ?? string.Empty)
-            .Split('\n')
-            .Select(IncludeTerm)
-            .OfType<string>()
-            .ToList();
-
-    // "include: *word*" and "include: word" both mean the word.
-    private static string? IncludeTerm(string? line)
-    {
-        const string prefix = "include:";
-
-        var trimmed = line?.Trim();
-
-        if (trimmed is null ||
-            !trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        var term = trimmed[prefix.Length..].Trim().Trim('*').Trim();
-
-        return term.Length == 0 ? null : term;
-    }
-
-    private static bool Contains(string? answer, string term) =>
-        Normalize(answer).Contains(Normalize(term), StringComparison.Ordinal);
 
     private static string Normalize(string? text) =>
         string.Join(' ', (text ?? string.Empty)

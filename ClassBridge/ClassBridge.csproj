@@ -9,7 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="BankSmoke" />
     <InternalsVisibleTo Include="FormsSmoke" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <ProjectReference Include="..\ClassBridge.Client\ClassBridge.Client.csproj" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <PackageReference Include="Google.Apis.Auth" Version="1.70.0" />

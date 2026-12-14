@@ -9,109 +9,100 @@
 @inject IAttendanceGateway Attendance
 
 <PageTitle>Student dashboard · ClassBridge</PageTitle>
-<div class="study">
-    <header>
-        <div><h1>Student dashboard</h1>
+<div class="cb-home">
+    <Hello>
+        <Actions>
+            <button type="button" class="btn btn-outline-secondary" disabled="@loading" @onclick="Load">@(loading ? "Loading…" : "Refresh")</button>
+        </Actions>
+        <ChildContent>
             @if (data != null)
             {
-                <small>@WorkspaceTime.ToLocal(data.ServerNowUtc).ToString("dddd, d MMMM yyyy") · Cairo time</small>
+                <bdi>@WorkspaceTime.ToLocal(data.ServerNowUtc).ToString("dddd, d MMMM yyyy")</bdi> <span>· Cairo time</span>
             }
-        </div>
-        <button type="button" disabled="@loading" @onclick="Load">@(loading ? "Loading…" : "Refresh")</button>
-    </header>
+        </ChildContent>
+    </Hello>
     @if (error)
     {
-        <p role="alert" class="alert alert-warning">We couldn't load your work. Refresh to try again.</p>
+        <p role="alert" class="alert alert-warning mb-0">We couldn't load your work. Refresh to try again.</p>
     }
     @if (data != null)
     {
         var next = tasks.FirstOrDefault(t => !t.Upcoming);
         var classes = data.Groups.Where(g => g.GroupId > 0).ToList();
         var shown = tasks.Where(t => filter == "All" || t.Kind == filter).ToList();
-        <section class="spot">
-            <div>
-                <span class="kicker">@(next == null ? "My learning" : "Up next · " + next.Kind)</span>
-                <h2>@(next?.Title ?? "No work due right now")</h2>
+        <div class="cb-today" style="--n:4" role="group" aria-label="Learning summary">
+            <div class="cb-tcard is-highlight">
+                <small><PortalIcon Name="@(next?.Kind == "Quizzes" ? "quiz" : "homework")" /><span>@(next == null ? "My learning" : "Up next")</span></small>
+                <span class="big is-text">@(next?.Title ?? "No work due right now")</span>
                 @if (next != null)
                 {
-                    <p>@next.Group · @next.When @StudentWorkText.Date(next.Time)</p>
+                    <small><bdi>@next.Group</bdi> · <span>@next.When</span> <bdi>@StudentWorkText.Date(next.Time)</bdi></small>
                 }
                 else
                 {
-                    <p>Check your groups for lessons, class updates and materials.</p>
+                    <small>Check your groups for lessons, class updates and materials.</small>
                 }
-                <a href="@(next?.Url ?? "/student/groups")">@(next?.Action ?? "Explore groups") →</a>
+                <a class="btn" href="@(next?.Url ?? "/student/groups")">@(next?.Action ?? "Explore groups")</a>
             </div>
-            <svg viewBox="0 0 240 156" aria-hidden="true">
-                <circle cx="125" cy="80" r="74" fill="#ffffff12"/>
-                <g transform="rotate(-9 122 83)">
-                    <rect x="48" y="38" width="152" height="92" rx="7" fill="#64ddca"/>
-                    <path d="M124 42 Q88 24 55 34 V119 Q90 109 124 126 Q156 109 193 119 V34 Q158 24 124 42" fill="#fff"/>
-                    <path d="M124 42 V125" stroke="#bdd4eb" stroke-width="3"/>
-                    <path d="M68 54h36 M68 67h41 M68 80h32 M68 93h40 M139 88h36 M139 100h28" stroke="#aec6e5" stroke-width="4" stroke-linecap="round"/>
-                    <path d="M141 61l10 10 23-25" stroke="#008975" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                    <path d="M85 113v27l9-7 9 7v-26" fill="#ffc467"/>
-                </g>
-            </svg>
-        </section>
-        <nav class="metrics" aria-label="Learning summary">
-            <a href="/student/homework"><PortalIcon Name="homework" /><strong>@tasks.Count(t => t.Kind == "Homework")</strong>Homework to do</a>
-            <a href="/student/quizzes"><PortalIcon Name="quiz" /><strong>@tasks.Count(t => t.Kind == "Quizzes" && !t.Upcoming)</strong>Open quizzes</a>
-            <a href="/student/performance"><PortalIcon Name="grades" /><strong>@StudentWorkText.Percent(average)</strong>Grade average</a>
-            <a href="/attendance/summary" class="@(low ? "low" : "")"><PortalIcon Name="attendance" /><strong>@StudentWorkText.Percent(attendance)</strong>@(attendanceError ? "View attendance" : "Attendance")</a>
-        </nav>
+            <a class="cb-tcard" href="/student/homework"><small><PortalIcon Name="homework" />Homework to do</small><span class="big"><PopNum Value="@tasks.Count(t => t.Kind == "Homework").ToString()" /></span></a>
+            <a class="cb-tcard" href="/student/performance"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@StudentWorkText.Percent(average)" /></span></a>
+            <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />@(attendanceError ? "View attendance" : "Attendance")</small><span class="big"><PopNum Value="@StudentWorkText.Percent(attendance)" /></span></a>
+        </div>
         @foreach (var warning in warnings)
         {
-            <p class="notice">@warning.WorkspaceName · Attendance is below @(warning.Threshold)%. <a href="/attendance/summary">Review sessions</a></p>
+            <p class="cb-note is-warning mb-0"><bdi>@warning.WorkspaceName</bdi> · Attendance is below @(warning.Threshold)%. <a href="/attendance/summary">Review sessions</a></p>
         }
-        <div class="columns">
-            <section class="panel">
-                <div class="rowline"><h2>My tasks</h2><small>Cairo time</small></div>
-                <div class="tabs" role="group" aria-label="Filter tasks">
-                    @foreach (var tab in new[] { "All", "Homework", "Quizzes" })
-                    {
-                        <button type="button" aria-pressed="@(filter == tab ? "true" : "false")" @onclick="() => filter = tab">@tab</button>
-                    }
+        <div class="cb-cols">
+            <section class="cb-panel">
+                <div class="cb-panel-title tasks">
+                    <h2>My tasks</h2>
+                    <div class="cb-seg" role="group" aria-label="Filter tasks">
+                        @foreach (var tab in new[] { "All", "Homework", "Quizzes" })
+                        {
+                            <button type="button" aria-pressed="@(filter == tab ? "true" : "false")" @onclick="() => filter = tab">@tab</button>
+                        }
+                    </div>
                 </div>
-                @if (shown.Count == 0) { <p class="empty">No pending tasks in this view.</p> }
+                @if (shown.Count == 0) { <p class="cb-empty-line">No pending tasks in this view.</p> }
                 @foreach (var t in shown)
                 {
-                    <a class="item" href="@t.Url" @key="t.Url">
-                        <span class="icon @(t.Kind == "Homework" ? "" : "quiz")"><PortalIcon Name="@(t.Kind == "Homework" ? "homework" : "quiz")" /></span>
-                        <span class="details"><b>@t.Title</b><small>@t.Group</small><small class="@(t.Late ? "late" : "")">@t.When @StudentWorkText.Date(t.Time)</small></span>
-                        <span class="action">@t.Action →</span>
+                    <a class="cb-row" href="@t.Url" @key="t.Url">
+                        <span class="cb-activity-icon"><PortalIcon Name="@(t.Kind == "Homework" ? "homework" : "quiz")" /></span>
+                        <span class="grow"><b>@t.Title</b><small><bdi>@t.Group</bdi></small>
+                            <small class="@(t.Late ? "late" : "")"><span>@t.When</span> <bdi>@StudentWorkText.Date(t.Time)</bdi></small></span>
+                        <span class="btn btn-sm btn-outline-secondary">@t.Action</span>
                     </a>
                 }
             </section>
-            <div class="side">
-                <section class="panel">
-                    <div class="rowline"><h2>My groups</h2><a href="/student/groups">View all</a></div>
-                    @if (classes.Count == 0) { <p class="empty">Use your teacher's invitation to join a group.</p> }
+            <div class="cb-stack">
+                <section class="cb-panel">
+                    <div class="cb-panel-title"><h2>My groups</h2><a href="/student/groups">View all</a></div>
+                    @if (classes.Count == 0) { <p class="cb-empty-line">Use your teacher's invitation to join a group.</p> }
                     @foreach (var group in classes.Take(4))
                     {
-                        <a class="item" href="@($"/groups/{group.GroupId}/classroom")">
-                            <span class="details"><b>@group.GroupName</b><small>@(group.IsLocked ? "Locked · Check access" : "Lessons and materials")</small></span><span>→</span>
+                        <a class="cb-row" href="@($"/groups/{group.GroupId}/classroom")">
+                            <span class="grow"><b>@group.GroupName</b><small>@(group.IsLocked ? "Locked · Check access" : "Lessons and materials")</small></span>
+                            <span class="cb-dir"><PortalIcon Name="chevron" Size="16" /></span>
                         </a>
                     }
                 </section>
-                <section class="panel">
-                    <div class="rowline"><h2>Latest grades</h2><a href="/student/performance">View all</a></div>
-                    @if (grades.Count == 0) { <p class="empty">Published results will appear here.</p> }
+                <section class="cb-panel">
+                    <div class="cb-panel-title"><h2>Latest grades</h2><a href="/student/performance">View all</a></div>
+                    @if (grades.Count == 0) { <p class="cb-empty-line">Published results will appear here.</p> }
                     @foreach (var grade in grades.Take(4))
                     {
-                        <a class="item" href="/student/performance"><span class="details"><b>@grade.Title</b><small>@grade.Type · @StudentWorkText.Score(grade.Score, grade.MaxScore)</small></span><strong>@StudentWorkText.Percent(grade.Percent)</strong></a>
+                        <a class="cb-row" href="/student/performance"><span class="grow"><b>@grade.Title</b><small><span>@grade.Type</span> · <bdi>@StudentWorkText.Score(grade.Score, grade.MaxScore)</bdi></small></span><span class="num-cell">@StudentWorkText.Percent(grade.Percent)</span></a>
                     }
                 </section>
             </div>
         </div>
     }
-    <nav class="links" aria-label="Quick links">
-        <a href="/student/groups">Groups and materials</a>
-        <a href="/student/homework">All homework</a>
-        <a href="/student/quizzes">All quizzes</a>
-        <a href="/notifications">Notifications</a>
-        <a href="/conversations">Messages</a>
-        <a href="/complaints">Complaints</a>
+    <nav class="cb-quick-actions" aria-label="Quick links">
+        <a href="/student/groups"><PortalIcon Name="materials" />Groups and materials</a>
+        <a href="/student/homework"><PortalIcon Name="homework" />All homework</a>
+        <a href="/student/quizzes"><PortalIcon Name="quiz" />All quizzes</a>
+        <a href="/conversations"><PortalIcon Name="message" />Messages</a>
+        <a href="/complaints"><PortalIcon Name="report" />Complaints</a>
     </nav>
 </div>
 
@@ -123,7 +114,6 @@
     private StudentProgressResponse? data;
     private decimal? average, attendance;
     private List<AttendanceSummaryRow> warnings = [];
-    private bool low => warnings.Count > 0;
     private bool loading, error, attendanceError;
     private string filter = "All";
 

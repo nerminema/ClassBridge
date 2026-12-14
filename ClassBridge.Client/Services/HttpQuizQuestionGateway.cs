@@ -126,6 +126,47 @@ public sealed class HttpQuizQuestionGateway : IQuizQuestionGateway
         return await ReadAsync<QuizQuestionsResponse>(response);
     }
 
+    public async Task<List<BankLessonOption>> GetBankLessonsAsync(int? quizId)
+    {
+        using var response = await _httpClient.GetAsync(
+            quizId is { } id
+                ? $"api/quizzes/bank-lessons?quizId={id}"
+                : "api/quizzes/bank-lessons");
+
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<List<BankLessonOption>>(response);
+    }
+
+    public async Task<QuizQuestionsResponse?> AddFromBankAsync(
+        int quizId,
+        AddBankQuestionsRequest request)
+    {
+        using var response = await SendWithTokenAsync(
+            HttpMethod.Post,
+            $"{BaseUrl(quizId)}/from-bank",
+            request);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<QuizQuestionsResponse>(response);
+    }
+
+    public async Task<List<MissedQuestion>> GetMostMissedAsync(int take)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"api/quizzes/missed-questions?take={take}");
+
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<List<MissedQuestion>>(response);
+    }
+
     private static string BaseUrl(int quizId)
     {
         return $"api/quizzes/{quizId}/questions";

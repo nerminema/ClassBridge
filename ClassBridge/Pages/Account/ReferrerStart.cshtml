@@ -1,0 +1,31 @@
+@page "/account/referrer"
+@model ClassBridge.Pages.Account.ReferrerStartModel
+@{
+    Layout = "/Pages/Shared/_AuthLayout.cshtml";
+    ViewData["Title"] = "Referrer first sign-in";
+}
+
+<form class="view" method="post" asp-page="/Account/ReferrerStart" asp-antiforgery="false" data-check>
+    @Html.AntiForgeryToken()
+
+    <a class="back" href="/account/login">Back to sign in</a>
+    <h1>Referrer first sign-in</h1>
+    <p class="muted sub">Enter your email address and the secret key ClassBridge gave you.</p>
+
+    <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
+
+    <div class="field">
+        <label asp-for="Input.Email"></label>
+        <input asp-for="Input.Email" class="input ltr" type="email" inputmode="email" autocomplete="username"
+               autocapitalize="none" spellcheck="false" placeholder="name@example.com" />
+        <span asp-validation-for="Input.Email" class="err"></span>
+    </div>
+
+    <div class="field">
+        <label asp-for="Input.SecretKey"></label>
+        <input asp-for="Input.SecretKey" class="input ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <span asp-validation-for="Input.SecretKey" class="err"></span>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-lg submit">Continue</button>
+</form>

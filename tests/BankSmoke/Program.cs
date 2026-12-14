@@ -1,0 +1,306 @@
+// Question bank: reading files, finding questions, close answers, random
+// selection and the most missed questions.
+//
+//   dotnet run -c Release --project tests/BankSmoke
+//   dotnet run -c Release --project tests/BankSmoke -- file.pdf     (shows what is found)
+//   dotnet run -c Release --project tests/BankSmoke -- --sql "<connection string>"
+using System.ComponentModel.DataAnnotations;
+using System.IO.Compression;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using ClassBridge.Client.Contracts;
+using ClassBridge.Data;
+using ClassBridge.Models;
+using ClassBridge.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+Console.OutputEncoding = Encoding.UTF8;
+
+if (args.Length == 1)
+{
+    var read = BankFileReader.Read(new BankFileRequest
+        { FileName = args[0], Content = File.ReadAllBytes(args[0]) });
+    Console.WriteLine(read.Text);
+    foreach (var found in QuestionTextParser.Parse(read.Text).Questions)
+        Console.WriteLine($"[{found.Request.Type}] {found.Request.Text} => {found.Request.ModelAnswer}" +
+            string.Join(" | ", found.Request.Options.Select(o => (o.IsCorrect ? "*" : "") + o.Text)) + " " + found.Problem);
+    return;
+}
+
+var failures = 0;
+var passes = 0;
+void Check(bool valid, string name)
+{
+    if (valid) passes++; else failures++;
+    if (!valid) Console.WriteLine("FAIL " + name);
+}
+async Task Refused<T>(Func<Task> action, string name) where T : Exception
+{
+    try { await action(); } catch (T) { Check(true, name); return; }
+    Check(false, name);
+}
+List<QuestionTextParser.Parsed> Parse(string text) => QuestionTextParser.Parse(text).Questions;
+string Right(SaveQuestionRequest q) => string.Join("|", q.Options.Where(o => o.IsCorrect).Select(o => o.Text));
+
+// ---- finding questions in text ----
+var worksheet = Parse("""
+    Water cycle worksheet
+    Answer all questions
+
+    1. What is the capital of Egypt?
+    A) Alexandria
+    B) Cairo
+    C) Aswan
+    Answer: B
+
+    2) Which are rivers? (3 points)
+    a. Nile
+    b. Sahara
+    c. Amazon
+    Answer: A and C
+
+    Q3: The Nile flows north.
+    Answer: True
+    4- The capital of France is ____.
+    Ans: Paris
+    5. Explain how clouds form when warm wet air rises high above the
+    ground.
+    Model answer: Water vapour rises, cools and condenses.
+    6. Name the stages.
+    Answer:
+    1. Evaporation
+    2. Condensation
+    7. A question nobody answered?
+    8. Pick one  A) red  B) *blue  C) green
+    9. Is ice lighter than water?
+    A) Yes
+    B) No (correct)
+    10. Broken choice
+    A) x
+    B) y
+    """);
+Check(worksheet.Count == 10, $"Ten questions ({worksheet.Count})");
+Check(worksheet[0].Request is { Type: QuestionType.SingleChoice, Options.Count: 3 } && Right(worksheet[0].Request) == "Cairo", "Single choice");
+Check(worksheet[1].Request is { Type: QuestionType.MultipleChoice, Points: 3, Text: "Which are rivers?" } && Right(worksheet[1].Request) == "Nile|Amazon", "Multiple choice and points");
+Check(worksheet[2].Request.Type == QuestionType.TrueFalse && Right(worksheet[2].Request) == "True", "True or false");
+Check(worksheet[3].Request.Type == QuestionType.FillBlank && Right(worksheet[3].Request) == "Paris", "Fill in the blank");
+Check(worksheet[4].Request.Text.EndsWith("above the ground.") && worksheet[4].Request.ModelAnswer!.StartsWith("Water vapour"), "Wrapped line joined");
+Check(worksheet[5].Request.ModelAnswer == "Evaporation\nCondensation", "Numbered list as an answer: " + worksheet[5].Request.ModelAnswer);
+Check(worksheet[6] is { HasAnswer: false, Problem: null }, "Question without an answer kept");
+Check(worksheet[7].Request.Options.Count == 3 && Right(worksheet[7].Request) == "blue", "Choices on one line: " + Right(worksheet[7].Request));
+Check(Right(worksheet[8].Request) == "No", "Marked correct choice");
+Check(worksheet[9].Problem is not null, "Choices without an answer reported");
+Check(QuestionTextParser.Parse("Title\n1. A?\nAnswer: b").Note is not null, "Left out title reported");
+
+var arabic = Parse("""
+    س1: ما هي عاصمة مصر؟
+    أ) الإسكندرية
+    ب) القاهرة
+    الإجابة: ب
+    ٢- اشرح دورة الماء.
+    الإجابة النموذجية: يتبخر الماء ثم يتكثف ثم يسقط المطر
+    ٣. النيل يجري شمالا
+    الاجابة: صح
+    """);
+Check(arabic.Count == 3 && Right(arabic[0].Request) == "القاهرة", "Arabic choices");
+Check(arabic[1].Request.ModelAnswer == "يتبخر الماء ثم يتكثف ثم يسقط المطر", "Arabic model answer");
+Check(Right(arabic[2].Request) == "True", "Arabic true or false");
+
+var key = Parse("1. First?\n2. Second?\nA) x\nB) y\n\nAnswers\n1. One\n2. B");
+Check(key.Count == 2 && key[0].Request.ModelAnswer == "One" && Right(key[1].Request) == "y", "Answer key at the end");
+
+var plain = Parse("What is osmosis?\nAnswer: Water moving through a membrane\nWhat is diffusion?\nAnswer: Particles spreading out\n\nDefine a cell.\nAnswer: The unit of life");
+Check(plain.Count == 3 && plain[2].Request.Text == "Define a cell.", "Questions without numbers");
+Check(Parse("1. Water boils at 100.5 degrees in 1998?\nAnswer: 1.5 litres\n2. Next?").Count == 2, "Numbers inside the text");
+
+// ---- answers close to the model answer ----
+bool Close(string answer, string term, string question = "") => AnswerMatcher.Matches(answer, term, question);
+const string clouds = "Water vapour rises, cools and condenses into tiny drops";
+Check(Close("the water vapour rises then it cools and condenses to drops", clouds), "Same idea in other words");
+Check(Close("WATER VAPOUR RISES, COOLS AND CONDENSES INTO TINY DROPS.", clouds), "Case and punctuation");
+Check(Close("Vapour condensed in tiny drops after rising and cooling, from water", clouds), "Word endings");
+Check(!Close("Water falls as rain", clouds), "Different answer");
+Check(!Close("", clouds) && !Close("no idea", clouds), "Empty or no idea");
+Check(!Close("Water vapour does not rise, cool or condense into tiny drops", clouds), "Opposite answer");
+Check(Close("Paris", "The capital of France is Paris", "What is the capital of France?"), "Words of the question not needed");
+Check(!Close("The capital of France", "The capital of France is Paris", "What is the capital of France?"), "Repeating the question is not an answer");
+Check(!Close("It boils at 90 degrees celsius", "It boils at 100 degrees celsius"), "Wrong number");
+Check(Close("it is osmosis", "osmosis") && !Close("osmotic", "osmosis") && !Close("alkene", "alkane"), "Single words stay strict");
+Check(!Close("15", "5") && Close("it is 5 cm", "5") && !Close("I know", "no") && !Close("text", "x"), "Short answers are whole words");
+Check(!Close("cycle of water", "water cycle"), "Two words stay as written");
+Check(!Close("velocity is x < 5 metres", "velocity is x > 5 metres"), "Signs are not ignored");
+Check(Close("الماء يتبخر ويتكثف ثم يسقط المطر", "يتبخر الماء ثم يتكثف ثم يسقط المطر"), "Arabic close answer");
+Check(!Close("الماء لا يتبخر ثم يتكثف ثم يسقط المطر", "يتبخر الماء ثم يتكثف ثم يسقط المطر"), "Arabic opposite answer");
+Check(AnswerMatcher.WithInclude("One\nTwo", 4000) == "One\nTwo\ninclude: One\ninclude: Two", "Include lines added");
+Check(AnswerMatcher.WithInclude("Text\ninclude: word", 4000) == "Text\ninclude: word", "The teacher's own include lines kept");
+Check(AnswerMatcher.WithInclude(new string('a', 3000), 4000)!.Length == 3000, "Too long stays for the teacher");
+Check(AnswerMatcher.AsInclude("Paris", 1000) == "include: Paris" && AnswerMatcher.AsInclude("15", 1000) == "15", "Fill in the blank include");
+
+// ---- files ----
+BankImportRequest ReadFile(string name, byte[] content) =>
+    BankFileReader.Read(new BankFileRequest { FileName = name, Content = content });
+byte[] Word(string body, string? numbering = null)
+{
+    const string ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    using var stream = new MemoryStream();
+    using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+    {
+        void Part(string name, string xml)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(xml);
+        }
+        Part("word/document.xml", $"<w:document {ns}><w:body>{body}</w:body></w:document>");
+        if (numbering is not null) Part("word/numbering.xml", $"<w:numbering {ns}>{numbering}</w:numbering>");
+    }
+    return stream.ToArray();
+}
+string Item(int level, string text) =>
+    $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+var word = ReadFile("q.docx", Word(
+    Item(0, "Capital of Egypt?") + Item(1, "Aswan") + Item(1, "Cairo") + "<w:p><w:r><w:t xml:space=\"preserve\">Answer: </w:t></w:r><w:r><w:t>B</w:t></w:r></w:p>" +
+    Item(0, "Pick a colour") + Item(1, "Red") + Item(1, "Blue") + "<w:p><w:r><w:t>Answer: A</w:t></w:r></w:p>",
+    "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:numFmt w:val=\"lowerLetter\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>"));
+var wordQuestions = Parse(word.Text);
+Check(wordQuestions.Count == 2 && Right(wordQuestions[0].Request) == "Cairo" && Right(wordQuestions[1].Request) == "Red", "Word automatic numbering: " + word.Text);
+Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+Check(ReadFile("a.txt", Encoding.GetEncoding(1256).GetBytes("ما هي العاصمة؟")).Text == "ما هي العاصمة؟", "Older Arabic text file");
+Check(ReadFile("a.txt", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("سؤال")).ToArray()).Text == "سؤال", "Unicode text file");
+Check(ReadFile("a.CSV", "Type,Question"u8.ToArray()).IsTable, "CSV read as a table");
+foreach (var (name, content) in new (string, byte[])[]
+         { ("a.exe", [1, 2]), ("a.txt", []), ("a.txt", [0, 0, 1]), ("a.docx", "not a zip"u8.ToArray()), ("a.pdf", "%PDF-nope"u8.ToArray()) })
+    await Refused<ValidationException>(() => Task.Run(() => ReadFile(name, content)), $"Refused {name} ({content.Length} bytes)");
+Check(BankFileReader.ToReadingOrder("؟ﺲﯾرﺎﺑ ﻲھ ﺎﻣ .4".Select(c => c.ToString()).ToList()) == "4. ما هي باريس؟", "Arabic PDF order");
+
+// ---- bank, quiz and graph ----
+var services = new ServiceCollection();
+var sql = args.Length == 2 && args[0] == "--sql" ? args[1] : null;
+services.AddDbContextFactory<ApplicationDbContext>(o =>
+    _ = sql is null ? o.UseInMemoryDatabase("bank") : o.UseSqlServer(sql));
+await using var provider = services.BuildServiceProvider();
+var factory = provider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
+await using var db = factory.CreateDbContext();
+
+var run = Guid.NewGuid().ToString("N")[..8];
+ClaimsPrincipal Account(string id, string role = "Teacher") => new(new ClaimsIdentity(
+    [new Claim(ClaimTypes.NameIdentifier, id), new Claim(ClaimTypes.Role, role)], "Test"));
+(Workspace, Lesson) School(string id)
+{
+    db.Users.Add(new ApplicationUser { Id = id, UserName = id, FullName = id });
+    var workspace = new Workspace { Name = id, OwnerUserId = id };
+    workspace.Members.Add(new WorkspaceMember { UserId = id, IsActive = true });
+    var lesson = new Lesson { Workspace = workspace, Title = "Water cycle" };
+    db.Add(lesson);
+    return (workspace, lesson);
+}
+var (school, lesson) = School("bank-a-" + run);
+var (_, otherLesson) = School("bank-b-" + run);
+var empty = new Lesson { Workspace = school, Title = "Empty" };
+db.Add(empty);
+Quiz NewQuiz(string title) => new()
+{
+    Workspace = school, Title = title, PassingPercent = 50, DurationMinutes = 30,
+    AvailableFromUtc = DateTime.UtcNow.AddDays(-1), AvailableUntilUtc = DateTime.UtcNow.AddDays(1), IsPublished = true
+};
+var quiz = NewQuiz("Quiz one");
+var second = NewQuiz("Quiz two");
+db.AddRange(quiz, second);
+var students = Enumerable.Range(1, 3).Select(i => new Student
+    { Workspace = school, FullName = $"Student {i}", StudentCode = $"{run}{i}" }).ToList();
+db.AddRange(students);
+await db.SaveChangesAsync();
+
+var teacher = Account("bank-a-" + run);
+var stranger = Account("bank-b-" + run);
+var bank = new QuestionBankService(factory);
+var import = new QuestionBankImportService(factory, bank);
+var quizzes = new QuizQuestionService(factory);
+
+var text = new BankImportRequest { Text = string.Join("\n", Enumerable.Range(1, 6).Select(i =>
+    $"{i}. Describe stage {(char)('a' + i)}{(char)('a' + i)}\nAnswer: Vapour condenses making droplets number {i}")) };
+var preview = await import.PreviewAsync(teacher, lesson.Id, text);
+Check(preview is { ValidCount: 6, ErrorCount: 0 }, "Preview");
+Check((await import.ImportAsync(teacher, lesson.Id, text))!.Imported == 6, "Import");
+Check((await import.PreviewAsync(teacher, lesson.Id, text))!.DuplicateCount == 6, "Second import is all duplicates");
+Check(await import.PreviewAsync(stranger, lesson.Id, text) is null, "Another teacher's lesson not found");
+await Refused<UnauthorizedAccessException>(() => import.PreviewAsync(Account("x", "Student"), lesson.Id, text), "Students refused");
+
+var items = (await bank.GetBankAsync(teacher, lesson.Id, null))!.Items;
+Check(items.Select(i => i.Number).SequenceEqual([1, 2, 3, 4, 5, 6]), "Numbered from 1");
+await bank.DeleteItemAsync(teacher, lesson.Id, items[5].Id);
+var extra = await bank.CreateItemAsync(teacher, lesson.Id, new SaveQuestionRequest
+    { Type = QuestionType.FillBlank, Text = "Capital of France ___", Options = [new() { Text = "Paris" }] });
+Check(extra!.Number == 7, "A removed number is not used again");
+if (sql is not null)
+{
+    await Task.WhenAll(Enumerable.Range(1, 5).Select(i => bank.CreateItemAsync(teacher, empty.Id,
+        new SaveQuestionRequest { Type = QuestionType.Written, Text = $"Same moment {i}" })));
+    Check((await bank.GetBankAsync(teacher, empty.Id, null))!.Items.Select(i => i.Number).SequenceEqual([1, 2, 3, 4, 5]), "Saved at the same moment, different numbers");
+}
+
+AddBankQuestionsRequest Pick(int count, int? id = null) => new() { LessonId = id ?? lesson.Id, Count = count };
+var options = await quizzes.GetBankLessonsAsync(teacher, quiz.Id);
+Check(options.Single(o => o.LessonId == lesson.Id).Available == 6 && options.All(o => o.LessonId != otherLesson.Id), "Lessons with questions");
+var added = await quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(4));
+Check(added!.Questions.Count == 4 && added.Questions.Select(q => q.SortOrder).SequenceEqual([1, 2, 3, 4]), "Four added in order");
+Check((await quizzes.GetBankLessonsAsync(teacher, quiz.Id)).Single(o => o.LessonId == lesson.Id).Available == 2, "Two left");
+await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(3)), "More than are left refused");
+await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(0)), "Zero refused");
+await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(1, otherLesson.Id)), "Another teacher's lesson refused");
+Check(await quizzes.AddFromBankAsync(stranger, quiz.Id, Pick(1)) is null, "Another teacher's quiz not found");
+added = await quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(2));
+Check(added!.Questions.Select(q => q.Text).Distinct().Count() == 6, "No question twice");
+var written = added.Questions.First(q => q.Type == QuestionType.Written);
+Check(written.ModelAnswer!.Contains("\ninclude: Vapour condenses"), "Model answer with include");
+Check(added.Questions.Single(q => q.Type == QuestionType.FillBlank).Options.Single().Text == "include: Paris", "Blank with include");
+var orders = new HashSet<string>();
+for (var i = 0; i < 12; i++)
+{
+    var sample = NewQuiz("Sample");
+    db.Add(sample);
+    await db.SaveChangesAsync();
+    orders.Add(string.Join(",", (await quizzes.AddFromBankAsync(teacher, sample.Id, Pick(3)))!.Questions.Select(q => q.Text)));
+}
+Check(orders.Count > 1, "Different quizzes get different questions");
+await quizzes.AddFromBankAsync(teacher, second.Id, Pick(6));
+
+// Students answer: 1 right, 2 wrong, and one question nobody gets right.
+async Task Answer(Quiz target, Student student, Func<QuizQuestion, string?> answer)
+{
+    await using var context = factory.CreateDbContext();
+    var questions = await context.QuizQuestions.Include(q => q.Options).Where(q => q.QuizId == target.Id).ToListAsync();
+    var attempt = new QuizAttempt { WorkspaceId = school.Id, QuizId = target.Id, StudentId = student.Id, AttemptNumber = 1,
+        Status = AttemptStatus.InProgress, StartedAtUtc = DateTime.UtcNow, MaxScore = 6, PassingPercent = 50 };
+    foreach (var question in questions)
+        if (answer(question) is { } value)
+            attempt.Answers.Add(new QuizAttemptAnswer { QuestionId = question.Id,
+                AnswerJson = JsonSerializer.Serialize(new QuizAnswerData { Text = value }, JsonSerializerOptions.Web) });
+    StudentWorkService.CloseAttempt(attempt, questions, DateTime.UtcNow, DateTime.UtcNow);
+    context.Add(attempt);
+    await context.SaveChangesAsync();
+}
+string Good(QuizQuestion q) => q.ModelAnswer?.Split('\n')[0] ?? "it is paris";
+Check((await quizzes.GetMostMissedAsync(teacher, 5)).Count == 0, "No graph before attempts");
+await Answer(quiz, students[0], Good);
+await Answer(quiz, students[1], q => q.Type == QuestionType.FillBlank ? "London" : Good(q));
+await Answer(quiz, students[2], q => q.Type == QuestionType.FillBlank ? null : "something else entirely");
+await Answer(second, students[0], q => q.Type == QuestionType.FillBlank ? "Rome" : Good(q));
+var attempts = await db.QuizAttempts.AsNoTracking().Where(a => a.WorkspaceId == school.Id).OrderBy(a => a.Id).ToListAsync();
+Check(attempts[0] is { Status: AttemptStatus.Graded, Score: 6 }, "Close answers marked without the teacher");
+Check(attempts[2].Status == AttemptStatus.AwaitingMarking, "Other answers wait for the teacher");
+var missed = await quizzes.GetMostMissedAsync(teacher, 5);
+Check(missed.Count == 1 && missed[0] is { WrongCount: 3, AnswerCount: 4, QuizCount: 2, BankNumber: 7, LessonTitle: "Water cycle" },
+    "Most missed question, over two quizzes, with its lesson: " + JsonSerializer.Serialize(missed));
+Check((await quizzes.GetMostMissedAsync(stranger, 5)).Count == 0, "Another teacher sees nothing");
+await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(1)), "Locked after the first attempt");
+
+var review = new AttemptReviewService(factory);
+var waiting = (await review.GetAsync(teacher, attempts[2].Id))!;
+await review.SaveAsync(teacher, attempts[2].Id, new SaveMarksRequest
+    { Marks = waiting.Answers.Where(a => a.NeedsMark).Select(a => new AnswerMark { QuestionId = a.QuestionId, Points = 0 }).ToList() });
+Check((await quizzes.GetMostMissedAsync(teacher, 10)).Count == 6, "Written answers counted once marked");
+
+Console.WriteLine($"{passes} passed, {failures} failed");
+Environment.ExitCode = failures == 0 ? 0 : 1;

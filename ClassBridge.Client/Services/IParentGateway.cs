@@ -2,9 +2,13 @@ using ClassBridge.Client.Contracts;
 
 namespace ClassBridge.Client.Services;
 
+// A monthly report a teacher published to this parent.
+public sealed record FamilyReport(int Id, int ProfileId, DateOnly Month, string School, DateTime PublishedUtc, string ZoneId);
+
 public interface IParentGateway
 {
     Task<List<FamilyChild>> GetFamilyAsync();
+    Task<List<FamilyReport>> GetPublishedReportsAsync();
 
     // Parent only: pay for a confirmed child (profileId from GetFamilyAsync).
     Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId);

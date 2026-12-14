@@ -11,7 +11,6 @@ namespace ClassBridge.Services;
 public sealed class QuestionBankImportService
 {
     private const int MaxRows = 500;
-    private const int MaxChars = 1_000_000;
     private const string ExamplePrefix = "[EXAMPLE]";
 
     private static readonly Dictionary<string, QuestionType> TypeNames = new()
@@ -88,20 +87,49 @@ public sealed class QuestionBankImportService
             .ToArray();
     }
 
-    public async Task<BankImportPreview?> PreviewAsync(
+    // Takes the text out of the file. Nothing is saved, and the file itself
+    // is not kept.
+    public async Task<BankImportRequest?> ReadFileAsync(
         ClaimsPrincipal user,
         int lessonId,
-        string csv)
+        BankFileRequest file)
     {
-        var rows = await AnalyzeAsync(user, lessonId, csv);
+        ArgumentNullException.ThrowIfNull(file);
 
-        if (rows is null)
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var workspaceId = await GetWorkspaceIdAsync(context, user);
+
+        if (!await LessonExistsAsync(context, workspaceId, lessonId))
         {
             return null;
         }
 
+        var result = await Task.Run(() => BankFileReader.Read(file));
+
+        EnsureLength(result.Text);
+
+        return result;
+    }
+
+    public async Task<BankImportPreview?> PreviewAsync(
+        ClaimsPrincipal user,
+        int lessonId,
+        BankImportRequest request)
+    {
+        var analysis = await AnalyzeAsync(user, lessonId, request);
+
+        if (analysis is null)
+        {
+            return null;
+        }
+
+        var rows = analysis.Rows;
+
         return new BankImportPreview
         {
+            Note = analysis.Note,
             TotalRows = rows.Count,
             ValidCount = rows.Count(row =>
                 row.Info.Status == BankImportStatus.Valid),
@@ -116,9 +144,9 @@ public sealed class QuestionBankImportService
     public async Task<BankImportResult?> ImportAsync(
         ClaimsPrincipal user,
         int lessonId,
-        string csv)
+        BankImportRequest request)
     {
-        var rows = await AnalyzeAsync(user, lessonId, csv);
+        var rows = (await AnalyzeAsync(user, lessonId, request))?.Rows;
 
         if (rows is null)
         {
@@ -151,33 +179,47 @@ public sealed class QuestionBankImportService
         return result;
     }
 
-    private async Task<List<ParsedRow>?> AnalyzeAsync(
+    private static void EnsureLength(string text)
+    {
+        if (text.Length > BankFiles.MaxCharacters)
+        {
+            throw new ValidationException(
+                $"The file has more than {BankFiles.MaxCharacters:N0} " +
+                "letters. Split it into smaller files.");
+        }
+    }
+
+    private static Task<bool> LessonExistsAsync(
+        ApplicationDbContext context,
+        int workspaceId,
+        int lessonId)
+    {
+        return context.Lessons.AnyAsync(lesson =>
+            lesson.Id == lessonId &&
+            lesson.WorkspaceId == workspaceId &&
+            !lesson.IsArchived);
+    }
+
+    private async Task<Analysis?> AnalyzeAsync(
         ClaimsPrincipal user,
         int lessonId,
-        string csv)
+        BankImportRequest request)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
         var workspaceId = await GetWorkspaceIdAsync(context, user);
 
-        if (string.IsNullOrWhiteSpace(csv))
+        if (string.IsNullOrWhiteSpace(request.Text))
         {
             throw new ValidationException("The file is empty.");
         }
 
-        if (csv.Length > MaxChars)
-        {
-            throw new ValidationException(
-                "The file is too large (1 MB at most).");
-        }
+        EnsureLength(request.Text);
 
-        var lessonExists = await context.Lessons.AnyAsync(lesson =>
-            lesson.Id == lessonId &&
-            lesson.WorkspaceId == workspaceId &&
-            !lesson.IsArchived);
-
-        if (!lessonExists)
+        if (!await LessonExistsAsync(context, workspaceId, lessonId))
         {
             return null;
         }
@@ -195,6 +237,55 @@ public sealed class QuestionBankImportService
             .Select(item => KeyOf(item.Type, item.Text))
             .ToHashSet();
 
+        return request.IsTable
+            ? new Analysis(AnalyzeTable(request.Text, seen), null)
+            : AnalyzeText(request.Text, seen);
+    }
+
+    // Questions written as ordinary text (text, PDF and Word files).
+    private static Analysis AnalyzeText(string text, HashSet<string> seen)
+    {
+        var parsed = QuestionTextParser.Parse(text);
+
+        if (parsed.Questions.Count == 0)
+        {
+            throw new ValidationException(
+                "No questions were found in this text.");
+        }
+
+        if (parsed.Questions.Count > MaxRows)
+        {
+            throw new ValidationException(
+                $"The file has more than {MaxRows} questions.");
+        }
+
+        var rows = new List<ParsedRow>();
+
+        foreach (var question in parsed.Questions)
+        {
+            var row = CheckRow(
+                question.Line,
+                question.Request,
+                question.Problem,
+                seen);
+
+            if (row.Info.Status == BankImportStatus.Valid && !question.HasAnswer)
+            {
+                row.Info.Message =
+                    "Ready, but no answer was found. You will mark the " +
+                    "answers to it yourself.";
+            }
+
+            rows.Add(row);
+        }
+
+        return new Analysis(rows, parsed.Note);
+    }
+
+    private static List<ParsedRow> AnalyzeTable(
+        string csv,
+        HashSet<string> seen)
+    {
         var table = ParseCsv(csv);
 
         if (table.Count == 0)
@@ -425,6 +516,35 @@ public sealed class QuestionBankImportService
                 }
         }
 
+        return CheckRow(rowNumber, request, null, seen);
+    }
+
+    // The last checks of a question, the same for every kind of file.
+    private static ParsedRow CheckRow(
+        int rowNumber,
+        SaveQuestionRequest request,
+        string? problem,
+        HashSet<string> seen)
+    {
+        ParsedRow Row(BankImportStatus status, string message) => new()
+        {
+            Info = new BankImportRow
+            {
+                RowNumber = rowNumber,
+                Type = request.Type,
+                Text = Shorten(request.Text),
+                Answer = Shorten(AnswerOf(request)),
+                Status = status,
+                Message = message
+            },
+            Request = status == BankImportStatus.Valid ? request : null
+        };
+
+        if (problem is not null)
+        {
+            return Row(BankImportStatus.Error, problem);
+        }
+
         // The same rules as the question editor.
         var problems = new List<ValidationResult>();
 
@@ -434,40 +554,29 @@ public sealed class QuestionBankImportService
                 problems,
                 validateAllProperties: true))
         {
-            return Fail(string.Join(
+            return Row(BankImportStatus.Error, string.Join(
                 " ",
-                problems.Select(problem => problem.ErrorMessage)));
+                problems.Select(item => item.ErrorMessage)));
         }
 
-        if (!seen.Add(KeyOf(type, text)))
-        {
-            return new ParsedRow
-            {
-                Info = new BankImportRow
-                {
-                    RowNumber = rowNumber,
-                    Type = type,
-                    Text = Shorten(text),
-                    Status = BankImportStatus.Duplicate,
-                    Message = "A question with the same type and text " +
-                              "already exists, so it is skipped."
-                }
-            };
-        }
-
-        return new ParsedRow
-        {
-            Info = new BankImportRow
-            {
-                RowNumber = rowNumber,
-                Type = type,
-                Text = Shorten(text),
-                Status = BankImportStatus.Valid,
-                Message = "Ready to import."
-            },
-            Request = request
-        };
+        return seen.Add(KeyOf(request.Type, request.Text))
+            ? Row(BankImportStatus.Valid, "Ready to import.")
+            : Row(
+                BankImportStatus.Duplicate,
+                "A question with the same type and text " +
+                "already exists, so it is skipped.");
     }
+
+    private static string AnswerOf(SaveQuestionRequest request) =>
+        request.Type switch
+        {
+            QuestionType.Written => request.ModelAnswer ?? string.Empty,
+            QuestionType.Matching => string.Join(" | ", request.Options
+                .Select(option => $"{option.Text} = {option.MatchText}")),
+            _ => string.Join(" | ", request.Options
+                .Where(option => option.IsCorrect)
+                .Select(option => option.Text))
+        };
 
     private static Columns ReadHeader(string[] header)
     {
@@ -714,6 +823,8 @@ public sealed class QuestionBankImportService
 
         public List<int> Options { get; init; } = [];
     }
+
+    private sealed record Analysis(List<ParsedRow> Rows, string? Note);
 
     private sealed class ParsedRow
     {

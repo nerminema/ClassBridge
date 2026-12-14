@@ -1,0 +1,111 @@
+/* Sign in, registration and password pages. */
+.auth{min-height:100dvh;display:flex;flex-direction:column}
+.auth-main{flex:1;width:100%;display:grid;grid-template-columns:minmax(0,600px) minmax(0,1fr);gap:var(--s-12);align-items:start;padding-block:var(--s-8) var(--s-16)}
+.auth-main.solo{grid-template-columns:minmax(0,560px);justify-content:center}
+.auth-card{padding:clamp(20px,3vw,40px)}
+.auth-card h1{font-size:clamp(26px,3vw,32px);line-height:1.35}
+.sub{margin-top:-8px;font-size:15px;line-height:24px}
+.view{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-4)}
+
+/* new account / sign in */
+.seg{display:flex;gap:4px;padding:4px;border-radius:var(--r-md);background:var(--bg);border:1px solid var(--line);margin-bottom:var(--s-6)}
+.seg a{flex:1;display:grid;place-items:center;min-height:44px;border-radius:8px;font-weight:600;font-size:15px;line-height:20px;text-align:center;color:var(--text-muted);text-decoration:none;transition:color var(--dur-ui),background-color var(--dur-ui),transform var(--dur-press) var(--ease-out)}
+.seg a:active{transform:scale(.98)}
+.seg a[aria-current]{color:var(--ink);background:var(--surface);box-shadow:var(--shadow-card)}
+@media (hover:hover){.seg a:hover{color:var(--ink)}}
+/* the pill slides between the two pages where the browser supports it */
+@view-transition{navigation:auto}
+.seg a[aria-current]{view-transition-name:seg-pill}
+.nav{view-transition-name:top-bar}
+
+/* account type */
+.roles-pick{border:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.roles-pick legend{padding:0;margin-bottom:8px}
+.role{position:relative;display:block;cursor:pointer}
+.role input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.role-box{display:grid;gap:4px;justify-items:start;align-content:start;height:100%;padding:14px;border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--surface);
+transition:border-color var(--dur-ui) var(--ease-out),background-color var(--dur-ui) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
+.role-box svg{width:24px;height:24px;color:var(--text-muted);margin-bottom:4px;transition:color var(--dur-ui)}
+.role-box b{font-weight:600;line-height:22px;color:var(--ink)}
+.role-box small{font-size:13px;line-height:19px;color:var(--text-muted)}
+.role:active .role-box{transform:scale(.98)}
+@media (hover:hover){.role:hover .role-box{border-color:var(--ink)}}
+.role input:checked+.role-box{border-color:var(--teal);background:var(--tint);box-shadow:inset 0 0 0 1px var(--teal)}
+.role input:checked+.role-box svg{color:var(--teal)}
+.role input:focus-visible+.role-box{outline:2px solid var(--focus);outline-offset:2px}
+.roles-pick .err{grid-column:1/-1}
+.roles-pick:has(.field-validation-error) .role-box{border-color:var(--danger)}
+@media (max-width:520px){.roles-pick{grid-template-columns:1fr}.role-box{grid-template-columns:auto 1fr;column-gap:12px;align-items:center}.role-box svg{grid-row:span 2;margin:0}}
+
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-4)}
+@media (max-width:600px){.grid-2{grid-template-columns:minmax(0,1fr)}}
+
+/* the part that depends on the account type */
+.cond-box{display:grid;gap:var(--s-3);padding:var(--s-4);border-radius:var(--r-md);background:var(--tint);border:1px solid var(--line)}
+.cond-title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;line-height:22px;color:var(--ink)}
+.cond-title svg{width:18px;height:18px;color:var(--teal)}
+.cond-box>.hint{font-size:14px;line-height:22px}
+
+.eye{display:grid;place-items:center;flex:none;width:48px;padding:0;border:0;background:none;color:var(--text-muted);cursor:pointer;border-radius:var(--r-sm);transition:transform var(--dur-press) var(--ease-out),color var(--dur-ui)}
+.eye:active{transform:scale(.9)}
+@media (hover:hover){.eye:hover{color:var(--ink)}}
+.meter{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:2px}
+.meter i{height:4px;border-radius:99px;background:var(--line);transition:background-color var(--dur-ui)}
+.meter[data-s="1"] i:nth-child(1){background:var(--border-strong)}
+.meter[data-s="2"] i:nth-child(-n+2),.meter[data-s="3"] i{background:var(--teal)}
+
+.check{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:15px}
+.check input{position:absolute;opacity:0}
+.check .box{width:22px;height:22px;flex:none;border:1.5px solid var(--border-strong);border-radius:5px;display:grid;place-items:center;background:var(--surface);transition:background-color var(--dur-ui),border-color var(--dur-ui)}
+.check .box svg{width:15px;height:15px;color:var(--on-teal);stroke-width:3;opacity:0;scale:.6;transition:opacity var(--dur-ui),scale var(--dur-ui) var(--ease-out)}
+.check input:checked+.box{background:var(--teal);border-color:var(--teal)}
+.check input:checked+.box svg{opacity:1;scale:1}
+.check input:focus-visible+.box{outline:2px solid var(--focus);outline-offset:2px}
+
+.submit{width:100%;margin-top:var(--s-2)}
+.switch{text-align:center;font-size:15px}
+.switch a,.label-row a{display:inline-block;padding-block:6px}
+.label-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px}.label-row a{font-size:14px;line-height:20px}
+.back{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding-inline:4px 10px;color:var(--teal);font-weight:600;font-size:14px;text-decoration:none;border-radius:var(--r-sm)}
+@media (hover:hover){.back:hover{background:var(--tint)}}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.note{padding:12px 14px;border-radius:var(--r-md);background:var(--teal-soft);color:var(--teal-soft-ink);font-size:15px;line-height:24px}
+.note-amber{background:var(--amber-soft);color:var(--amber-ink)}
+
+/* finished */
+.done-view{justify-items:center;text-align:center;padding-block:var(--s-6)}
+.done-view p{max-width:46ch;overflow-wrap:anywhere}
+.sent-mark{width:96px;height:96px}
+.sm-arch{stroke:var(--teal)}.sm-bank{fill:var(--teal)}.sm-dot{fill:var(--amber)}
+
+/* referrers: a coin floating just outside the sign-in card */
+.auth-card{position:relative}
+.ref-coin{position:absolute;top:104px;inset-inline-end:-22px;z-index:2;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#FBBF24;color:#121212;text-decoration:none;box-shadow:0 8px 18px rgba(0,0,0,.18);animation:ref-float 3s ease-in-out infinite}
+.ref-sign{font:700 22px/1 var(--sans)}
+.ref-tip{position:absolute;top:50%;inset-inline-start:calc(100% + 10px);translate:0 -50%;padding:6px 10px;border-radius:var(--r-sm);background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:13px;line-height:18px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity var(--dur-ui)}
+.ref-coin:hover .ref-tip,.ref-coin:focus-visible .ref-tip{opacity:1}
+.ref-coin:hover,.ref-coin:focus-visible{animation-play-state:paused;color:#121212}
+.ref-coin:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@keyframes ref-float{0%,100%{translate:0 0}50%{translate:0 -8px}}
+@media (prefers-reduced-motion:reduce){.ref-coin{animation:none}}
+/* no room beside a full-width card: the coin sits in the screen's corner */
+@media (max-width:600px){.ref-coin{position:fixed;top:auto;bottom:calc(16px + env(safe-area-inset-bottom));inset-inline-end:16px}.ref-tip{display:none}}
+
+/* the bridge beside the form */
+.auth-side{position:sticky;top:120px;display:grid;gap:var(--s-4);padding:var(--s-8);justify-items:center;text-align:center}
+.side-bridge{width:min(100%,360px);overflow:visible}
+/* The teacher stays in the middle; student and parent follow the reading direction. */
+html[dir=ltr] :is(.lb-s,.lb-p,.n-s,.n-p){translate:var(--swap) 0}
+.lb-s,.n-s{--swap:-240px}.lb-p,.n-p{--swap:240px}
+#sbArch{stroke:var(--line);transition:stroke var(--dur-enter)}
+.side-bridge circle{fill:var(--line);transform-box:fill-box;transform-origin:50% 50%;transition:fill var(--dur-enter) var(--ease-out)}
+.auth-side[data-role] #sbArch{stroke:var(--teal)}
+.auth-side[data-role] .n-s,.auth-side[data-role] .n-p{fill:var(--teal)}
+/* The middle dot is always the logo's yellow. */
+.side-bridge .n-t,.auth-side[data-role] .n-t{fill:#FBBF24}
+.lb{font:600 14px var(--sans);fill:var(--text-muted);transition:fill var(--dur-ui)}
+.auth-side[data-role=Teacher] .lb-t,.auth-side[data-role=Student] .lb-s,.auth-side[data-role=Parent] .lb-p{fill:var(--ink)}
+.side-h{font:700 clamp(22px,2.4vw,28px)/1.45 var(--display);color:var(--ink);max-width:22ch;text-wrap:balance}
+.side-p{color:var(--text-muted);max-width:40ch}
+@media (max-width:1000px){.auth-main{grid-template-columns:minmax(0,600px);justify-content:center}.auth-side{display:none}}
+@media (max-width:600px){.auth-main,.auth-main.solo{padding:0 0 env(safe-area-inset-bottom)}.auth-card{border-radius:0;border-inline:0;border-bottom:0;box-shadow:none;min-height:calc(100dvh - 72px)}}

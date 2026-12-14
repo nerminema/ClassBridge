@@ -1,0 +1,62 @@
+@using ClassBridge.Client.Contracts
+
+<figure class="missed">
+    <figcaption>
+        <h4>Most missed questions</h4>
+        <p>Number of wrong answers, all quizzes. Unanswered counts as wrong.</p>
+    </figcaption>
+
+    @if (Questions.Count == 0)
+    {
+        <p>No wrong answers yet. They appear here once students finish a quiz.</p>
+    }
+    else
+    {
+        <ol>
+            @foreach (var question in Questions)
+            {
+                <li @key="question" title="@Tip(question)">
+                    <div class="text" dir="auto">@question.Text</div>
+                    <div class="source">
+                        @if (question.LessonId is { } lessonId)
+                        {
+                            <span>Lesson: <a href="@($"/lessons/{lessonId}/bank")">@question.LessonTitle</a> (question @question.BankNumber)</span>
+                        }
+                        else
+                        {
+                            <span>Not linked to a lesson</span>
+                        }
+                        <span>
+                            · <a href="@($"/quizzes/{question.QuizId}/attempts")">@question.QuizTitle</a>@(question.QuizCount > 1 ? $" and {question.QuizCount - 1} more" : null)
+                        </span>
+                    </div>
+                    <div class="plot">
+                        <div class="track">
+                            <div class="bar" style="width:@Width(question)%"></div>
+                        </div>
+                        <span class="value">
+                            <strong>@question.WrongCount</strong> of @question.AnswerCount (@Percent(question)%)
+                        </span>
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+</figure>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MissedQuestion> Questions { get; set; } = [];
+
+    // Bars share one scale that starts at zero.
+    private string Width(MissedQuestion question) =>
+        (100.0 * question.WrongCount / Questions.Max(item => item.WrongCount))
+        .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static int Percent(MissedQuestion question) =>
+        (int)Math.Round(100.0 * question.WrongCount / question.AnswerCount);
+
+    private static string Tip(MissedQuestion question) =>
+        $"{question.Text}\n{question.WrongCount} wrong of " +
+        $"{question.AnswerCount} answers ({Percent(question)}%)";
+}

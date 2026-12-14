@@ -1,0 +1,58 @@
+/* ClassBridge design tokens. Components use these names, never raw colours.
+   The dark set applies when <html> has .theme-dark (see js/cb-ui.js). */
+:root{color-scheme:light;
+--bg:#F6FAF9;--surface:#fff;--tint:#F0FDFA;--line:#CFE0DC;--border-strong:#6F8F8A;--text:#1C2B2A;--text-muted:#4A5E5B;--ink:#134E4A;
+--teal:#0F766E;--teal-strong:#115E59;--on-teal:#fff;--teal-soft:#CCFBF1;--teal-soft-ink:#0F766E;--amber:#D97706;--amber-soft:#FEF3C7;--amber-ink:#92400E;
+--deep:#134E4A;--on-deep:#fff;--danger:#B91C1C;--on-danger:#fff;--danger-soft:#FEE2E2;--focus:#0F766E;--chip-plain:#EEF4F3;
+--shadow-card:0 1px 2px rgba(19,78,74,.06),0 4px 12px rgba(19,78,74,.06);--shadow-pop:0 8px 24px rgba(19,78,74,.12),0 2px 6px rgba(19,78,74,.08);
+/* the same colours as bare channels, for Bootstrap's rgba() utilities */
+--bg-rgb:246,250,249;--surface-rgb:255,255,255;--text-rgb:28,43,42;--muted-rgb:74,94,91;--teal-rgb:15,118,110;--danger-rgb:185,28,28;--amber-ink-rgb:146,64,14;
+--display:"Alexandria","Noto Sans Arabic",system-ui,sans-serif;--sans:"Noto Sans Arabic","Inter",system-ui,sans-serif;--latin:"Inter","Noto Sans Arabic",system-ui,sans-serif;
+--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;
+--r-sm:6px;--r-md:10px;--r-lg:16px;--r-pill:999px;
+--ease-out:cubic-bezier(.22,1,.36,1);--ease-io:cubic-bezier(.65,0,.35,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);
+--dur-press:120ms;--dur-ui:180ms;--dur-enter:420ms;
+--max:1240px;--gutter:clamp(16px,4vw,64px)}
+
+:root.theme-dark{color-scheme:dark;
+/* Dark is shades of grey; the "teal" names carry the accent, which is light grey
+   here. Only warnings (amber) and errors (red) keep a colour. */
+--bg:#121212;--surface:#1C1C1C;--tint:#222222;--line:#333333;--border-strong:#7A7A7A;--text:#EDEDED;--text-muted:#A8A8A8;--ink:#F5F5F5;
+--teal:#D4D4D4;--teal-strong:#EDEDED;--on-teal:#121212;--teal-soft:#2E2E2E;--teal-soft-ink:#E0E0E0;--amber:#FBBF24;--amber-soft:#3B2A0A;--amber-ink:#FDE68A;
+--deep:#2A2A2A;--on-deep:#fff;--danger:#F87171;--on-danger:#3A1414;--danger-soft:#3A1414;--focus:#EDEDED;--chip-plain:#2A2A2A;
+--bg-rgb:18,18,18;--surface-rgb:28,28,28;--text-rgb:237,237,237;--muted-rgb:168,168,168;--teal-rgb:212,212,212;--danger-rgb:248,113,113;--amber-ink-rgb:253,230,138;
+--shadow-card:0 0 0 1px var(--line);--shadow-pop:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.4)}
+
+/* Brand lockup: language and theme pick the file, so no script swaps images. */
+.lockup{display:block;height:32px;aspect-ratio:357/64;background:url(/img/brand/lockup-en.svg) no-repeat center/contain}
+html[lang=ar] .lockup{aspect-ratio:341/64;background-image:url(/img/brand/lockup-ar.svg)}
+.theme-dark .lockup{background-image:url(/img/brand/lockup-en-reversed.svg)}
+html[lang=ar].theme-dark .lockup{background-image:url(/img/brand/lockup-ar-reversed.svg)}
+.brandmark{display:block;width:32px;height:32px;background:url(/img/brand/mark.svg) no-repeat center/contain}
+.theme-dark .brandmark{background-image:url(/img/brand/mark-reversed.svg)}
+/* Dark theme: the reversed logo files are white with the amber middle dot, and
+   the main action buttons are that same amber. */
+.theme-dark .btn-primary,.theme-dark .btn-success,.theme-dark .btn-info,.theme-dark .btn-cta,.theme-dark .cb-button:not(.is-secondary,.is-danger),.theme-dark .cb-tcard.is-highlight .btn{
+--bs-btn-color:#121212;--bs-btn-bg:#FBBF24;--bs-btn-border-color:#FBBF24;--bs-btn-hover-color:#121212;--bs-btn-hover-bg:#FCD34D;--bs-btn-hover-border-color:#FCD34D;--bs-btn-active-color:#121212;--bs-btn-active-bg:#F59E0B;--bs-btn-active-border-color:#F59E0B;--bs-btn-disabled-color:#121212;--bs-btn-disabled-bg:#FBBF24;--bs-btn-disabled-border-color:#FBBF24;
+background-color:#FBBF24;border-color:#FBBF24;color:#121212}
+/* The same amber marks the menu arrows, the unread count and the sun. */
+.theme-dark .cb-tab svg{color:#FBBF24}
+.theme-dark .cb-icon-button .dot{background:#FBBF24;color:#121212}
+.theme-dark .theme-btn .i-sun{color:#FBBF24}
+/* ...and whatever is under the pointer. Delete buttons stay red. */
+@media (hover:hover){
+.theme-dark .btn:not(.btn-danger,.btn-outline-danger,.btn-link,.btn-close){--bs-btn-hover-color:#121212;--bs-btn-hover-bg:#FBBF24;--bs-btn-hover-border-color:#FBBF24}
+.theme-dark .btn-link:not(.text-danger):hover{color:#FBBF24}
+.theme-dark .cb-button.is-secondary:hover,.theme-dark .btn-quiet:hover,.theme-dark .btn-text:hover,.theme-dark .back:hover,
+.theme-dark .cb-icon-button:hover,.theme-dark .lang:hover,.theme-dark .cb-seg>*:hover,.theme-dark .seg a:hover,
+.theme-dark .nav-links a:hover,.theme-dark .cb-nav-link:hover,.theme-dark .cb-tabs .cb-nav-link:hover,
+.theme-dark .cb-search-panel a:hover,.theme-dark .cb-spot-tile:hover{background-color:#FBBF24;border-color:#FBBF24;color:#121212}
+/* A top-menu item fills a rounded shape inside its full-height tap area. */
+.theme-dark .cb-tab{isolation:isolate;border-radius:var(--r-md)}
+.theme-dark .cb-tab:hover{color:#121212}
+.theme-dark .cb-tab:hover::before{content:"";position:absolute;z-index:-1;inset:7px 2px;border-radius:var(--r-md);background:#FBBF24}
+.theme-dark .cb-tab:hover svg,.theme-dark .cb-nav-link:hover svg,.theme-dark .cb-search-panel a:hover svg,.theme-dark .theme-btn:hover .i-sun{color:#121212}
+.theme-dark .cb-icon-button:hover .dot{background:#121212;color:#FBBF24}
+.theme-dark .cb-account-toggle:hover{box-shadow:0 0 0 2px #FBBF24}
+}
+@media (hover:hover){.theme-dark .btn-primary:hover,.theme-dark .btn-success:hover,.theme-dark .btn-info:hover,.theme-dark .cb-button:not(.is-secondary,.is-danger):hover,.theme-dark .cb-tcard.is-highlight .btn:hover{background-color:#FCD34D;border-color:#FCD34D;color:#121212}}

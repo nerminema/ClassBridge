@@ -26,6 +26,8 @@ else if (_error is not null)
 }
 else if (_lesson is not null)
 {
+    <LessonTabs LessonId="Id" />
+
     <div class="card mb-4">
         <div class="card-body">
             <h2 class="h4">@_lesson.Title</h2>
@@ -67,14 +69,6 @@ else if (_lesson is not null)
             }
 
             <div class="d-flex gap-2">
-                <a class="btn btn-outline-primary"
-                   href="/lessons/@_lesson.Id/edit">
-                    Edit
-                </a>
-                <a class="btn btn-outline-primary"
-                   href="/lessons/@_lesson.Id/materials">
-                    Manage materials
-                </a>
                 <a class="btn btn-outline-secondary" href="/lessons">
                     Back
                 </a>

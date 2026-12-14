@@ -1,14 +1,6 @@
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Monthly reports · ClassBridge</title>
-    <link rel="stylesheet" href="/css/academic.css" asp-append-version="true" />
-    <link rel="stylesheet" href="/css/monthly.css" asp-append-version="true" />
-</head>
-<body><main>
-    <strong class="brand">CLASSBRIDGE / MONTHLY REPORTS</strong>
-    @RenderBody()
-</main></body>
-</html>
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Monthly reports";
+    ViewData["Css"] = "reports";
+}
+@RenderBody()

@@ -2,115 +2,106 @@
 @model ClassBridge.Pages.Reports.AcademicModel
 @using ClassBridge.Client.Services
 @using static ClassBridge.Pages.Reports.AcademicModel
-@{ Layout = null; }
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Academic reports · ClassBridge</title>
-    <link rel="stylesheet" href="/css/academic.css" asp-append-version="true" />
-</head>
-<body>
-<main>
-    <nav><a href="/teacher/dashboard">← Teacher dashboard</a><a href="/teacher/gradebook">Gradebook</a></nav>
-    <header>
-        <div><strong class="brand">CLASSBRIDGE / REPORTS</strong><h1>Academic reports</h1></div>
-        @if (Model.Report is { Rows.Count: > 0 })
-        {
-            <div class="actions">
-                <button type="button" onclick="window.print()">Print / Save PDF</button>
-                <a class="primary" asp-page="/Reports/Academic" asp-route-excel="true"
-                   asp-route-GroupId="@Model.GroupId" asp-route-StudentId="@Model.StudentId"
-                   asp-route-From="@(Model.From?.ToString("yyyy-MM-dd"))" asp-route-To="@(Model.To?.ToString("yyyy-MM-dd"))">Download Excel</a>
-            </div>
-        }
-    </header>
-    <div asp-validation-summary="All" role="alert"></div>
-    @if (Model.Report is not { } report)
+@{
+    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    ViewData["Title"] = "Academic reports";
+    ViewData["Css"] = "reports";
+}
+<nav><a href="/teacher/dashboard"><svg class="cb-dir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg><span>Teacher dashboard</span></a><a href="/teacher/gradebook">Gradebook</a><a href="/reports/monthly">Monthly reports</a></nav>
+<header>
+    <h1>Academic reports</h1>
+    @if (Model.Report is { Rows.Count: > 0 })
     {
-        <a href="/reports/academic">Reset filters</a>
+        <div class="actions">
+            <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print / Save PDF</button>
+            <a class="btn btn-primary" asp-page="/Reports/Academic" asp-route-excel="true"
+               asp-route-GroupId="@Model.GroupId" asp-route-StudentId="@Model.StudentId"
+               asp-route-From="@(Model.From?.ToString("yyyy-MM-dd"))" asp-route-To="@(Model.To?.ToString("yyyy-MM-dd"))">Download Excel</a>
+        </div>
+    }
+</header>
+<div asp-validation-summary="All" role="alert"></div>
+@if (Model.Report is not { } report)
+{
+    <a href="/reports/academic">Reset filters</a>
+}
+else
+{
+    <p class="context">@report.Workspace · @report.Group · @report.Period · @report.Zone</p>
+    <form method="get" action="/reports/academic">
+        <label><span>Group</span>
+            <select asp-for="GroupId" class="form-select" onchange="this.form.elements.StudentId.value='';this.form.requestSubmit()">
+                <option value="">All groups</option>
+                @foreach (var g in report.Groups) { <option value="@g.Id">@g.Name</option> }
+            </select>
+        </label>
+        <label><span>Student</span>
+            <select asp-for="StudentId" class="form-select">
+                <option value="">All students</option>
+                @foreach (var s in report.Students) { <option value="@s.Id">@s.Name</option> }
+            </select>
+        </label>
+        <label><span>Submitted from</span><input type="date" class="form-control" asp-for="From" asp-format="{0:yyyy-MM-dd}" /></label>
+        <label><span>Through</span><input type="date" class="form-control" asp-for="To" asp-format="{0:yyyy-MM-dd}" /></label>
+        <button class="btn btn-primary" type="submit">Apply</button><a class="btn btn-link" href="/reports/academic">Reset</a>
+    </form>
+    <section class="metrics" aria-label="Summary">
+        <div><span>Students</span><b>@report.Rows.Count</b><small><span>@report.Rows.Count(r => r.Average == null)</span> <span>without grades</span></small></div>
+        <div><span>Average grade</span><b>@Pct(report.Average)</b><small><span>@report.Rows.Sum(r => r.Results.Count)</span> <span>graded results</span></small></div>
+        <div><span>Quiz pass rate</span><b>@Pct(report.PassRate)</b><small>@report.Passed passed · @report.Failed failed</small></div>
+        <div class="attention"><span>Need follow-up</span><b>@report.Rows.Count(r => r.Failed > 0)</b><small>Students with a failed quiz</small></div>
+    </section>
+    <h2>Student comparison</h2>
+    <p>Only grades visible to students count. Each homework score and the best attempt per quiz in the selected period have equal weight. Pass rates use each quiz’s own pass mark.</p>
+    @if (report.Rows.Count == 0)
+    {
+        <p class="empty">No active students in this selection.</p>
     }
     else
     {
-        <p class="context">@report.Workspace · @report.Group · @report.Period · @report.Zone</p>
-        <form method="get" action="/reports/academic">
-            <label>Group
-                <select asp-for="GroupId" onchange="this.form.elements.StudentId.value='';this.form.requestSubmit()">
-                    <option value="">All groups</option>
-                    @foreach (var g in report.Groups) { <option value="@g.Id">@g.Name</option> }
-                </select>
-            </label>
-            <label>Student
-                <select asp-for="StudentId">
-                    <option value="">All students</option>
-                    @foreach (var s in report.Students) { <option value="@s.Id">@s.Name</option> }
-                </select>
-            </label>
-            <label>Submitted from<input type="date" asp-for="From" asp-format="{0:yyyy-MM-dd}" /></label>
-            <label>Through<input type="date" asp-for="To" asp-format="{0:yyyy-MM-dd}" /></label>
-            <button class="primary" type="submit">Apply</button><a href="/reports/academic">Reset</a>
-        </form>
-        <section class="metrics" aria-label="Summary">
-            <div>Students<b>@report.Rows.Count</b><small>@report.Rows.Count(r => r.Average == null) without grades</small></div>
-            <div>Average grade<b>@Pct(report.Average)</b><small>@report.Rows.Sum(r => r.Results.Count) graded results</small></div>
-            <div>Quiz pass rate<b>@Pct(report.PassRate)</b><small>@report.Passed passed · @report.Failed failed</small></div>
-            <div class="attention">Need follow-up<b>@report.Rows.Count(r => r.Failed > 0)</b><small>Students with a failed quiz</small></div>
-        </section>
-        <h2>Student comparison</h2>
-        <p>Only grades visible to students count. Each homework score and the best attempt per quiz in the selected period have equal weight. Pass rates use each quiz’s own pass mark.</p>
-        @if (report.Rows.Count == 0)
-        {
-            <p class="empty">No active students in this selection.</p>
-        }
+        <div class="table-responsive" tabindex="0" aria-label="Student comparison">
+            <table class="table">
+                <thead><tr><th>Student</th><th>Average</th><th>Homework</th><th>Passed</th><th>Failed</th><th>Status</th></tr></thead>
+                <tbody>
+                @foreach (var row in report.Rows)
+                {
+                    <tr>
+                        <th scope="row"><a asp-page="/Reports/Academic" asp-route-StudentId="@row.Id" asp-route-GroupId="@Model.GroupId"
+                              asp-route-From="@(Model.From?.ToString("yyyy-MM-dd"))" asp-route-To="@(Model.To?.ToString("yyyy-MM-dd"))">@row.Name</a>
+                            <small>@row.Code</small></th>
+                        <td>@Pct(row.Average)
+                            @if (row.Average.HasValue) { <progress aria-label="Average grade" max="100" value="@row.Average.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress> }
+                        </td>
+                        <td>@row.Homework</td><td>@row.Passed</td><td>@row.Failed</td>
+                        <td class="@(row.Failed > 0 ? "attention" : "")">@row.Status</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <h2>Assessment details</h2>
+        @if (report.Average == null) { <p class="empty">No grades available for these filters. Try a wider date range.</p> }
         else
         {
-            <div class="scroll">
-                <table>
-                    <thead><tr><th>Student</th><th>Average</th><th>Homework</th><th>Passed</th><th>Failed</th><th>Status</th></tr></thead>
+            <div class="table-responsive" tabindex="0" aria-label="Assessment details">
+                <table class="table">
+                    <thead><tr><th>Student</th><th>Assessment</th><th>Submitted</th><th>Score</th><th>Grade</th><th>Pass mark</th><th>Outcome</th></tr></thead>
                     <tbody>
                     @foreach (var row in report.Rows)
                     {
-                        <tr>
-                            <th scope="row"><a asp-page="/Reports/Academic" asp-route-StudentId="@row.Id" asp-route-GroupId="@Model.GroupId"
-                                  asp-route-From="@(Model.From?.ToString("yyyy-MM-dd"))" asp-route-To="@(Model.To?.ToString("yyyy-MM-dd"))">@row.Name</a>
-                                <small>@row.Code</small></th>
-                            <td>@Pct(row.Average)
-                                @if (row.Average.HasValue) { <progress aria-label="Average grade" max="100" value="@row.Average.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)"></progress> }
-                            </td>
-                            <td>@row.Homework</td><td>@row.Passed</td><td>@row.Failed</td>
-                            <td class="@(row.Failed > 0 ? "attention" : "")">@row.Status</td>
-                        </tr>
+                        @foreach (var grade in row.Results)
+                        {
+                            <tr><th scope="row">@row.Name<small>@row.Code</small></th>
+                                <td>@grade.Title<small>@grade.Kind</small></td>
+                                <td>@WorkspaceTime.Format(grade.Submitted, report.Zone)</td>
+                                <td><bdi dir="ltr">@grade.Score.ToString("0.##") / @grade.Maximum.ToString("0.##")</bdi></td>
+                                <td>@Pct(grade.Percent)</td><td>@Pct(grade.PassMark)</td>
+                                <td class="@(grade.Passed == false ? "attention" : "")">@grade.Outcome</td></tr>
+                        }
                     }
                     </tbody>
                 </table>
             </div>
-            <h2>Assessment details</h2>
-            @if (report.Average == null) { <p class="empty">No grades available for these filters. Try a wider date range.</p> }
-            else
-            {
-                <div class="scroll">
-                    <table>
-                        <thead><tr><th>Student</th><th>Assessment</th><th>Submitted</th><th>Score</th><th>Grade</th><th>Pass mark</th><th>Outcome</th></tr></thead>
-                        <tbody>
-                        @foreach (var row in report.Rows)
-                        {
-                            @foreach (var grade in row.Results)
-                            {
-                                <tr><th scope="row">@row.Name<small>@row.Code</small></th>
-                                    <td>@grade.Title<small>@grade.Kind</small></td>
-                                    <td>@WorkspaceTime.Format(grade.Submitted, report.Zone)</td>
-                                    <td>@grade.Score.ToString("0.##") / @grade.Maximum.ToString("0.##")</td>
-                                    <td>@Pct(grade.Percent)</td><td>@Pct(grade.PassMark)</td>
-                                    <td class="@(grade.Passed == false ? "attention" : "")">@grade.Outcome</td></tr>
-                            }
-                        }
-                        </tbody>
-                    </table>
-                </div>
-            }
         }
     }
-</main>
-</body>
-</html>
+}

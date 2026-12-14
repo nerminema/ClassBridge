@@ -87,6 +87,29 @@ public sealed class ServerQuizQuestionGateway : IQuizQuestionGateway
             up);
     }
 
+    public async Task<List<BankLessonOption>> GetBankLessonsAsync(int? quizId)
+    {
+        var user = await GetUserAsync();
+
+        return await _questionService.GetBankLessonsAsync(user, quizId);
+    }
+
+    public async Task<QuizQuestionsResponse?> AddFromBankAsync(
+        int quizId,
+        AddBankQuestionsRequest request)
+    {
+        var user = await GetUserAsync();
+
+        return await _questionService.AddFromBankAsync(user, quizId, request);
+    }
+
+    public async Task<List<MissedQuestion>> GetMostMissedAsync(int take)
+    {
+        var user = await GetUserAsync();
+
+        return await _questionService.GetMostMissedAsync(user, take);
+    }
+
     private async Task<ClaimsPrincipal> GetUserAsync()
     {
         var state =

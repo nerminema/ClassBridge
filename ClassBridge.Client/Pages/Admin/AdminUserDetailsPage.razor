@@ -80,15 +80,19 @@
                 { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.UnlockAsync(Id))">Unlock sign-in</button> }
             </div>
 
-            <form class="cb-toolbar flex-wrap" @onsubmit="ChangeRoleAsync" @onsubmit:preventDefault>
-                <label for="account-type">Account type</label>
-                <select id="account-type" class="form-select" style="width:auto" @bind="_newRole" disabled="@Busy">
-                    <option value="">Choose…</option>
-                    <option>Teacher</option><option>Assistant</option><option>Student</option><option>Parent</option>
-                </select>
-                <button class="cb-button is-secondary" type="submit" disabled="@(Busy || string.IsNullOrEmpty(_newRole))">Change account type</button>
-                <small class="text-muted w-100">Replaces their current account type. Making someone a Teacher also gives them a workspace. They sign in again afterwards.</small>
-            </form>
+            @* A referring account keeps its type and is never an admin. *@
+            @if (!_user.Roles.Contains("Referrer"))
+            {
+                <form class="cb-toolbar flex-wrap" @onsubmit="ChangeRoleAsync" @onsubmit:preventDefault>
+                    <label for="account-type">Account type</label>
+                    <select id="account-type" class="form-select" style="width:auto" @bind="_newRole" disabled="@Busy">
+                        <option value="">Choose…</option>
+                        <option>Teacher</option><option>Assistant</option><option>Student</option><option>Parent</option>
+                    </select>
+                    <button class="cb-button is-secondary" type="submit" disabled="@(Busy || string.IsNullOrEmpty(_newRole))">Change account type</button>
+                    <small class="text-muted w-100">Replaces their current account type. Making someone a Teacher also gives them a workspace. They sign in again afterwards.</small>
+                </form>
+            }
 
             <div class="cb-toolbar flex-wrap">
                 @if (_user.Roles.Contains("Admin"))
@@ -105,7 +109,7 @@
                         { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="@(() => _confirm = "revoke")">Remove admin role</button> }
                     }
                 }
-                else if (!_user.IsDisabled)
+                else if (!_user.IsDisabled && !_user.Roles.Contains("Referrer"))
                 {
                     @if (_confirm == "grant")
                     {

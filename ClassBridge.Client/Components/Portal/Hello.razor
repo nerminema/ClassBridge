@@ -1,0 +1,27 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+
+@* The greeting at the top of every role's home page. *@
+<header class="cb-hello">
+    <div>
+        <h1>@(_name is null ? "Welcome" : $"Welcome, {_name}")</h1>
+        @if (ChildContent is not null) { <p>@ChildContent</p> }
+    </div>
+    @if (Actions is not null) { <div class="cb-toolbar">@Actions</div> }
+</header>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    private string? _name;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Auth is null) return;
+        var full = (await Auth).User.FindFirst("FullName")?.Value;
+        _name = full?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+    }
+}

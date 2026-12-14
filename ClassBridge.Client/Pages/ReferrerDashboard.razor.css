@@ -1,0 +1,104 @@
+/* One screen: figures on top, then the teachers, the withdrawal method and the
+   payments side by side, long lists scrolling on their own. */
+.rf ::deep .cb-page-heading {
+    margin-block-end: .75rem;
+}
+
+.rf ::deep .cb-metric-card {
+    padding-block: .7rem;
+}
+
+.rf-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-top: 1rem;
+}
+
+.rf-grid ::deep .cb-panel {
+    margin: 0;
+    padding: 1rem;
+}
+
+.rf-grid ::deep .cb-field {
+    margin-block-end: .4rem;
+}
+
+.rf-withdraw {
+    margin-block-end: .75rem;
+    padding-block-end: .75rem;
+    border-block-end: 1px solid rgba(128, 128, 128, .25);
+}
+
+.rf-withdraw span,
+.rf-withdraw small {
+    display: block;
+}
+
+.rf-withdraw small {
+    margin-block-start: .35rem;
+    opacity: .75;
+}
+
+.rf-scroll {
+    max-height: calc(100dvh - 30rem);
+    min-height: 10rem;
+    overflow: auto;
+}
+
+.rf-scroll table {
+    min-width: 0;
+}
+
+.rf-scroll th,
+.rf-scroll td {
+    padding-inline: .4rem;
+}
+
+.rf-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: calc(100dvh - 37rem);
+    min-height: 8rem;
+    overflow: auto;
+}
+
+.rf-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: .75rem;
+    padding-block: .4rem;
+    border-block-end: 1px solid rgba(128, 128, 128, .25);
+}
+
+.rf-list small {
+    display: block;
+    opacity: .75;
+}
+
+.rf-list li > span:last-child {
+    text-align: end;
+}
+
+@media (max-width: 1199px) {
+    .rf-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .rf-grid ::deep .cb-panel:first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 700px) {
+    .rf-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rf-scroll,
+    .rf-list {
+        max-height: none;
+    }
+}

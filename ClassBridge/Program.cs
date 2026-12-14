@@ -12,8 +12,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddRazorComponents()
     .AddInteractiveServerComponents()
+    // The default of 32 KB drops the connection when a teacher corrects
+    // the text of a long question file before importing it.
+    .AddHubOptions(options => options.MaximumReceiveMessageSize = 1_500_000)
     .AddInteractiveWebAssemblyComponents()
-    .AddAuthenticationStateSerialization();
+    .AddAuthenticationStateSerialization(options =>
+        options.SerializationCallback = FullNameClaims.Serialize);
 
 // Razor Pages and API controllers.
 builder.Services.AddRazorPages();
@@ -54,6 +58,7 @@ builder.Services
             TimeSpan.FromMinutes(15);
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
+    .AddClaimsPrincipalFactory<FullNameClaims>()
     .AddDefaultTokenProviders();
 
 // Identity application cookie.
@@ -113,10 +118,14 @@ builder.Services.AddScoped<ParentService>();
 builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
+builder.Services.AddScoped<ReferralService>();
+builder.Services.AddScoped<IReferralGateway, ServerReferralGateway>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<IAssignmentGateway, ServerAssignmentGateway>();
 builder.Services.AddScoped<SubmissionService>();
 builder.Services.AddScoped<ISubmissionGateway, ServerSubmissionGateway>();
+builder.Services.AddScoped<ITeacherOverviewGateway, ServerTeacherOverviewGateway>();
+builder.Services.AddScoped<IStaffAccountGateway, ServerStaffAccountGateway>();
 builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<IQuizGateway, ServerQuizGateway>();
 builder.Services.AddScoped<QuizQuestionService>();
@@ -251,6 +260,20 @@ app.UseHttpsRedirection();
 // Authentication and authorization middleware.
 app.UseAuthentication();
 app.UseAuthorization();
+// A teacher-set password is only for the first sign-in: pages wait until
+// the assistant has chosen their own.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) &&
+        context.User.HasClaim(StaffClaims.TempPassword, "1") &&
+        !context.Request.Path.StartsWithSegments("/account") &&
+        context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Redirect("/account/profile#password");
+        return;
+    }
+    await next();
+});
 app.UseAntiforgery();
 
 // Application endpoints.

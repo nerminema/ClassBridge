@@ -62,7 +62,7 @@ public sealed class QuestionBankService
 
         var items = await query
             .Include(item => item.Options)
-            .OrderBy(item => item.Id)
+            .OrderBy(item => item.Number)
             .ToListAsync();
 
         return new QuestionBankResponse
@@ -131,13 +131,38 @@ public sealed class QuestionBankService
         }
 
         context.QuestionBankItems.Add(item);
-        await context.SaveChangesAsync();
+
+        // Two questions saved at the same moment can pick the same number.
+        // The database refuses the second one, which then takes the next.
+        for (var attempt = 1; ; attempt++)
+        {
+            item.Number = await NextNumberAsync(context, lessonId);
+
+            try
+            {
+                await context.SaveChangesAsync();
+                break;
+            }
+            catch (DbUpdateException) when (attempt < 5)
+            {
+            }
+        }
 
         return await FindDetailsAsync(
             context,
             workspaceId,
             lessonId,
             item.Id);
+    }
+
+    // Removed questions are counted too, so a number is never used twice.
+    private static async Task<int> NextNumberAsync(
+        ApplicationDbContext context,
+        int lessonId)
+    {
+        return (await context.QuestionBankItems
+            .Where(item => item.LessonId == lessonId)
+            .MaxAsync(item => (int?)item.Number) ?? 0) + 1;
     }
 
     public async Task<BankItemDetails?> UpdateItemAsync(
@@ -314,6 +339,7 @@ public sealed class QuestionBankService
         {
             Id = item.Id,
             LessonId = item.LessonId,
+            Number = item.Number,
             Type = item.Type,
             Text = item.Text,
             Points = item.DefaultPoints,

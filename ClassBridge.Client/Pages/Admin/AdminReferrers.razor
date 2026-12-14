@@ -1,0 +1,312 @@
+@page "/admin/referrers"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@inject IReferralGateway Referrals
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Referrers - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Referring accounts" Section="Platform admin"
+                  Description="A referrer earns a percentage of the ClassBridge fee on their teachers' student payments. Only admins see this page." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_key is not null)
+{
+    <div class="alert alert-warning" role="status">
+        <strong>Give this secret key to the referrer now: it is shown only once.</strong>
+        <div data-no-tr dir="ltr">@_key.Email &nbsp;·&nbsp; <code>@_key.SecretKey</code></div>
+        <div>They click the $ on the sign-in page, enter their email and this key, then choose a password. The key works once.</div>
+    </div>
+}
+
+@if (_data is not null)
+{
+    <PortalPanel Title="New referring account">
+        <EditForm Model="_new" OnValidSubmit="CreateAsync" FormName="new-referrer">
+            <DataAnnotationsValidator />
+            <div class="cb-form-grid">
+                <div class="cb-field">
+                    <label class="form-label" for="ref-name">Full name</label>
+                    <InputText id="ref-name" class="form-control" @bind-Value="_new.FullName" maxlength="150" />
+                    <ValidationMessage For="() => _new.FullName" />
+                </div>
+                <div class="cb-field">
+                    <label class="form-label" for="ref-email">Email address</label>
+                    <InputText id="ref-email" class="form-control" type="email" dir="ltr" @bind-Value="_new.Email" maxlength="256" />
+                    <ValidationMessage For="() => _new.Email" />
+                </div>
+                <div class="cb-field">
+                    <label class="form-label" for="ref-share">Percent of the ClassBridge fee</label>
+                    <InputNumber id="ref-share" class="form-control" @bind-Value="_new.SharePercent" step="0.01" />
+                    <ValidationMessage For="() => _new.SharePercent" />
+                </div>
+            </div>
+            <div class="cb-toolbar mt-2">
+                <button class="cb-button" type="submit" disabled="@Busy">Create account</button>
+            </div>
+        </EditForm>
+    </PortalPanel>
+
+    <PortalPanel Title="Referrers">
+        @if (_data.Referrers.Count == 0)
+        {
+            <PortalEmptyState Icon="students" Title="No referrers yet" Description="Create the first referring account above." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Referrers</caption>
+                    <thead><tr><th scope="col">Referrer</th><th scope="col">Share</th><th scope="col">Teachers</th><th scope="col">Earned</th>
+                        <th scope="col">Paid out</th><th scope="col">Waiting to be paid</th><th scope="col">Withdrawal method</th><th scope="col"></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in _data.Referrers.OrderBy(r => r.RequestedAtUtc is null).ThenBy(r => r.RequestedAtUtc))
+                        {
+                            <tr @key="r.UserId">
+                                <td>
+                                    <span data-no-tr>@r.Name</span>
+                                    <div><small class="text-muted" data-no-tr>@r.Email</small></div>
+                                    @if (r.IsDisabled) { <PortalStatusBadge Text="Disabled" Tone="neutral" /> }
+                                </td>
+                                <td>@($"{r.SharePercent:0.##}%")</td>
+                                <td>@r.Teachers.Count(t => t.LinkedAtUtc is not null)</td>
+                                <td>@Egp(r.EarnedEgp)</td>
+                                <td>@Egp(r.PaidOutEgp)</td>
+                                <td>
+                                    <strong>@Egp(r.DueEgp)</strong>
+                                    @if (r.RequestedEgp is not null) { <div><PortalStatusBadge Text="Withdrawal requested" Tone="neutral" /></div> }
+                                </td>
+                                <td>@WithdrawalMethods.Label(r.Withdrawal?.Method)</td>
+                                <td><button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => Open(r)">Manage</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+
+    @if (Selected is { } s)
+    {
+        <PortalPanel Title="@s.Name" Description="Changes to the percentage and teachers count for new payments only.">
+            <Actions>
+                <a class="cb-button is-secondary" href="@($"/admin/users/{s.UserId}")">Account</a>
+                <button class="cb-button is-secondary" type="button" @onclick="() => _selectedId = null">Close</button>
+            </Actions>
+            <ChildContent>
+                <div class="cb-form-grid">
+                    <div class="cb-field">
+                        <label class="form-label" for="share-edit">Percent of the ClassBridge fee</label>
+                        <div class="d-flex gap-2">
+                            <input id="share-edit" class="form-control" type="number" min="0.01" max="100" step="0.01" @bind="_share" />
+                            <button class="cb-button" type="button" disabled="@Busy" @onclick="SaveShareAsync">Save</button>
+                        </div>
+                    </div>
+                    <div class="cb-field">
+                        <label class="form-label" for="teacher-add">Add a teacher</label>
+                        <div class="d-flex gap-2">
+                            <select id="teacher-add" class="form-select" @bind="_teacherId">
+                                <option value="">Choose a teacher</option>
+                                @foreach (var t in _data.FreeTeachers)
+                                {
+                                    <option value="@t.UserId" data-no-tr>@t.Label</option>
+                                }
+                            </select>
+                            <button class="cb-button" type="button" disabled="@(Busy || _teacherId.Length == 0)" @onclick="AddTeacherAsync">Add</button>
+                        </div>
+                    </div>
+                </div>
+
+                <h3 class="h6 mt-3">Secret key</h3>
+                <div class="cb-toolbar">
+                    <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="NewKeyAsync">Generate new key</button>
+                    <small class="text-muted">
+                        @(s.HasUnusedKey
+                            ? "A key is waiting to be used. A new one replaces it."
+                            : "Their key was used. A new one lets them choose a new password.")
+                    </small>
+                </div>
+
+                <h3 class="h6 mt-3">Referred teachers</h3>
+                @if (s.Teachers.Count == 0)
+                {
+                    <p class="text-muted">No teachers yet.</p>
+                }
+                else
+                {
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Referred teachers</caption>
+                            <thead><tr><th scope="col">Teacher</th><th scope="col">Since</th><th scope="col">Payments</th>
+                                <th scope="col">Teacher earned</th><th scope="col">Referrer's share</th><th scope="col"></th></tr></thead>
+                            <tbody>
+                                @foreach (var t in s.Teachers)
+                                {
+                                    <tr @key="t.TeacherUserId">
+                                        <td><span data-no-tr>@t.Name</span><div><small class="text-muted" data-no-tr>@t.Email</small></div></td>
+                                        <td>@(t.LinkedAtUtc is { } at ? Date(at) : "Removed")</td>
+                                        <td>@t.Payments</td>
+                                        <td>@Egp(t.TeacherEarnedEgp)</td>
+                                        <td>@Egp(t.ShareEgp)</td>
+                                        <td>
+                                            @if (t.LinkedAtUtc is not null)
+                                            { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => RemoveTeacherAsync(t)">Remove</button> }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <h3 class="h6 mt-3">Send money</h3>
+                @if (s.RequestedEgp is { } asked)
+                {
+                    <div class="alert alert-warning" role="status">
+                        <span>The referrer asked to withdraw</span> <strong>@Egp(asked)</strong>
+                        @if (s.RequestedAtUtc is { } askedAt) { <small>(@Date(askedAt))</small> }
+                    </div>
+                }
+                @if (s.Withdrawal is not { } w)
+                {
+                    <p class="text-muted">No withdrawal method yet. The referrer connects one from their dashboard.</p>
+                }
+                else
+                {
+                    <p>
+                        <strong>@WithdrawalMethods.Label(w.Method)</strong> ·
+                        <span data-no-tr>@w.HolderName</span> ·
+                        <code data-no-tr dir="ltr">@w.Account</code>
+                        @if (!string.IsNullOrWhiteSpace(w.BankName)) { <span data-no-tr> · @w.BankName</span> }
+                    </p>
+                    @if (s.DueEgp > 0)
+                    {
+                        <EditForm Model="_payout" OnValidSubmit="PayAsync" FormName="referral-payout">
+                            <DataAnnotationsValidator />
+                            <div class="cb-form-grid">
+                                <div class="cb-field">
+                                    <label class="form-label" for="pay-amount">Amount (EGP)</label>
+                                    <InputNumber id="pay-amount" class="form-control" @bind-Value="_payout.AmountEgp" step="0.01" />
+                                    <ValidationMessage For="() => _payout.AmountEgp" />
+                                </div>
+                                <div class="cb-field">
+                                    <label class="form-label" for="pay-ref">Transfer reference</label>
+                                    <InputText id="pay-ref" class="form-control" @bind-Value="_payout.Reference" maxlength="100" />
+                                </div>
+                                <div class="cb-field">
+                                    <label class="form-label" for="pay-note">Note</label>
+                                    <InputText id="pay-note" class="form-control" @bind-Value="_payout.Note" maxlength="300" />
+                                </div>
+                            </div>
+                            <div class="cb-toolbar mt-2">
+                                <button class="cb-button" type="submit" disabled="@Busy">Record payout</button>
+                                <small class="text-muted">Transfer the money first, then record it here.</small>
+                            </div>
+                        </EditForm>
+                    }
+                    else
+                    {
+                        <p class="text-muted">Nothing is due right now.</p>
+                    }
+                }
+
+                @if (s.Payouts.Count > 0)
+                {
+                    <h3 class="h6 mt-3">Payouts</h3>
+                    <div class="cb-table-wrap">
+                        <table class="cb-table">
+                            <caption class="visually-hidden">Payouts</caption>
+                            <thead><tr><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Note</th></tr></thead>
+                            <tbody>
+                                @foreach (var p in s.Payouts)
+                                {
+                                    <tr @key="p.Id">
+                                        <td>@DateTimeText(p.PaidAtUtc)</td>
+                                        <td>@Egp(p.AmountEgp)</td>
+                                        <td>@WithdrawalMethods.Label(p.Method)</td>
+                                        <td data-no-tr>@(p.Reference ?? "—")</td>
+                                        <td data-no-tr>@(p.Note ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </PortalPanel>
+    }
+}
+
+@code {
+    private AdminReferrersResponse? _data;
+    private CreateReferrerRequest _new = new();
+    private ReferrerKey? _key;
+    private RecordReferralPayoutRequest _payout = new();
+    private string? _selectedId;
+    private decimal _share;
+    private string _teacherId = "";
+
+    private ReferrerSummary? Selected => _data?.Referrers.FirstOrDefault(r => r.UserId == _selectedId);
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        _data = await Referrals.GetReferrersAsync();
+        if (Selected is { } s) Prepare(s);
+    }
+
+    private void Prepare(ReferrerSummary r)
+    {
+        _share = r.SharePercent;
+        _teacherId = "";
+        _payout = new RecordReferralPayoutRequest { ReferrerUserId = r.UserId, AmountEgp = r.RequestedEgp ?? r.DueEgp };
+    }
+
+    private void Open(ReferrerSummary r)
+    {
+        Notice = null;
+        _key = null;
+        _selectedId = r.UserId;
+        Prepare(r);
+    }
+
+    private async Task CreateAsync()
+    {
+        Notice = null;
+        _key = null;
+        ReferrerKey? created = null;
+        if (!await RunAsync(async () => created = await Referrals.CreateAsync(_new))) return;
+        _key = created;
+        _new = new();
+        _selectedId = created!.UserId;
+        await RunAsync(LoadAsync);
+    }
+
+    private async Task NewKeyAsync()
+    {
+        Notice = null;
+        _key = null;
+        ReferrerKey? key = null;
+        if (!await RunAsync(async () => key = await Referrals.NewKeyAsync(_selectedId!))) return;
+        _key = key;
+        await RunAsync(LoadAsync);
+    }
+
+    private Task SaveShareAsync() => ActAsync(() => Referrals.SetShareAsync(_selectedId!, _share), LoadAsync);
+
+    private Task AddTeacherAsync() => ActAsync(() => Referrals.AddTeacherAsync(_selectedId!, _teacherId), LoadAsync);
+
+    private Task RemoveTeacherAsync(ReferredTeacherItem t) =>
+        ActAsync(() => Referrals.RemoveTeacherAsync(_selectedId!, t.TeacherUserId), LoadAsync);
+
+    private Task PayAsync() => ActAsync(() => Referrals.RecordPayoutAsync(_payout), LoadAsync);
+}

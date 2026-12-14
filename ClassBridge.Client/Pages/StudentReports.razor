@@ -1,0 +1,106 @@
+@page "/student/reports"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Student")]
+@inject IStudentWorkGateway Work
+@inject IAttendanceGateway Attendance
+
+<PageTitle>Reports · ClassBridge</PageTitle>
+
+<PortalPageHeader Title="Reports" Section="My learning" />
+
+<div class="d-grid gap-3">
+    <div>
+        <label class="form-label" for="reportMonth">Report month</label>
+        <input id="reportMonth" class="form-control w-auto" type="month" value="@month.ToString("yyyy-MM", CultureInfo.InvariantCulture)" @onchange="ChangeMonth" />
+    </div>
+
+    @if (loading)
+    {
+        <p role="status" class="text-muted">Loading your report…</p>
+    }
+    else if (failed || data is null)
+    {
+        <p class="alert alert-warning" role="alert">Unable to load your report. Refresh to try again.</p>
+    }
+    else
+    {
+        var homework = data.Homework.Where(x => InMonth(x.DueAtUtc)).ToList();
+        var quizzes = data.Quizzes.Where(x => InMonth(x.AvailableUntilUtc)).ToList();
+        var marks = data.Groups.SelectMany(g => g.Grades.Select(m => (Group: g.GroupName, Mark: m)))
+            .Where(x => InMonth(x.Mark.DateUtc)).OrderByDescending(x => x.Mark.DateUtc).ToList();
+        var counted = rows.Sum(r => r.Present + r.Late + r.Absent);
+        decimal? rate = counted > 0 ? Math.Round(100m * rows.Sum(r => r.Present + r.Late) / counted, 1) : null;
+        decimal? average = marks.Count > 0 ? Math.Round(marks.Average(x => x.Mark.Percent), 1) : null;
+
+        <div class="cb-today" style="--n:4">
+            <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />Attendance</small><span class="big">@StudentWorkText.Percent(rate)</span></a>
+            <a class="cb-tcard" href="/student/homework"><small><PortalIcon Name="homework" />Homework submitted</small><span class="big">@homework.Count(h => h.SubmittedAtUtc != null) / @homework.Count</span></a>
+            <a class="cb-tcard" href="/student/quizzes"><small><PortalIcon Name="quiz" />Quizzes attempted</small><span class="big">@quizzes.Count(q => q.AttemptsUsed > 0) / @quizzes.Count</span></a>
+            <a class="cb-tcard" href="/student/performance"><small><PortalIcon Name="grades" />Grade average</small><span class="big">@StudentWorkText.Percent(average)</span></a>
+        </div>
+
+        <section class="cb-panel">
+            <div class="cb-panel-title"><h2>Published results</h2></div>
+            @if (marks.Count == 0) { <p class="cb-empty-line">No published grades in this month.</p> }
+            @foreach (var x in marks)
+            {
+                <div class="cb-row">
+                    <span class="grow"><b><bdi>@x.Mark.Title</bdi></b><small><bdi>@x.Group</bdi> · <span>@x.Mark.Type</span> · <bdi>@StudentWorkText.Date(x.Mark.DateUtc)</bdi></small></span>
+                    <span class="num-cell">@StudentWorkText.Score(x.Mark.Score, x.Mark.MaxScore)</span>
+                </div>
+            }
+        </section>
+        <p class="text-muted small mb-0">Cairo time · Homework by due date, quizzes by closing date and attendance by session date.</p>
+    }
+</div>
+
+@code {
+    private DateOnly month;
+    private bool loading = true, failed;
+    private StudentProgressResponse? data;
+    private List<AttendanceSummaryRow> rows = [];
+
+    protected override Task OnInitializedAsync()
+    {
+        var now = WorkspaceTime.ToLocal(DateTime.UtcNow);
+        month = new DateOnly(now.Year, now.Month, 1);
+        return Load();
+    }
+
+    private Task ChangeMonth(ChangeEventArgs e)
+    {
+        if (!DateOnly.TryParseExact(e.Value + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var picked) ||
+            picked.Year is < 1900 or > 9998)
+        {
+            return Task.CompletedTask;
+        }
+        month = picked;
+        return Load();
+    }
+
+    private bool InMonth(DateTime utc)
+    {
+        var local = WorkspaceTime.ToLocal(utc);
+        return local.Year == month.Year && local.Month == month.Month;
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        failed = false;
+        try
+        {
+            data = await Work.GetProgressAsync();
+            var start = month.ToDateTime(TimeOnly.MinValue);
+            rows = (await Attendance.GetSummaryAsync(null,
+                WorkspaceTime.ToUtc(start), WorkspaceTime.ToUtc(start.AddMonths(1)).AddSeconds(-1))).Rows;
+        }
+        catch (Exception) { failed = true; }
+        loading = false;
+    }
+}

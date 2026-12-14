@@ -1,0 +1,40 @@
+@* Signed-out pages: the landing page and everything around signing in.
+   ViewData: Title, TitleEn, Css (file in wwwroot/css), BodyClass, Keyed (landing: Arabic markup with data-i keys).
+   Without Keyed the page is written in English and js/cb-ar.js supplies the Arabic. *@
+@{
+    var arabic = Context.Request.Cookies["cb-lang"] != "en";
+    var dark = Context.Request.Cookies["cb-theme"] == "dark";
+    var keyed = ViewData["Keyed"] is true;
+}
+<!DOCTYPE html>
+<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null)">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>@ViewData["Title"]</title>
+    <meta name="theme-color" content="#F6FAF9" />
+    <script src="~/js/cb-boot.js" asp-append-version="true"></script>
+    <link rel="icon" href="~/img/brand/mark.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="~/css/tokens.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/components.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/fx.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/@(ViewData["Css"]).css" asp-append-version="true" />
+    @await RenderSectionAsync("Head", required: false)
+</head>
+<body class="@ViewData["BodyClass"]" data-title="@ViewData["TitleEn"]" data-translate="@(keyed ? null : "")">
+    @RenderBody()
+    @if (keyed)
+    {
+        <script src="~/js/i18n.js" asp-append-version="true"></script>
+    }
+    else
+    {
+        <script src="~/js/cb-ar.js" asp-append-version="true"></script>
+    }
+    <script src="~/js/cb-ui.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

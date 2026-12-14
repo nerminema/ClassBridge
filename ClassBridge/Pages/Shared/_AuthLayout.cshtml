@@ -1,0 +1,31 @@
+@* Sign in, registration and password pages. ViewData["Side"] = true shows the bridge beside the form. *@
+@{
+    Layout = "/Pages/Shared/_PublicLayout.cshtml";
+    ViewData["Title"] = $"{ViewData["Title"]} - ClassBridge";
+    ViewData["Css"] = "register";
+    ViewData["BodyClass"] = "auth";
+
+    var side = ViewData["Side"] is true;
+}
+<header class="nav"><div class="wrap">
+    <a class="logo" href="/" aria-label="ClassBridge"><span class="lockup"></span></a>
+    <div class="nav-end"><partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" /></div>
+</div></header>
+
+<main class="auth-main wrap @(side ? null : "solo")">
+    <section class="auth-card card">
+        @RenderBody()
+    </section>
+    @if (side)
+    {
+        <aside class="auth-side" aria-hidden="true">
+            <svg class="side-bridge" viewBox="0 0 320 190"><path id="sbArch" d="M40 140 C70 40 250 40 280 140" fill="none" stroke-width="10" stroke-linecap="round" /><circle class="n-s" cx="280" cy="140" r="12" /><circle class="n-p" cx="40" cy="140" r="12" /><circle class="n-t" cx="160" cy="65" r="13" /><text class="lb lb-s" x="280" y="176" text-anchor="middle">Student</text><text class="lb lb-t" x="160" y="36" text-anchor="middle">Teacher</text><text class="lb lb-p" x="40" y="176" text-anchor="middle">Parent</text></svg>
+            <p class="side-h">Teacher, student and parent, on one bridge</p>
+            <p class="side-p">When a student hands in homework, the teacher sees it and the parent sees it too.</p>
+        </aside>
+    }
+</main>
+
+@section Scripts {
+    <script src="~/js/register.js" asp-append-version="true"></script>
+}

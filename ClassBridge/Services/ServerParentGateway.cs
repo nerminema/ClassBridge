@@ -11,6 +11,7 @@ public sealed class ServerParentGateway(
     ParentService parents,
     StudentProgressService progress,
     FamilyPaymentService payments,
+    WorkspaceService workspace,
     AuthenticationStateProvider authentication,
     NavigationManager navigation) : IParentGateway
 {
@@ -19,6 +20,11 @@ public sealed class ServerParentGateway(
 
     public async Task<List<FamilyChild>> GetFamilyAsync() =>
         await progress.GetFamilyAsync(await UserAsync());
+
+    public async Task<List<FamilyReport>> GetPublishedReportsAsync() =>
+        (await workspace.ParentPublicationsAsync(await UserAsync(), null))
+            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone))
+            .ToList();
 
     public async Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId) =>
         await payments.PayGroupAsync(await UserAsync(), profileId, groupId);

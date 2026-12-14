@@ -1,4 +1,5 @@
 using ClassBridge.Client.Contracts;
+using ClassBridge.Client.Services;
 using ClassBridge.Data;
 using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -13,8 +14,15 @@ namespace ClassBridge.Controllers;
 [TypeFilter(typeof(ParentOperationExceptionFilter))]
 public sealed class FamilyController(
     StudentProgressService progress,
-    FamilyPaymentService payments) : ControllerBase
+    FamilyPaymentService payments,
+    WorkspaceService workspace) : ControllerBase
 {
+    [HttpGet("reports")]
+    public async Task<ActionResult<List<FamilyReport>>> Reports() =>
+        Ok((await workspace.ParentPublicationsAsync(User, null))
+            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone))
+            .ToList());
+
     [HttpGet]
     public async Task<ActionResult<List<FamilyChild>>> Get()
     {

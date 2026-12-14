@@ -1,35 +1,78 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+﻿@* Signed-in pages outside the Blazor app: profile and settings use the narrow card;
+   ViewData["Css"] (the reports) brings its own page and stylesheet instead. *@
+@using ClassBridge.Client.Layout
+@using ClassBridge.Client.Components.Portal
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@{
+// The server project has its own PortalIcon under the same name; either one draws these.
+#pragma warning disable CS0436
+    // A teacher's report pages belong to the Grades menu, so they sit in the same
+    // frame as its other sections (MainLayout.razor).
+    var spot = User.IsInRole("Teacher")
+        ? PortalNavigation.ForUser(User).FirstOrDefault(i => i.FullPageLoad && i.Menu == "Grades" && Context.Request.Path.Equals(i.Route, StringComparison.OrdinalIgnoreCase))
+        : null;
+    var arabic = Context.Request.Cookies["cb-lang"] != "en";
+    var dark = Context.Request.Cookies["cb-theme"] == "dark";
+    var css = ViewData["Css"] as string;
+    const string bootstrap = "/lib/bootstrap/dist/css/bootstrap";
+}
+<!DOCTYPE html>
+<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null)" data-bs-theme="@(dark ? "dark" : "light")">
 <head>
     <meta charset="utf-8" />
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0" />
-
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F6FAF9" />
     <title>@ViewData["Title"] - ClassBridge</title>
-
-    <link rel="stylesheet"
-          href="/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <script src="~/js/cb-boot.js" asp-append-version="true"></script>
+    <link rel="icon" href="~/img/brand/mark.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" id="bootstrap-css" href="@(bootstrap + (arabic ? ".rtl.min.css" : ".min.css"))" data-ltr="@(bootstrap).min.css" data-rtl="@(bootstrap).rtl.min.css" />
+    <link rel="stylesheet" href="~/css/tokens.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/fx.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/classbridge.css" asp-append-version="true" />
+    @if (css != null)
+    {
+        <link rel="stylesheet" href="~/css/@(css).css" asp-append-version="true" />
+    }
 </head>
-
-<body class="bg-light">
-    <main class="container py-5">
-        <div class="row justify-content-center">
-            <div class="col-12 col-md-7 col-lg-5">
-
-                <div class="text-center mb-4">
-                    <h1>ClassBridge</h1>
-                    <p class="text-muted">Your teaching portal</p>
+<body data-translate>
+    <header class="cb-account-bar">
+        <a href="/" aria-label="ClassBridge"><span class="lockup"></span></a>
+        <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
+    </header>
+    @if (spot != null)
+    {
+        <div class="cb-frame is-spot report-frame" data-view="@spot.Route">
+            <section class="cb-spot-main" data-flip="@spot.Route">
+                <div class="cb-spot-head">
+                    <span class="brandmark" aria-hidden="true"></span>
+                    <b>@spot.Label</b>
+                    <small>@spot.Menu</small>
                 </div>
-
-                <div class="card shadow-sm">
-                    <div class="card-body p-4">
-                        @RenderBody()
-                    </div>
-                </div>
-
-            </div>
+                <div class="cb-spot-body"><main class="report">@RenderBody()</main></div>
+            </section>
+            <nav class="cb-spot-side" aria-label="Other sections">
+                @foreach (var other in PortalNavigation.ForUser(User).Where(i => i.Menu == spot.Menu && i != spot))
+                {
+                    <a class="cb-spot-tile" href="@other.Route" data-flip="@other.Route" data-enhance-nav="false">
+                        <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@(other.Icon)" param-Size="22" />
+                        <span>@other.Label</span>
+                    </a>
+                }
+            </nav>
         </div>
-    </main>
+    }
+    else if (css != null)
+    {
+        <main class="report">@RenderBody()</main>
+    }
+    else
+    {
+        <main class="cb-account-main"><div class="cb-account-card">@RenderBody()</div></main>
+    }
+    <script src="~/js/cb-ar.js" asp-append-version="true"></script>
+    <script src="~/js/cb-ui.js" asp-append-version="true"></script>
 </body>
 </html>

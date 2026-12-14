@@ -108,7 +108,7 @@
         var warning = record.Type == ArchivedRecordType.Group
             ? " Its members get access again."
             : "";
-        if (!await JS.InvokeAsync<bool>("confirm", $"Restore {record.Type.ToLowerInvariant()} \"{record.Title}\"?{warning}")) return;
+        if (!await JS.InvokeAsync<bool>("CB.confirm", $"Restore {record.Type.ToLowerInvariant()} \"{record.Title}\"?{warning}")) return;
 
         if (await RunAsync(() => Gateway.RestoreAsync(record.Type, record.Id)))
         {

@@ -1,0 +1,9 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+@* The picture covers the initials; without a picture the server sends an empty image. *@
+<span class="cb-avatar" aria-hidden="true" data-no-tr>@Initials<img src="/profile-pictures/me" alt="" /></span>
+
+@code {
+    [Parameter, EditorRequired] public string Initials { get; set; } = "";
+}

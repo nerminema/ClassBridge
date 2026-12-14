@@ -178,11 +178,39 @@ public sealed class GroupService
         }
 
         await context.SaveChangesAsync();
+        await AddWorkspaceAssistantsAsync(context, workspaceId, group.Id);
         await transaction.CommitAsync();
 
         return await GetGroupAsync(user, group.Id)
             ?? throw new InvalidOperationException(
                 "The group could not be loaded after saving.");
+    }
+
+    // Assistants given the whole workspace join each new group as well.
+    private static async Task AddWorkspaceAssistantsAsync(
+        ApplicationDbContext context, int workspaceId, int groupId)
+    {
+        var value = workspaceId.ToString();
+        var missing = await context.Users
+            .Where(account => !account.IsDisabled &&
+                context.UserClaims.Any(claim => claim.UserId == account.Id &&
+                    claim.ClaimType == StaffClaims.AllGroups && claim.ClaimValue == value) &&
+                context.UserRoles.Any(link => link.UserId == account.Id &&
+                    context.Roles.Any(role => role.Id == link.RoleId && role.Name == AppRoles.Assistant)) &&
+                !context.GroupMembers.Any(member => member.GroupId == groupId && member.UserId == account.Id))
+            .Select(account => account.Id)
+            .ToListAsync();
+
+        if (missing.Count == 0) return;
+
+        context.GroupMembers.AddRange(missing.Select(id => new GroupMember
+        {
+            GroupId = groupId,
+            UserId = id,
+            Role = GroupRole.Assistant,
+            Status = GroupMemberStatus.Active
+        }));
+        await context.SaveChangesAsync();
     }
 
     // Returns null when the group does not exist or the viewer is not an

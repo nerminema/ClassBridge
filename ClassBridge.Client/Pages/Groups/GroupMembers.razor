@@ -449,7 +449,7 @@ else
         };
 
         if (question is not null &&
-            !await JS.InvokeAsync<bool>("confirm", question))
+            !await JS.InvokeAsync<bool>("CB.confirm", question))
         {
             return;
         }
@@ -524,7 +524,7 @@ else
 
         if (target is null ||
             !await JS.InvokeAsync<bool>(
-                "confirm",
+                "CB.confirm",
                 $"Move {member.Name} to {target.Name}? They leave this group and keep their paid time."))
         {
             return;

@@ -19,22 +19,31 @@ public sealed class ServerQuestionBankImportGateway
         _authenticationState = authenticationState;
     }
 
-    public async Task<BankImportPreview?> PreviewAsync(
+    public async Task<BankImportRequest?> ReadFileAsync(
         int lessonId,
-        string csv)
+        BankFileRequest file)
     {
         var user = await GetUserAsync();
 
-        return await _importService.PreviewAsync(user, lessonId, csv);
+        return await _importService.ReadFileAsync(user, lessonId, file);
+    }
+
+    public async Task<BankImportPreview?> PreviewAsync(
+        int lessonId,
+        BankImportRequest request)
+    {
+        var user = await GetUserAsync();
+
+        return await _importService.PreviewAsync(user, lessonId, request);
     }
 
     public async Task<BankImportResult?> ImportAsync(
         int lessonId,
-        string csv)
+        BankImportRequest request)
     {
         var user = await GetUserAsync();
 
-        return await _importService.ImportAsync(user, lessonId, csv);
+        return await _importService.ImportAsync(user, lessonId, request);
     }
 
     private async Task<ClaimsPrincipal> GetUserAsync()

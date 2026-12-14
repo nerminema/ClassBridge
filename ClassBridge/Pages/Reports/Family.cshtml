@@ -1,7 +1,7 @@
 @page "/family/reports/{id:int?}"
 @model ClassBridge.Pages.Reports.FamilyModel
 @{ Layout = "/Pages/Shared/_MonthlyLayout.cshtml"; }
-<nav><a href="/parent/dashboard">← Parent dashboard</a><a href="/family/reports">All teacher reports</a></nav>
+<nav><a href="/parent/dashboard"><svg class="cb-dir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg><span>Parent dashboard</span></a><a href="/family/reports">All teacher reports</a></nav>
 @if (RouteData.Values["id"] != null)
 {
     <partial name="_MonthlySummary" model="Model.Items.Single().Report" />
@@ -9,12 +9,12 @@
 else
 {
     <h1>Teacher reports</h1>
-    @if (Model.Items.Count == 0) { <p class="empty">No monthly reports have been published yet.</p> }
+    @if (Model.Items.Count == 0) { <p class="empty mt-3">No monthly reports have been published yet.</p> }
     @foreach (var item in Model.Items)
     {
         <a class="publication" href="/family/reports/@item.Id">
-            @item.Report.Student.Name · @item.Report.Month.ToString("MMMM yyyy")
-            <small>@item.Report.School · Published @ClassBridge.Client.Services.WorkspaceTime.Format(item.PublishedUtc, item.Report.Zone) · @item.Report.Zone</small>
+            <bdi data-no-tr>@item.Report.Student.Name</bdi> · <span>@item.Report.Month.ToString("MMMM yyyy")</span>
+            <small><bdi data-no-tr>@item.Report.School</bdi> · <span>Published</span> <bdi>@ClassBridge.Client.Services.WorkspaceTime.Format(item.PublishedUtc, item.Report.Zone) · @item.Report.Zone</bdi></small>
         </a>
     }
 }

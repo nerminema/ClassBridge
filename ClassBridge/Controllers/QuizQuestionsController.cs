@@ -38,6 +38,61 @@ public class QuizQuestionsController : ControllerBase
         }
     }
 
+    [HttpGet("/api/quizzes/bank-lessons")]
+    public async Task<ActionResult<List<BankLessonOption>>> GetBankLessons(
+        [FromQuery] int? quizId)
+    {
+        try
+        {
+            return Ok(await _questionService.GetBankLessonsAsync(User, quizId));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
+    [HttpGet("/api/quizzes/missed-questions")]
+    public async Task<ActionResult<List<MissedQuestion>>> GetMostMissed(
+        [FromQuery] int take = 5)
+    {
+        try
+        {
+            return Ok(await _questionService.GetMostMissedAsync(User, take));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
+    [HttpPost("from-bank")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<QuizQuestionsResponse>> AddFromBank(
+        int quizId,
+        [FromBody] AddBankQuestionsRequest request)
+    {
+        try
+        {
+            var result = await _questionService.AddFromBankAsync(
+                User,
+                quizId,
+                request);
+
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (ValidationException exception)
+        {
+            return Problem(
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
     [HttpGet("{questionId:int}")]
     public async Task<ActionResult<QuestionDetails>> GetQuestion(
         int quizId,

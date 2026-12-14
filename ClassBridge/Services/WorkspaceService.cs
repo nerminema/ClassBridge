@@ -320,14 +320,22 @@ public sealed partial class WorkspaceService(
 
     public async Task UnassignStaffAsync(ClaimsPrincipal user, int groupId, string assistantUserId)
     {
+        int workspaceId;
         await using (var db = await contextFactory.CreateDbContextAsync())
         {
-            var workspaceId = await GetWorkspaceIdAsync(db, user);
+            workspaceId = await GetWorkspaceIdAsync(db, user);
             await RequireGroupAsync(db, workspaceId, groupId);
         }
 
         if (!await groups.ApplyActionAsync(user, groupId, assistantUserId, GroupMemberAction.Remove))
             throw Error(400, "This assistant could not be removed from the group. It may be archived; reload the page.");
+
+        // No longer every group, so new ones must not add them back.
+        await using var claims = await contextFactory.CreateDbContextAsync();
+        var value = Id(workspaceId);
+        await claims.UserClaims
+            .Where(c => c.UserId == assistantUserId && c.ClaimType == StaffClaims.AllGroups && c.ClaimValue == value)
+            .ExecuteDeleteAsync();
     }
 
     private static async Task RequireGroupAsync(ApplicationDbContext db, int workspaceId, int groupId)

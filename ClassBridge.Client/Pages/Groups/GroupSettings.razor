@@ -251,7 +251,7 @@ else
     private async Task RegenerateLinkAsync()
     {
         if (!await JS.InvokeAsync<bool>(
-                "confirm",
+                "CB.confirm",
                 "Create a new link? The old link will stop working."))
         {
             return;
@@ -308,7 +308,7 @@ else
     private async Task SetArchivedAsync(bool archived)
     {
         if (archived &&
-            !await JS.InvokeAsync<bool>("confirm", "Archive this group? Members will lose access."))
+            !await JS.InvokeAsync<bool>("CB.confirm", "Archive this group? Members will lose access."))
         {
             return;
         }

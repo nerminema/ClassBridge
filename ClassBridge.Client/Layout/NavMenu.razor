@@ -6,59 +6,54 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 
-<nav class="cb-navigation" aria-label="Main navigation">
-    @if (User.Identity?.IsAuthenticated == true)
+@* The row of tabs. A tab with several pages drops them down over the current page.
+   The drop-downs are plain <details>; js/cb-ui.js closes them. *@
+<nav class="cb-tabs @(User.IsInRole("Teacher") ? "is-teacher" : null)" aria-label="Main navigation" data-cb-nav>
+    @foreach (var menu in Menus)
     {
-        var active = PortalNavigation.ActiveItem(User, Navigation.ToBaseRelativePath(Navigation.Uri));
-        @foreach (var group in PortalNavigation.ForUser(User).GroupBy(item => item.Group))
+        var items = menu.ToList();
+        var isActive = items.Any(item => ReferenceEquals(item, Active));
+        if (items.Count == 1)
         {
-            <div class="cb-nav-heading">@group.Key</div>
-            @foreach (var item in group)
-            {
-                @if (item.IsEnabledFor(User))
-                {
-                    var isActive = ReferenceEquals(item, active);
-                    <a class="cb-nav-link @(isActive ? "active" : null)"
-                       href="@(item.Route ?? PortalNavigation.DashboardFor(User))"
-                       aria-current="@(isActive ? "page" : null)"
-                       data-enhance-nav="@(item.FullPageLoad ? "false" : null)"
-                       @onclick="HandleNavigateAsync">
-                        <PortalIcon Name="@item.Icon" Size="19" />
-                        <span>@item.Label</span>
-                    </a>
-                }
-                else
-                {
-                    <button type="button" class="cb-nav-link cb-nav-planned" disabled
-                            title="This section is coming soon">
-                        <PortalIcon Name="@item.Icon" Size="19" />
-                        <span>@item.Label</span>
-                        <small class="cb-nav-tag">Soon</small>
-                    </button>
-                }
-            }
+            <a class="cb-tab @(isActive ? "active" : null)" href="@items[0].Route" @key="menu.Key"
+               aria-current="@(isActive ? "page" : null)"
+               data-enhance-nav="@(items[0].FullPageLoad ? "false" : null)">
+                <span>@(menu.Key == "Workspace" ? "Workspace" : items[0].Label)</span>
+            </a>
         }
-    }
-    else
-    {
-        <div class="cb-nav-heading">Account</div>
-        <a class="cb-nav-link" href="/account/login" data-enhance-nav="false">
-            <PortalIcon Name="approval" Size="19" />
-            <span>Sign in</span>
-        </a>
+        else
+        {
+            <details class="cb-drop" name="cb-menu" @key="(menu.Key, Navigation.Uri)">
+                <summary class="cb-tab @(isActive ? "active" : null)">
+                    <span>@menu.Key</span>
+                    <PortalIcon Name="chevron" Size="14" />
+                </summary>
+                <div class="cb-pop">
+                    @foreach (var item in items)
+                    {
+                        <NavLinkItem Item="item" Active="@ReferenceEquals(item, Active)" />
+                    }
+                </div>
+            </details>
+        }
     }
 </nav>
 
 @code {
     [Parameter] public ClaimsPrincipal User { get; set; } = new(new ClaimsIdentity());
-    [Parameter] public EventCallback OnNavigate { get; set; }
+
+    private PortalNavigationItem? Active =>
+        PortalNavigation.ActiveItem(User, Navigation.ToBaseRelativePath(Navigation.Uri));
+
+    private IEnumerable<IGrouping<string, PortalNavigationItem>> Menus =>
+        PortalNavigation.ForUser(User)
+            .Where(item => item.Menu is not (PortalNavigation.ChatMenu or PortalNavigation.AccountMenu))
+            .GroupBy(item => item.Menu);
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
         _ = InvokeAsync(StateHasChanged);
-
-    private Task HandleNavigateAsync() => OnNavigate.InvokeAsync();
 
     public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 }

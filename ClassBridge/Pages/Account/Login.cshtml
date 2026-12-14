@@ -1,77 +1,50 @@
 ﻿@page "/account/login"
 @model ClassBridge.Pages.Account.LoginModel
-@* classbridge\pages\shared\_accountlayout.cshtml">d:\class bridge\class bridge-20261120t171602z-1-001\class bridge\project\classbridge\classbridge\pages\shared\_accountlayout.cshtml</a> *@
 @{
-    Layout = "/Pages/Shared/_AccountLayout.cshtml";
+    Layout = "/Pages/Shared/_AuthLayout.cshtml";
     ViewData["Title"] = "Sign in";
+    ViewData["Side"] = true;
 }
 
-<h2 class="h4 mb-3">Sign in</h2>
+@* A small floating coin beside the form: where a referrer chooses their password. *@
+<a class="ref-coin" href="/account/referrer" aria-label="Referrer first sign-in">
+    <span class="ref-sign" aria-hidden="true">$</span>
+    <span class="ref-tip" aria-hidden="true">Referrer first sign-in</span>
+</a>
 
-<p class="text-muted">
-    Enter your email address and password.
-</p>
+<nav class="seg" aria-label="Account">
+    <a href="/account/register">New account</a>
+    <a href="/account/login" aria-current="page">Sign in</a>
+</nav>
 
-<form method="post"
-      asp-page="/Account/Login"
-      asp-antiforgery="false">
-
+<form class="view" method="post" asp-page="/Account/Login" asp-antiforgery="false" data-check>
     @Html.AntiForgeryToken()
-
     <input type="hidden" asp-for="ReturnUrl" />
 
-    <div asp-validation-summary="ModelOnly"
-         class="text-danger mb-3"
-         role="alert">
+    <h1>Welcome back</h1>
+    <p class="muted sub">Enter your email address and password.</p>
+
+    <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
+
+    <div class="field">
+        <label asp-for="Input.Email"></label>
+        <input asp-for="Input.Email" class="input ltr" type="email" inputmode="email" autocomplete="username"
+               autocapitalize="none" spellcheck="false" placeholder="name@example.com" />
+        <span asp-validation-for="Input.Email" class="err"></span>
     </div>
 
-    <div class="mb-3">
-        <label asp-for="Input.Email" class="form-label"></label>
-
-        <input asp-for="Input.Email"
-               class="form-control"
-               autocomplete="username"
-               placeholder="name@example.com"
-               autofocus />
-
-        <span asp-validation-for="Input.Email"
-              class="text-danger">
-        </span>
-    </div>
-
-    <div class="mb-3">
-        <label asp-for="Input.Password" class="form-label"></label>
-
-        <input asp-for="Input.Password"
-               class="form-control"
-               autocomplete="current-password"
-               placeholder="Enter your password" />
-
-        <span asp-validation-for="Input.Password"
-              class="text-danger">
-        </span>
-    </div>
-
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div class="form-check mb-0">
-            <input asp-for="Input.RememberMe"
-                   class="form-check-input" />
-
-            <label asp-for="Input.RememberMe"
-                   class="form-check-label">
-            </label>
+    <div class="field">
+        <div class="label-row">
+            <label asp-for="Input.Password"></label>
+            <a href="/account/forgot-password">Forgot password?</a>
         </div>
-
-        <a href="/account/forgot-password">Forgot password?</a>
+        <input asp-for="Input.Password" class="input" autocomplete="current-password" />
+        <span asp-validation-for="Input.Password" class="err"></span>
     </div>
 
-    <button type="submit" class="btn btn-primary w-100">
-        Sign in
-    </button>
+    <label class="check"><input asp-for="Input.RememberMe" /><span class="box" aria-hidden="true"><svg class="ico"><use href="/img/icons.svg#check" /></svg></span><span>Remember me on this device</span></label>
 
-    <p class="text-center text-muted mt-3 mb-0">
-        New here?
-        <a href="/account/register">Create an account</a>
-    </p>
+    <button type="submit" class="btn btn-primary btn-lg submit">Sign in</button>
 
+    <p class="switch muted"><span>New here?</span> <a href="/account/register">Create an account</a></p>
 </form>

@@ -54,6 +54,12 @@ public class GroupPayment
     // The platform's cut, fixed when the payment is created.
     public decimal PlatformFeeEgp { get; set; }
 
+    // The referrer of the group's teacher and their part of the platform
+    // fee, both fixed when the payment is created.
+    public string? ReferrerUserId { get; set; }
+
+    public decimal ReferralShareEgp { get; set; }
+
     // The payment gateway's own reference for this charge.
     public string? ProviderReference { get; set; }
 

@@ -4,7 +4,14 @@ namespace ClassBridge.Client.Services;
 
 public interface IQuestionBankImportGateway
 {
-    Task<BankImportPreview?> PreviewAsync(int lessonId, string csv);
+    // Takes the text out of an uploaded file. Nothing is saved.
+    Task<BankImportRequest?> ReadFileAsync(int lessonId, BankFileRequest file);
 
-    Task<BankImportResult?> ImportAsync(int lessonId, string csv);
+    Task<BankImportPreview?> PreviewAsync(
+        int lessonId,
+        BankImportRequest request);
+
+    Task<BankImportResult?> ImportAsync(
+        int lessonId,
+        BankImportRequest request);
 }

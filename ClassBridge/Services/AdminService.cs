@@ -232,6 +232,8 @@ public sealed class AdminService(
         if (!AppRoles.AccountTypes.Contains(request.Role)) throw Error(400, "Choose Teacher, Assistant, Student or Parent.");
 
         var user = await users.FindByIdAsync(userId) ?? throw UserNotFound();
+        if (await users.IsInRoleAsync(user, AppRoles.Referrer))
+            throw Error(400, "A referring account keeps its type.");
         var current = (await users.GetRolesAsync(user)).Where(r => AppRoles.AccountTypes.Contains(r)).ToList();
         if (current.Count == 1 && current[0] == request.Role) throw Error(409, $"This account is already a {request.Role}.");
 
@@ -263,6 +265,8 @@ public sealed class AdminService(
         if (makeAdmin)
         {
             if (user.IsDisabled) throw Error(400, "Enable the account before making it an admin.");
+            if (await users.IsInRoleAsync(user, AppRoles.Referrer))
+                throw Error(400, "A referring account cannot also be an admin.");
             Check(await users.AddToRoleAsync(user, AppRoles.Admin));
         }
         else

@@ -18,13 +18,31 @@ public sealed class HttpQuestionBankImportGateway
         _httpClient = httpClient;
     }
 
+    public async Task<BankImportRequest?> ReadFileAsync(
+        int lessonId,
+        BankFileRequest file)
+    {
+        using var response = await SendWithTokenAsync(
+            $"api/lessons/{lessonId}/bank/import/file",
+            file);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<BankImportRequest>(response);
+    }
+
     public async Task<BankImportPreview?> PreviewAsync(
         int lessonId,
-        string csv)
+        BankImportRequest request)
     {
         using var response = await SendWithTokenAsync(
             $"api/lessons/{lessonId}/bank/import/preview",
-            csv);
+            request);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -38,11 +56,11 @@ public sealed class HttpQuestionBankImportGateway
 
     public async Task<BankImportResult?> ImportAsync(
         int lessonId,
-        string csv)
+        BankImportRequest request)
     {
         using var response = await SendWithTokenAsync(
             $"api/lessons/{lessonId}/bank/import",
-            csv);
+            request);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -54,16 +72,15 @@ public sealed class HttpQuestionBankImportGateway
         return await ReadAsync<BankImportResult>(response);
     }
 
-    private async Task<HttpResponseMessage> SendWithTokenAsync(
+    private async Task<HttpResponseMessage> SendWithTokenAsync<T>(
         string url,
-        string csv)
+        T body)
     {
         var token = await GetAntiforgeryTokenAsync();
 
         using var message = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = JsonContent.Create(
-                new BankImportRequest { Csv = csv })
+            Content = JsonContent.Create(body)
         };
 
         message.Headers.Add(CsrfHeaderName, token);

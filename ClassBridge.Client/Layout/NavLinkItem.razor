@@ -1,0 +1,14 @@
+@namespace ClassBridge.Client.Layout
+@using ClassBridge.Client.Components.Portal
+
+<a class="cb-nav-link @(Active ? "active" : null)" href="@Item.Route"
+   aria-current="@(Active ? "page" : null)"
+   data-enhance-nav="@(Item.FullPageLoad ? "false" : null)">
+    <PortalIcon Name="@Item.Icon" Size="19" />
+    <span>@Item.Label</span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public PortalNavigationItem Item { get; set; } = null!;
+    [Parameter] public bool Active { get; set; }
+}

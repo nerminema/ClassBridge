@@ -1,0 +1,150 @@
+@namespace ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@implements IDisposable
+@inject INotificationGateway Notifications
+@inject NavigationManager Navigation
+
+<div class="cb-drop cb-bell" @onkeydown="OnKey">
+    <button type="button" class="cb-icon-button" title="Notifications" aria-haspopup="true"
+            aria-expanded="@(_open ? "true" : "false")" @onclick="Toggle"
+            aria-label="@(_unread > 0 ? $"Notifications, {_unread} unread" : "Notifications")">
+        <PortalIcon Name="notification" Size="22" />
+        @if (_unread > 0)
+        {
+            <span class="dot" aria-hidden="true">@(_unread > 99 ? "99+" : _unread)</span>
+        }
+    </button>
+    @if (_open)
+    {
+        <button type="button" class="cb-pop-mask" tabindex="-1" aria-label="Close notifications"
+                @onclick="() => _open = false"></button>
+        <div class="cb-pop cb-pop-end cb-notes" role="dialog" aria-label="Notifications">
+            <div class="cb-pop-head">
+                <b>Notifications</b>
+                @if (_unread > 0)
+                {
+                    <button type="button" class="btn btn-link btn-sm" @onclick="MarkAllAsync">Mark all as read</button>
+                }
+            </div>
+            @if (_failed)
+            {
+                <p class="cb-pop-note" role="alert">Unable to load notifications. Please try again.</p>
+            }
+            else if (_items is null)
+            {
+                <p class="cb-pop-note" role="status">Loading notifications...</p>
+            }
+            else if (_items.Count == 0)
+            {
+                <p class="cb-pop-note">You have no notifications yet.</p>
+            }
+            else
+            {
+                @foreach (var item in _items)
+                {
+                    <button type="button" class="cb-note-row @(item.IsRead ? null : "is-new")" @key="item.Id"
+                            @onclick="() => OpenAsync(item)">
+                        <b>@item.Title</b>
+                        <span>@item.Message</span>
+                        <small>@WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")</small>
+                    </button>
+                }
+            }
+            <a class="cb-pop-foot" href="/notifications">See all notifications</a>
+            <a class="cb-pop-foot" href="/notification-preferences">Notification settings</a>
+        </div>
+    }
+</div>
+
+@code {
+    private int _unread;
+    private bool _open, _failed;
+    private List<NotificationItem>? _items;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    // After the first render, so the count never delays the page.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await RefreshAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _open = false;
+        _ = InvokeAsync(RefreshAsync);
+    }
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+    }
+
+    private async Task Toggle()
+    {
+        _open = !_open;
+        if (!_open) return;
+        _items = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        try
+        {
+            var result = await Notifications.GetNotificationsAsync(NotificationFilter.All);
+            _items = result.Items.Take(8).ToList();
+            _unread = result.UnreadCount;
+        }
+        catch (Exception) { _failed = true; }
+    }
+
+    private async Task MarkAllAsync()
+    {
+        try { await Notifications.MarkAllAsReadAsync(); }
+        catch (Exception) { _failed = true; return; }
+        await LoadAsync();
+    }
+
+    private async Task OpenAsync(NotificationItem item)
+    {
+        if (!item.IsRead)
+        {
+            try
+            {
+                await Notifications.MarkAsReadAsync(item.Id);
+                item.IsRead = true;
+                _unread = Math.Max(0, _unread - 1);
+            }
+            catch (Exception) { /* opening still works; it stays unread */ }
+        }
+
+        // Only pages inside this application.
+        var link = item.LinkUrl;
+        if (link is { Length: > 1 } && link[0] == '/' && link[1] != '/' && !link.Contains('\\') && !link.Contains(':'))
+        {
+            _open = false;
+            Navigation.NavigateTo(link, forceLoad: link.StartsWith("/family/reports", StringComparison.Ordinal));
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _unread = await Notifications.GetUnreadCountAsync();
+            StateHasChanged();
+        }
+        catch (Exception)
+        {
+            // The bell still opens when the count cannot be loaded.
+        }
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

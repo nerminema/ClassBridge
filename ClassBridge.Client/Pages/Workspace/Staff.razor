@@ -9,6 +9,7 @@
 @inherits WorkspacePageBase
 @attribute [Authorize(Roles = "Teacher")]
 @inject IGroupGateway GroupGateway
+@inject IStaffAccountGateway Accounts
 @inject IJSRuntime JS
 
 <PageTitle>Staff - ClassBridge</PageTitle>
@@ -17,6 +18,58 @@
 <p><a href="/users">Users and permissions</a></p>
 <StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
 @if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_created is not null)
+{
+    <div class="alert alert-success" role="status">
+        <p class="mb-1">Account created for <bdi data-no-tr>@_created.Name</bdi>. Share these sign-in details now; the password is shown only once.</p>
+        <p class="mb-1"><span>Email</span>: <code data-no-tr>@_created.Email</code></p>
+        <p class="mb-2"><span>Temporary password</span>: <code data-no-tr>@_created.TemporaryPassword</code></p>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _created = null">Done</button>
+    </div>
+}
+
+<PortalPanel Title="Create a staff account"
+             Description="Make an assistant account now. They sign in with the temporary password and must choose their own.">
+    <form class="row g-3" style="max-width: 56rem" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+        <div class="col-12 col-md-4">
+            <label class="form-label" for="new-name">Full name</label>
+            <input id="new-name" class="form-control" maxlength="100" required autocomplete="off" @bind="_new.FullName" disabled="@Busy" />
+        </div>
+        <div class="col-12 col-md-4">
+            <label class="form-label" for="new-email">Email</label>
+            <input id="new-email" class="form-control" type="email" maxlength="256" required autocomplete="off" @bind="_new.Email" disabled="@Busy" />
+        </div>
+        <div class="col-12 col-md-4">
+            <label class="form-label" for="new-password">Temporary password</label>
+            <input id="new-password" class="form-control" type="text" maxlength="100" autocomplete="off"
+                   placeholder="Leave empty to generate" @bind="_new.Password" disabled="@Busy" />
+        </div>
+        <fieldset class="col-12" disabled="@Busy">
+            <legend class="form-label fs-6">Access</legend>
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="new-all" @bind="_new.AllGroups" />
+                <label class="form-check-label" for="new-all">Whole workspace (every group, including new ones)</label>
+            </div>
+            @if (!_new.AllGroups)
+            {
+                <div class="d-flex flex-wrap column-gap-4 row-gap-1 mt-2">
+                    @foreach (var g in _groups)
+                    {
+                        <div class="form-check" @key="g.Id">
+                            <input class="form-check-input" type="checkbox" id="new-group-@g.Id"
+                                   checked="@_new.GroupIds.Contains(g.Id)" @onchange="e => Pick(g.Id, e)" />
+                            <label class="form-check-label" for="new-group-@g.Id" data-no-tr>@g.Name</label>
+                        </div>
+                    }
+                </div>
+            }
+        </fieldset>
+        <div class="col-12">
+            <button class="cb-button" type="submit" disabled="@Busy">Create account</button>
+        </div>
+    </form>
+</PortalPanel>
 
 <PortalPanel Title="Assign an assistant to a group"
              Description="Pick someone already on your staff, or enter the email of an account with the Assistant role.">
@@ -112,6 +165,25 @@
     private string? _email;
     private int _groupId;
     private string? _search;
+    private CreateStaffAccountRequest _new = new();
+    private CreatedStaffAccount? _created;
+
+    private void Pick(int groupId, ChangeEventArgs e)
+    {
+        _new.GroupIds.Remove(groupId);
+        if (e.Value is true) _new.GroupIds.Add(groupId);
+    }
+
+    private async Task CreateAsync()
+    {
+        _created = null;
+        Notice = null;
+        if (await RunAsync(async () => _created = await Accounts.CreateAsync(_new)))
+        {
+            _new = new();
+            await LoadAsync();
+        }
+    }
 
     private IEnumerable<StaffMemberItem> Filtered =>
         string.IsNullOrWhiteSpace(_search)
@@ -150,7 +222,7 @@
 
     private async Task UnassignAsync(StaffMemberItem staff, StaffGroupItem group)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Remove {staff.Name} from {group.GroupName}?")) return;
+        if (!await JS.InvokeAsync<bool>("CB.confirm", $"Remove {staff.Name} from {group.GroupName}?")) return;
 
         if (await RunAsync(() => Gateway.UnassignStaffAsync(staff.UserId, group.GroupId)))
         {

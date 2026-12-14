@@ -30,6 +30,35 @@ public class QuestionBankImportController : ControllerBase
             "question-bank-template.csv");
     }
 
+    // The file travels as base64, a third larger than the file itself.
+    [HttpPost("import/file")]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(15_000_000)]
+    public async Task<ActionResult<BankImportRequest>> ReadFile(
+        int lessonId,
+        [FromBody] BankFileRequest file)
+    {
+        try
+        {
+            var result = await _importService.ReadFileAsync(
+                User,
+                lessonId,
+                file);
+
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (ValidationException exception)
+        {
+            return Problem(
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
     [HttpPost("import/preview")]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(2_000_000)]
@@ -42,7 +71,7 @@ public class QuestionBankImportController : ControllerBase
             var result = await _importService.PreviewAsync(
                 User,
                 lessonId,
-                request.Csv);
+                request);
 
             return result is null ? NotFound() : Ok(result);
         }
@@ -70,7 +99,7 @@ public class QuestionBankImportController : ControllerBase
             var result = await _importService.ImportAsync(
                 User,
                 lessonId,
-                request.Csv);
+                request);
 
             return result is null ? NotFound() : Ok(result);
         }

@@ -1,0 +1,10 @@
+@namespace ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components
+
+@* A headline number whose digits pop in one after another. Screen readers get
+   the whole value once; the single digits are hidden from them. *@
+<span class="visually-hidden" data-no-tr>@Value</span><span class="pop-num go" aria-hidden="true" data-no-tr @key="Value">@for (var i = 0; i < Value.Length; i++){<span class="d" style="--i:@i">@Value[i]</span>}</span>
+
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+}

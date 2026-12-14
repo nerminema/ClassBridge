@@ -1,9 +1,9 @@
 .settings-grid { display:grid; grid-template-columns:minmax(0, 2fr) minmax(16rem, 1fr); gap:1.25rem; align-items:start; }
 aside, nav { display:grid; gap:1rem; }
-.brand { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; background:#f3f6fb; padding:1rem; border-radius:.8rem; }
+.brand { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; background:var(--tint); border:1px solid var(--line); padding:1rem; border-radius:var(--r-md); }
 .brand img { width:4rem; height:4rem; object-fit:contain; }
 label { display:grid; min-width:0; gap:.4rem; font-weight:600; margin-block:1rem; }
 .brand label { margin:0; }
-small { color:#52617a; font-weight:400; }
+small { color:var(--text-muted); font-weight:400; }
 button { margin-bottom:.4rem; }
 @media(max-width:800px) { .settings-grid { grid-template-columns:minmax(0, 1fr); } }

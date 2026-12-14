@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using System.Text;
 using ClassBridge.Data;
 using ClassBridge.Services;
@@ -278,6 +279,19 @@ public class ProfileModel : PageModel
             return Page();
         }
 
+        var temporary = User.HasClaim(StaffClaims.TempPassword, "1");
+
+        if (temporary && PasswordForm.NewPassword == PasswordForm.CurrentPassword)
+        {
+            const string same = "Choose a password that differs from the temporary one.";
+            ModelState.AddModelError("PasswordForm.NewPassword", same);
+            PasswordErrors.Add(same);
+            PasswordFailed = true;
+            FillDetails(user);
+            await LoadDisplayAsync(user);
+            return Page();
+        }
+
         var result = await _userManager.ChangePasswordAsync(
             user,
             PasswordForm.CurrentPassword,
@@ -304,6 +318,11 @@ public class ProfileModel : PageModel
             FillDetails(user);
             await LoadDisplayAsync(user);
             return Page();
+        }
+
+        if (temporary)
+        {
+            await _userManager.RemoveClaimAsync(user, new Claim(StaffClaims.TempPassword, "1"));
         }
 
         // The security stamp changed, so refresh the cookie to stay signed in.
@@ -452,6 +471,7 @@ public class ProfileModel : PageModel
             _ when roles.Contains(AppRoles.Assistant) => "/assistant/dashboard",
             _ when roles.Contains(AppRoles.Student) => "/student/dashboard",
             _ when roles.Contains(AppRoles.Parent) => "/parent/dashboard",
+            _ when roles.Contains(AppRoles.Referrer) => "/referrer",
             _ => "/"
         };
 

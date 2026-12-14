@@ -1,21 +1,46 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@(_arabic ? "ar" : "en")" dir="@(_arabic ? "rtl" : "ltr")"
+      class="@(_dark ? "theme-dark" : null)" data-bs-theme="@(_dark ? "dark" : "light")">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="@(_dark ? "#121212" : "#F6FAF9")" />
     <base href="/" />
-    <ResourcePreloader />
-    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
-    <link rel="stylesheet" href="@Assets["ClassBridge.styles.css"]" />
+    <script src="@Assets["js/cb-boot.js"]"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
+    @* Bootstrap has one file per reading direction; cb-ui.js swaps them when the language changes. *@
+    <link rel="stylesheet" id="bootstrap-css" href="@(_arabic ? Rtl : Ltr)" data-ltr="@Ltr" data-rtl="@Rtl" />
+    <link rel="stylesheet" href="@Assets["css/tokens.css"]" />
+    <link rel="stylesheet" href="@Assets["css/fx.css"]" />
     <link rel="stylesheet" href="@Assets["css/classbridge.css"]" />
+    <link rel="stylesheet" href="@Assets["ClassBridge.styles.css"]" />
     <ImportMap />
-    <link rel="icon" type="image/png" href="favicon.png" />
-    <HeadOutlet @rendermode="InteractiveAuto" />
+    <link rel="icon" type="image/svg+xml" href="img/brand/mark.svg" />
+    <HeadOutlet @rendermode="InteractiveServer" />
 </head>
-<body>
-    <Routes @rendermode="InteractiveAuto" />
+<body data-translate>
+    @* Runs on the server: buttons work as soon as the page shows, with no .NET download first. *@
+    <Routes @rendermode="InteractiveServer" />
     <ReconnectModal />
+    <script src="@Assets["js/cb-ar.js"]"></script>
+    <script src="@Assets["js/cb-ui.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+
+    private bool _arabic = true;
+    private bool _dark;
+    private string Ltr => Assets["lib/bootstrap/dist/css/bootstrap.min.css"];
+    private string Rtl => Assets["lib/bootstrap/dist/css/bootstrap.rtl.min.css"];
+
+    protected override void OnInitialized()
+    {
+        _arabic = Http?.Request.Cookies["cb-lang"] != "en";
+        _dark = Http?.Request.Cookies["cb-theme"] == "dark";
+    }
+}

@@ -35,11 +35,11 @@ else
     <p class="text-muted">
         @_lessonTitle
         <span class="ms-2">
-            <a href="/lessons/@LessonId/edit">Edit lesson</a>
-            &middot;
             <a href="/lessons">Back to lessons</a>
         </span>
     </p>
+
+    <LessonTabs LessonId="LessonId" Active="/materials" />
 
     @if (_error is not null)
     {

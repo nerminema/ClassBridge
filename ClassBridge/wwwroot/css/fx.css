@@ -1,0 +1,21 @@
+/* ClassBridge motion kit. Everything here animates transform, opacity or an SVG
+   stroke only, so it stays off the main thread. */
+
+/* error shake */
+@keyframes shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-8px)}30%{transform:translateX(7px)}45%{transform:translateX(-5px)}60%{transform:translateX(4px)}75%{transform:translateX(-2px)}}
+
+/* number pop-in: <span class="pop-num go"><span class="d" style="--i:0">8</span>… */
+.pop-num{font-family:var(--display);display:inline-flex;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.pop-num .d{display:inline-block;white-space:pre}
+.pop-num.go .d{animation:digit-pop .6s var(--ease-spring) both;animation-delay:calc(var(--i) * 60ms + var(--delay,0ms))}
+.pop-num.wait .d{opacity:0}
+@keyframes digit-pop{from{opacity:0;transform:translateY(55%) scale(.4)}}
+
+/* success mark: the brand bridge draws itself */
+.sent-mark .sm-arch{stroke-dasharray:70;animation:draw .7s var(--ease-io) .1s both}
+.sent-mark circle{transform-box:fill-box;transform-origin:50% 50%;animation:pop-in .5s var(--ease-spring) both}
+.sent-mark .sm-dot{animation-delay:.6s}
+@keyframes draw{from{stroke-dashoffset:70}}
+@keyframes pop-in{from{transform:scale(0)}}
+
+@media (prefers-reduced-motion:reduce){.pop-num.go .d,.sent-mark *{animation:none!important}.pop-num.wait .d{opacity:1}}

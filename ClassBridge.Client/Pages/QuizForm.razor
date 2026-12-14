@@ -10,6 +10,7 @@
 @attribute [Authorize(Roles = "Teacher")]
 
 @inject IQuizGateway QuizGateway
+@inject IQuizQuestionGateway QuestionGateway
 @inject NavigationManager Navigation
 
 <PageTitle>@PageHeading - ClassBridge</PageTitle>
@@ -137,6 +138,52 @@ else
             </div>
         </div>
 
+        @if (!IsEdit && _lessons.Count > 0)
+        {
+            <fieldset class="border rounded p-3 mb-3">
+                <legend class="h6 float-none w-auto px-2 mb-0">
+                    Questions from a lesson (optional)
+                </legend>
+
+                <div class="row g-2">
+                    <div class="col-12 col-md-8">
+                        <label for="bank-lesson" class="form-label">Lesson</label>
+                        <select id="bank-lesson"
+                                class="form-select"
+                                @bind="_fromBank.LessonId"
+                                @bind:after="LimitCount">
+                            <option value="0">None, I will add the questions later</option>
+                            @foreach (var lesson in _lessons)
+                            {
+                                <option value="@lesson.LessonId">
+                                    @lesson.Title@(lesson.GroupName is null ? "" : $" · {lesson.GroupName}") (@lesson.Available in the bank)
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label for="bank-count" class="form-label">
+                            How many questions
+                        </label>
+                        <input id="bank-count"
+                               type="number"
+                               min="1"
+                               max="@(Chosen?.Available ?? 100)"
+                               class="form-control"
+                               @bind="_fromBank.Count"
+                               disabled="@(_fromBank.LessonId == 0)" />
+                    </div>
+                </div>
+
+                <div class="form-text">
+                    They are picked at random from the lesson's question bank,
+                    with their answers. You can check and change them before
+                    students start.
+                </div>
+            </fieldset>
+        }
+
         <div class="form-check mb-4">
             <InputCheckbox id="published"
                            class="form-check-input"
@@ -168,6 +215,24 @@ else
     [SupplyParameterFromQuery(Name = "groupId")]
     public int? GroupIdFromQuery { get; set; }
 
+    // Opened from a lesson's question bank: preselect that lesson.
+    [SupplyParameterFromQuery(Name = "lessonId")]
+    public int? LessonIdFromQuery { get; set; }
+
+    private List<BankLessonOption> _lessons = [];
+    private readonly AddBankQuestionsRequest _fromBank = new();
+
+    private BankLessonOption? Chosen =>
+        _lessons.FirstOrDefault(lesson => lesson.LessonId == _fromBank.LessonId);
+
+    private void LimitCount()
+    {
+        if (Chosen is { } lesson && _fromBank.Count > lesson.Available)
+        {
+            _fromBank.Count = lesson.Available;
+        }
+    }
+
     private SaveQuizRequest _model = new();
     private bool _loading = true;
     private bool _saving;
@@ -197,6 +262,25 @@ else
         if (!IsEdit)
         {
             _model.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+
+            try
+            {
+                _lessons = await QuestionGateway.GetBankLessonsAsync();
+            }
+            catch (Exception)
+            {
+                // The quiz can still be created without bank questions.
+            }
+
+            if (LessonIdFromQuery is { } lessonId &&
+                _lessons.FirstOrDefault(item => item.LessonId == lessonId)
+                    is { } lesson)
+            {
+                _fromBank.LessonId = lessonId;
+                _model.GroupId ??= lesson.GroupId;
+                LimitCount();
+            }
+
             _loading = false;
             return;
         }
@@ -239,6 +323,21 @@ else
         }
     }
 
+    // The quiz is already saved here, so a failure must not look like the
+    // quiz was lost (the teacher would create it twice).
+    private async Task<bool> AddQuestionsAsync(int quizId)
+    {
+        try
+        {
+            return await QuestionGateway.AddFromBankAsync(quizId, _fromBank)
+                is not null;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private async Task SaveAsync()
     {
         if (_saving)
@@ -265,7 +364,25 @@ else
             }
             else
             {
-                await QuizGateway.CreateQuizAsync(_model);
+                if (Chosen is { } lesson &&
+                    (_fromBank.Count < 1 || _fromBank.Count > lesson.Available ||
+                     _fromBank.Count > 100))
+                {
+                    _error = "Choose between 1 and " +
+                             $"{Math.Min(lesson.Available, 100)} questions " +
+                             "from this lesson.";
+                    return;
+                }
+
+                var created = await QuizGateway.CreateQuizAsync(_model);
+
+                if (Chosen is not null)
+                {
+                    Navigation.NavigateTo(await AddQuestionsAsync(created.Id)
+                        ? $"/quizzes/{created.Id}/questions"
+                        : $"/quizzes/{created.Id}/questions?bank=failed");
+                    return;
+                }
             }
 
             Navigation.NavigateTo("/quizzes");

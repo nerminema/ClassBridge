@@ -10,13 +10,18 @@ public static class AppRoles
     // Platform administrator: manages every workspace, user and payment.
     public const string Admin = "Admin";
 
+    // Brings teachers to ClassBridge and earns part of its fee on their
+    // payments. Only admins create these accounts.
+    public const string Referrer = "Referrer";
+
     public static readonly string[] All =
     [
         Teacher,
         Assistant,
         Student,
         Parent,
-        Admin
+        Admin,
+        Referrer
     ];
 
     // The account types a person has inside a workspace (not Admin).

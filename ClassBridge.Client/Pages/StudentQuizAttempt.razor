@@ -526,10 +526,13 @@ else
                 ? $"You left {blank} {(blank == 1 ? "question" : "questions")} unanswered. Submit anyway?"
                 : "Submit your answers? You cannot change them afterwards.";
 
-            if (!await JS.InvokeAsync<bool>("confirm", message))
+            if (!await JS.InvokeAsync<bool>("CB.confirm", message))
             {
                 return;
             }
+
+            // Time may have run out, and sent the answers, while the question was open.
+            if (_submitting || _submitted is not null) return;
         }
 
         _submitting = true;

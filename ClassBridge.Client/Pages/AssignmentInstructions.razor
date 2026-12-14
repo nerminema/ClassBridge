@@ -10,7 +10,7 @@
 {
     <div class="card card-body my-3" @key="form.Url">
         <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-primary" style="color:#fff !important;background:#224cc4" href="@form.Url" target="_blank" rel="noopener noreferrer">Open Google Form ↗</a>
+            <a class="btn btn-primary" href="@form.Url" target="_blank" rel="noopener noreferrer">Open Google Form ↗</a>
             @if (form.Url.StartsWith("https://docs.google.com/", StringComparison.Ordinal))
             {
                 <button type="button" class="btn btn-outline-secondary" @onclick="Toggle">

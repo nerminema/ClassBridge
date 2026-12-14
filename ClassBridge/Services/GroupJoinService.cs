@@ -560,6 +560,8 @@ public sealed class GroupJoinService
             CreatedAtUtc = now
         };
 
+        await ReferralShare.ApplyAsync(context, payment, group.WorkspaceId);
+
         // Saved before charging, so a charge is never without a record.
         context.GroupPayments.Add(payment);
         await context.SaveChangesAsync();

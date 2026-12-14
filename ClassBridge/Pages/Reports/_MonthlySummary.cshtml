@@ -1,36 +1,36 @@
 @model ClassBridge.Services.MonthlySummary
 @using static ClassBridge.Pages.Reports.AcademicModel
 @using ClassBridge.Client.Services
-<header>
-    <div><h2>@Model.Student.Name · @Model.Month.ToString("MMMM yyyy")</h2>
-        <p>@Model.School · @Model.Student.Code · @Model.Zone</p></div>
-    <button class="screen" type="button" onclick="window.print()">Print / Save PDF</button>
+<header class="mt-4">
+    <div><h2><bdi data-no-tr>@Model.Student.Name</bdi> · <span>@Model.Month.ToString("MMMM yyyy")</span></h2>
+        <p class="mb-0" data-no-tr>@Model.School · @Model.Student.Code · @Model.Zone</p></div>
+    <button class="screen btn btn-outline-secondary" type="button" onclick="window.print()">Print / Save PDF</button>
 </header>
 <section class="metrics">
-    <div>Average grade<b>@Pct(Model.Student.Average)</b><small>@Model.Student.Results.Count results</small></div>
-    <div>Quizzes<b>@(Model.Student.Passed + Model.Student.Failed)</b><small>@Model.Student.Passed passed · @Model.Student.Failed failed</small></div>
-    <div>Graded homework<b>@Model.Student.Homework</b><small>Published scores only</small></div>
-    <div>Attendance<b>@Pct(Model.Rate)</b><small>@Model.Counted counted sessions</small></div>
+    <div><span>Average grade</span><b>@Pct(Model.Student.Average)</b><small><span>@Model.Student.Results.Count</span> <span>results</span></small></div>
+    <div><span>Quizzes</span><b>@(Model.Student.Passed + Model.Student.Failed)</b><small>@Model.Student.Passed passed · @Model.Student.Failed failed</small></div>
+    <div><span>Graded homework</span><b>@Model.Student.Homework</b><small>Published scores only</small></div>
+    <div><span>Attendance</span><b>@Pct(Model.Rate)</b><small><span>@Model.Counted</span> <span>counted sessions</span></small></div>
 </section>
 <h2>Attendance</h2>
 <p>@Model.Present present · @Model.Late late · @Model.Absent absent · @Model.Excused excused</p>
 @if (Model.Low) { <p class="attention">Attendance is below the school’s @Model.Threshold% threshold.</p> }
 <section id="teacher-note" hidden="@(Model.Note.Length == 0)">
-    <h2>Teacher note</h2><p class="note">@Model.Note</p>
+    <h2>Teacher note</h2><p class="note" data-no-tr dir="auto">@Model.Note</p>
 </section>
 <h2>Graded work</h2>
 <p>Based on submissions this month. Only the best visible attempt per quiz counts.</p>
 @if (Model.Student.Results.Count == 0) { <p class="empty">No grades available for this month.</p> }
 else
 {
-    <div class="scroll"><table>
+    <div class="table-responsive" tabindex="0" aria-label="Graded work"><table class="table">
         <thead><tr><th>Assessment</th><th>Submitted</th><th>Score</th><th>Grade</th><th>Pass mark</th><th>Outcome</th></tr></thead>
         <tbody>
         @foreach (var r in Model.Student.Results)
         {
             <tr><th scope="row">@r.Title<small>@r.Kind</small></th>
                 <td>@WorkspaceTime.Format(r.Submitted, Model.Zone)</td>
-                <td>@r.Score.ToString("0.##") / @r.Maximum.ToString("0.##")</td>
+                <td><bdi dir="ltr">@r.Score.ToString("0.##") / @r.Maximum.ToString("0.##")</bdi></td>
                 <td>@Pct(r.Percent)</td><td>@Pct(r.PassMark)</td>
                 <td class="@(r.Passed == false ? "attention" : "")">@r.Outcome</td></tr>
         }

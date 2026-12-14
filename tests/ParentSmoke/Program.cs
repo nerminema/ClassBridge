@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Components.Authorization;
 using System.Security.Claims;
 using System.Reflection;
 using ClassBridge.Client.Contracts;
@@ -28,8 +27,6 @@ services.AddDbContextFactory<ApplicationDbContext>(o => o.UseInMemoryDatabase("f
 var gateway = DispatchProxy.Create<IParentGateway, FamilyFake>();
 var fake = (FamilyFake)gateway;
 var nav = new TestNavigation();
-var loginState = new LandingAuth();
-services.AddSingleton<AuthenticationStateProvider>(loginState);
 services.AddSingleton(gateway);
 var attendance = DispatchProxy.Create<IAttendanceGateway, AttendanceFake>();
 services.AddSingleton(attendance);
@@ -372,28 +369,17 @@ linkedChild.ParentLinkStatus = ParentLinks.Declined;
 await db.SaveChangesAsync();
 await Rejected(() => settings.ParentPublicationsAsync(Account("a"), receipt.Id), 404, "Revoking link blocks previously published report");
 
-async Task<string> Landing(ClaimsPrincipal principal)
+Microsoft.AspNetCore.Mvc.IActionResult Landing(ClaimsPrincipal principal) => new ClassBridge.Pages.IndexModel
 {
-    loginState.User = principal;
-    nav.Target = null;
-    await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-    return await renderer.Dispatcher.InvokeAsync(async () =>
-        (await renderer.RenderComponentAsync<ClassBridge.Client.Pages.Home>()).ToHtmlString());
-}
-var guestPage = await Landing(new ClaimsPrincipal(new ClaimsIdentity()));
-Check(nav.Target == null && guestPage.Contains("/account/login") && guestPage.Contains("/account/register"),
-    "Guest sees public landing page with account links");
+    PageContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal } }
+}.OnGet();
+Check(Landing(new ClaimsPrincipal(new ClaimsIdentity())) is Microsoft.AspNetCore.Mvc.RazorPages.PageResult,
+    "Guest sees the public landing page");
 foreach (var roleName in new[] { "Teacher", "Assistant", "Student", "Parent", "Admin" })
 {
-    var page = await Landing(Account("test", roleName));
     var route = roleName == "Admin" ? "/admin" : $"/{roleName.ToLowerInvariant()}/dashboard";
-    Check(nav.Target == route && !page.Contains("/account/register"), roleName + " bypasses landing page");
-}
-
-sealed class LandingAuth : AuthenticationStateProvider
-{
-    public ClaimsPrincipal User { get; set; } = new();
-    public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(User));
+    Check(Landing(Account("test", roleName)) is Microsoft.AspNetCore.Mvc.LocalRedirectResult r && r.Url == route,
+        roleName + " bypasses the landing page");
 }
 
 public class StudentFake : DispatchProxy
@@ -452,8 +438,6 @@ sealed class PaymentFake : IPaymentGateway
 
 sealed class TestNavigation: NavigationManager
 {
-    public string? Target { get; set; }
-    protected override void NavigateToCore(string uri, NavigationOptions options) => Target = uri;
     public TestNavigation() => Initialize("https://localhost/", "https://localhost/parent/dashboard");
     public void Go(string path) => Uri = BaseUri + "parent/" + path;
 }

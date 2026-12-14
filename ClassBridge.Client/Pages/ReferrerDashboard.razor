@@ -1,0 +1,226 @@
+@page "/referrer"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@inject IReferralGateway Referrals
+@inject Microsoft.Extensions.Logging.ILogger<ReferrerDashboard> Logger
+@attribute [Authorize(Roles = "Referrer")]
+
+<PageTitle>Referrals - ClassBridge</PageTitle>
+<div class="rf">
+<PortalPageHeader Title="Your referrals" Section="Referring account"
+                  Description="The teachers you brought to ClassBridge and what you earn from them." />
+<StudentRequestError Message="@_error" Status="@_status" />
+@if (_notice is not null)
+{ <div class="alert alert-success" role="status">@_notice</div> }
+
+@if (_data is { } d)
+{
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Referred teachers" Value="@d.Teachers.Count(t => t.LinkedAtUtc is not null).ToString()" />
+        <PortalMetricCard Label="Your earnings" Value="@Egp(d.EarnedEgp)"
+                          Footnote="@($"{d.SharePercent:0.##}% of the ClassBridge fee")" />
+        <PortalMetricCard Label="Paid to you" Value="@Egp(d.PaidOutEgp)" />
+        <PortalMetricCard Label="Waiting to be paid" Value="@Egp(d.DueEgp)" />
+    </div>
+
+    <div class="rf-grid">
+        <PortalPanel Title="Referred teachers">
+            @if (d.Teachers.Count == 0)
+            {
+                <PortalEmptyState Icon="students" Title="No teachers yet" Description="Teachers appear here once ClassBridge adds them to your account." />
+            }
+            else
+            {
+                <div class="cb-table-wrap rf-scroll">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Referred teachers</caption>
+                        <thead><tr><th scope="col">Teacher</th><th scope="col">Since</th><th scope="col">Payments</th>
+                            <th scope="col">Teacher earned</th><th scope="col">Your share</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in d.Teachers)
+                            {
+                                <tr @key="t.TeacherUserId">
+                                    <td data-no-tr>@t.Name</td>
+                                    <td>@(t.LinkedAtUtc is { } at ? Date(at) : "Removed")</td>
+                                    <td>@t.Payments</td>
+                                    <td>@Egp(t.TeacherEarnedEgp)</td>
+                                    <td><strong>@Egp(t.ShareEgp)</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </PortalPanel>
+
+            <PortalPanel Title="Withdrawal method">
+                @if (d.Withdrawal is { } w && !_editing)
+                {
+                    <p class="mb-2">
+                        <strong>@WithdrawalMethods.Label(w.Method)</strong><br />
+                        <span data-no-tr>@w.HolderName</span><br />
+                        <span data-no-tr dir="ltr">@w.Account</span>
+                        @if (!string.IsNullOrWhiteSpace(w.BankName)) { <span data-no-tr> · @w.BankName</span> }
+                    </p>
+                    <button class="cb-button is-secondary" type="button" @onclick="Edit">Change</button>
+                }
+                else
+                {
+                    <EditForm Model="_form" OnValidSubmit="SaveAsync" FormName="withdrawal">
+                        <DataAnnotationsValidator />
+                        <div class="cb-field">
+                            <label class="form-label" for="wd-method">Send my money by</label>
+                            <InputSelect id="wd-method" class="form-select" @bind-Value="_form.Method">
+                                <option value="@WithdrawalMethods.InstaPay">InstaPay</option>
+                                <option value="@WithdrawalMethods.Wallet">Mobile wallet</option>
+                                <option value="@WithdrawalMethods.Bank">Bank account</option>
+                            </InputSelect>
+                        </div>
+                        <div class="cb-field">
+                            <label class="form-label" for="wd-holder">Account holder's name</label>
+                            <InputText id="wd-holder" class="form-control" @bind-Value="_form.HolderName" maxlength="150" />
+                            <ValidationMessage For="() => _form.HolderName" />
+                        </div>
+                        @if (_form.Method == WithdrawalMethods.Bank)
+                        {
+                            <div class="cb-field">
+                                <label class="form-label" for="wd-bank">Bank name</label>
+                                <InputText id="wd-bank" class="form-control" @bind-Value="_form.BankName" maxlength="100" />
+                            </div>
+                        }
+                        <div class="cb-field">
+                            <label class="form-label" for="wd-account">
+                                @(_form.Method switch
+                                {
+                                    WithdrawalMethods.Wallet => "Wallet mobile number",
+                                    WithdrawalMethods.Bank => "Account number or IBAN",
+                                    _ => "InstaPay address or mobile number"
+                                })
+                            </label>
+                            <InputText id="wd-account" class="form-control" dir="ltr" @bind-Value="_form.Account" maxlength="100" />
+                            <ValidationMessage For="() => _form.Account" />
+                        </div>
+                        <div class="cb-toolbar mt-2">
+                            <button class="cb-button" type="submit" disabled="@_busy">Save</button>
+                            @if (d.Withdrawal is not null)
+                            { <button class="cb-button is-secondary" type="button" @onclick="() => _editing = false">Cancel</button> }
+                        </div>
+                    </EditForm>
+                }
+            </PortalPanel>
+
+            <PortalPanel Title="Payments to you">
+                <div class="rf-withdraw">
+                    @if (d.RequestedEgp is { } asked)
+                    {
+                        <p class="mb-0">
+                            <strong>@Egp(asked)</strong>
+                            <span>Withdrawal requested. ClassBridge will send it.</span>
+                            @if (d.RequestedAtUtc is { } at) { <small>@Date(at)</small> }
+                        </p>
+                    }
+                    else
+                    {
+                        <button class="cb-button w-100" type="button" @onclick="WithdrawAsync"
+                                disabled="@(_busy || d.Withdrawal is null || d.DueEgp < WithdrawalRules.MinimumEgp)">Withdraw</button>
+                        <small>
+                            @(d.DueEgp < WithdrawalRules.MinimumEgp ? $"You can withdraw from {Egp(WithdrawalRules.MinimumEgp)}."
+                                : d.Withdrawal is null ? "Connect a withdrawal method first."
+                                : "This sends a request for everything waiting to be paid.")
+                        </small>
+                    }
+                </div>
+
+                @if (d.Payouts.Count == 0)
+                {
+                    <p class="text-muted mb-0">Nothing has been paid to you yet.</p>
+                }
+                else
+                {
+                    <ul class="rf-list">
+                        @foreach (var p in d.Payouts)
+                        {
+                            <li @key="p.Id">
+                                <span><strong>@Egp(p.AmountEgp)</strong><small>@WithdrawalMethods.Label(p.Method)</small></span>
+                                <span><small>@Date(p.PaidAtUtc)</small><small data-no-tr>@p.Reference</small></span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </PortalPanel>
+    </div>
+}
+</div>
+
+@code {
+    private ReferrerSummary? _data;
+    private SaveWithdrawalRequest _form = new();
+    private bool _editing;
+    private bool _busy;
+    private string? _error;
+    private int? _status;
+    private string? _notice;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => _data = await Referrals.GetMineAsync());
+
+    // The saved account is masked, so it is typed again to change it.
+    private void Edit()
+    {
+        _notice = null;
+        _form = new SaveWithdrawalRequest
+        {
+            Method = _data!.Withdrawal!.Method,
+            HolderName = _data.Withdrawal.HolderName,
+            BankName = _data.Withdrawal.BankName
+        };
+        _editing = true;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        _notice = (await Referrals.SaveWithdrawalAsync(_form)).Message;
+        _data = await Referrals.GetMineAsync();
+        _form = new();
+        _editing = false;
+    });
+
+    private Task WithdrawAsync() => RunAsync(async () =>
+    {
+        _notice = null;
+        _notice = (await Referrals.RequestWithdrawalAsync()).Message;
+        _data = await Referrals.GetMineAsync();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            await action();
+        }
+        catch (AdminOperationException exception)
+        {
+            _error = exception.Message;
+            _status = exception.StatusCode;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Referrer request failed");
+            _error = "The request could not be completed. Please try again.";
+        }
+        finally { _busy = false; }
+    }
+
+    private static string Egp(decimal value) => value.ToString("N2", CultureInfo.InvariantCulture) + " EGP";
+
+    private static string Date(DateTime utc) => utc.ToLocalTime().ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+}

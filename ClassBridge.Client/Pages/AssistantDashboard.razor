@@ -8,8 +8,8 @@
 @inject IAttendanceGateway Attendance
 
 <PageTitle>Assistant dashboard - ClassBridge</PageTitle>
-<PortalPageHeader Title="Assistant dashboard" Section="Teaching"
-                  Description="Check the next seven days and follow up on attendance." />
+<div class="cb-home">
+<Hello>Check the next seven days and follow up on attendance.</Hello>
 
 <div class="tools">
     @if (groups.Count > 0)
@@ -39,7 +39,7 @@ else if (groups.Count == 0)
 }
 else
 {
-    <div class="overview">
+    <div class="cb-cols is-even">
         <PortalPanel Title="Next seven days" Description="@($"Starting today · {clock.ZoneId}")">
             @if (sessions.Count == 0)
             {
@@ -47,9 +47,10 @@ else
             }
             @foreach (var item in sessions)
             {
-                <a class="entry" href="/attendance/@item.SessionId">
-                    <span><strong>@item.Title</strong><small>@WorkspaceTime.Format(item.StartsAtUtc, clock.ZoneId)</small></span>
-                    <span>@item.MarkedCount/@item.StudentCount marked ›</span>
+                <a class="cb-row" href="/attendance/@item.SessionId">
+                    <span class="grow"><b>@item.Title</b><small>@WorkspaceTime.Format(item.StartsAtUtc, clock.ZoneId)</small></span>
+                    <span class="cb-status @(item.MarkedCount == item.StudentCount ? "is-success" : null)"><bdi>@item.MarkedCount/@item.StudentCount</bdi>&nbsp;<span>marked</span></span>
+                    <span class="cb-dir"><PortalIcon Name="chevron" Size="16" /></span>
                 </a>
             }
         </PortalPanel>
@@ -60,9 +61,9 @@ else
             }
             @foreach (var row in alerts)
             {
-                <div class="entry">
-                    <span>@row.StudentName <small>@row.Absent absent out of @row.CountedSessions</small></span>
-                    <strong class="text-danger">@(row.Percent?.ToString("0.##"))%</strong>
+                <div class="cb-row">
+                    <span class="grow"><b>@row.StudentName</b><small>@row.Absent absent out of @row.CountedSessions</small></span>
+                    <span class="num-cell">@(row.Percent?.ToString("0.##"))%</span>
                 </div>
             }
             <a href="/attendance/summary">Full attendance summary</a>
@@ -73,10 +74,11 @@ else
     <div class="cb-quick-actions">
         <a href="/groups"><PortalIcon Name="groups" /> My groups</a>
         <a href="/attendance"><PortalIcon Name="attendance" /> Attendance</a>
-        <a href="/attendance/history">History &amp; corrections</a>
+        <a href="/attendance/history"><PortalIcon Name="calendar" /> History &amp; corrections</a>
         <a href="/conversations"><PortalIcon Name="message" /> Messages</a>
     </div>
 </PortalPanel>
+</div>
 
 @code {
     private List<GroupOption> groups = [];

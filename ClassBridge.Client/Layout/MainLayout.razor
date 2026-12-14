@@ -5,90 +5,73 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Routing
-@using Microsoft.AspNetCore.Components.Web
 @using ClassBridge.Client.Components.Portal
 @inject NavigationManager Navigation
 
-<div class="cb-shell @(_navigationOpen ? "is-navigation-open" : string.Empty)"
-     @onkeydown="HandleKeyDownAsync">
+<div class="cb-shell">
     <a class="cb-skip-link" href="#main-content">Skip to content</a>
 
-    <aside id="portal-sidebar" class="cb-sidebar" aria-label="Workspace sidebar"
-           tabindex="-1" @ref="_sidebar">
-        <div class="cb-brand-row">
-            <a href="/" class="cb-brand" aria-label="ClassBridge home">
-                <span class="cb-logo"><img src="/img/logo.png" alt="ClassBridge logo" width="180" height="80" /></span>
-                @* <span>Class Bridge<small>EDUCATION PORTAL</small></span> *@
-            </a>
-            <button type="button" class="cb-sidebar-close" @onclick="CloseAndFocusAsync"
-                    aria-label="Close navigation">
-                <PortalIcon Name="close" />
-            </button>
-        </div>
+    <header class="cb-header">
+        <div class="cb-topbar">
+            <a href="/" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
 
-        <AuthorizeView>
-            <Authorized Context="navigationUser">
-                <NavMenu User="@navigationUser.User" OnNavigate="CloseNavigation" />
-            </Authorized>
-            <NotAuthorized>
-                <NavMenu User="@AnonymousUser" />
-            </NotAuthorized>
-        </AuthorizeView>
-
-        <div class="cb-sidebar-footer">
-            <span class="cb-workspace-dot"></span>
-            <span>Your teaching workspace</span>
-        </div>
-    </aside>
-
-    @if (_navigationOpen)
-    {
-        <button type="button" class="cb-menu-mask" @onclick="CloseAndFocusAsync"
-                aria-label="Close navigation overlay"></button>
-    }
-
-    <div class="cb-main">
-        <header class="cb-topbar">
-            <div class="cb-topbar-left">
-                <button type="button" class="cb-menu-toggle" @onclick="ToggleNavigation"
-                        aria-label="Open navigation" aria-controls="portal-sidebar"
-                        aria-expanded="@(_navigationOpen ? "true" : "false")" @ref="_menuButton">
-                    <PortalIcon Name="menu" Size="23" />
-                </button>
-                <nav class="cb-breadcrumb" aria-label="Breadcrumb">
-                    <span>Workspace</span><span class="cb-breadcrumb-divider">/</span>
-                    <span aria-current="page">@CurrentTitle</span>
-                </nav>
-            </div>
+            <AuthorizeView>
+                <Authorized>
+                    @* Filled and driven by js/cb-ui.js from the navigation links. *@
+                    <div class="cb-search" role="search">
+                        <label>
+                            <PortalIcon Name="search" Size="19" />
+                            <input type="search" data-cb-search autocomplete="off" role="combobox"
+                                   aria-expanded="false" aria-controls="cb-search-results"
+                                   aria-label="Find a page" placeholder="Find a page" />
+                            <kbd aria-hidden="true">/</kbd>
+                        </label>
+                        <div class="cb-search-panel" id="cb-search-results" role="listbox"
+                             aria-label="Pages" hidden></div>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
 
             <div class="cb-topbar-right">
-                <AuthorizeView>
-                    <Authorized>
-                        <a class="cb-icon-button" href="/notifications"
-                           aria-label="Notifications" title="Notifications">
-                            <PortalIcon Name="notification" />
-                        </a>
-                    </Authorized>
-                </AuthorizeView>
+                <ThemeAndLanguage />
                 <AuthorizeView>
                     <Authorized Context="account">
-                        <span class="cb-role-badge">@PortalNavigation.RoleLabel(account.User)</span>
-                        <details class="cb-account-menu" @key="Navigation.Uri">
-                            <summary aria-label="Account menu">
-                                <span class="cb-avatar" style="position:relative;overflow:hidden;">
-                                    @InitialsFor(account.User)
-                                    <img src="/profile-pictures/me"
-                                         alt=""
-                                         style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />
-                                </span>
-                                <span class="cb-account-name">@DisplayNameFor(account.User)</span>
-                                <PortalIcon Name="chevron" Size="14" />
+                        @{
+                            var mine = PortalNavigation.ForUser(account.User).ToList();
+                            var chat = mine.Where(i => i.Menu == PortalNavigation.ChatMenu).ToList();
+                        }
+                        @if (chat.Count > 0)
+                        {
+                            <details class="cb-drop" name="cb-menu" data-cb-nav @key="ChatKey">
+                                <summary class="cb-icon-button" aria-label="Messages" title="Messages">
+                                    <PortalIcon Name="message" Size="22" />
+                                </summary>
+                                <div class="cb-pop cb-pop-end">
+                                    @foreach (var item in chat)
+                                    {
+                                        <NavLinkItem Item="item" />
+                                    }
+                                </div>
+                            </details>
+                        }
+                        <NotificationBell />
+                        <details class="cb-drop" name="cb-menu" data-cb-nav @key="AccountKey">
+                            <summary class="cb-account-toggle" aria-label="Account menu">
+                                <UserAvatar Initials="@InitialsFor(account.User)" />
                             </summary>
-                            <div class="cb-account-popover">
-                                <span class="cb-account-email">@account.User.Identity?.Name</span>
-                                <a href="/account/profile" data-enhance-nav="false">My profile</a>
-                                <a href="/account/logout" data-enhance-nav="false">
-                                    <PortalIcon Name="logout" Size="17" /> Sign out
+                            <div class="cb-pop cb-pop-end">
+                                <span class="cb-account-email" data-no-tr>
+                                    <b>@DisplayNameFor(account.User)</b>@account.User.Identity?.Name
+                                </span>
+                                <a class="cb-nav-link" href="/account/profile" data-enhance-nav="false">
+                                    <PortalIcon Name="students" Size="19" /><span>My profile</span>
+                                </a>
+                                @foreach (var item in mine.Where(i => i.Menu == PortalNavigation.AccountMenu))
+                                {
+                                    <NavLinkItem Item="item" />
+                                }
+                                <a class="cb-nav-link" href="/account/logout" data-enhance-nav="false">
+                                    <PortalIcon Name="logout" Size="19" /><span>Sign out</span>
                                 </a>
                             </div>
                         </details>
@@ -99,16 +82,51 @@
                     </NotAuthorized>
                 </AuthorizeView>
             </div>
-        </header>
+        </div>
 
-        <main id="main-content" class="cb-content" tabindex="-1">
-            <AuthorizeView Roles="Student">
-                <ClassBridge.Client.Components.Groups.SubscriptionAlerts />
-            </AuthorizeView>
-            @Body
-        </main>
-        <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>
-    </div>
+        <AuthorizeView>
+            <Authorized Context="navigationUser">
+                <NavMenu User="@navigationUser.User" />
+            </Authorized>
+        </AuthorizeView>
+    </header>
+
+    <main id="main-content" class="cb-content" tabindex="-1">
+        <AuthorizeView Roles="Student">
+            <ClassBridge.Client.Components.Groups.SubscriptionAlerts />
+        </AuthorizeView>
+        @* A teacher's menu section fills the window, the rest of its menu beside it.
+           The wrappers stay on every page so moving around never rebuilds @Body. *@
+        <div class="cb-frame @(spot is null ? null : "is-spot")" data-view="@(teacher ? spot?.Route ?? "" : null)">
+            <section class="cb-spot-main" data-flip="@spot?.Route">
+                @if (spot is not null)
+                {
+                    <div class="cb-spot-head" @key="@("head")">
+                        <span class="brandmark" aria-hidden="true"></span>
+                        <b>@spot.Label</b>
+                        <small>@spot.Menu</small>
+                    </div>
+                }
+                <div class="cb-spot-body" @key="@("body")">
+                    @Body
+                </div>
+            </section>
+            @if (spot is not null)
+            {
+                <nav class="cb-spot-side" aria-label="Other sections">
+                    @foreach (var other in others)
+                    {
+                        <a class="cb-spot-tile" href="@other.Route" data-flip="@other.Route" @key="other.Route"
+                           data-enhance-nav="@(other.FullPageLoad ? "false" : null)">
+                            <PortalIcon Name="@other.Icon" Size="22" />
+                            <span>@other.Label</span>
+                        </a>
+                    }
+                </nav>
+            }
+        </div>
+    </main>
+    <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
@@ -118,52 +136,38 @@
 </div>
 
 @code {
-    private bool _navigationOpen;
-    private bool _focusSidebar;
-    private ElementReference _sidebar;
-    private ElementReference _menuButton;
-    private static readonly ClaimsPrincipal AnonymousUser = new(new ClaimsIdentity());
-    private string CurrentTitle => PortalNavigation.TitleFor(
-        Navigation.ToBaseRelativePath(Navigation.Uri));
+    // A new key closes the drop-down after moving to another page.
+    private (string, string) ChatKey => ("chat", Navigation.Uri);
+    private (string, string) AccountKey => ("account", Navigation.Uri);
+
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+
+    private ClaimsPrincipal? user;
+    private bool teacher;
+    private PortalNavigationItem? spot;
+    private List<PortalNavigationItem> others = [];
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnParametersSetAsync()
     {
-        if (_focusSidebar)
-        {
-            _focusSidebar = false;
-            await _sidebar.FocusAsync(preventScroll: true);
-        }
+        if (Authentication is not null) user = (await Authentication).User;
+        FindSpot();
     }
 
-    private void ToggleNavigation()
-    {
-        _navigationOpen = !_navigationOpen;
-        _focusSidebar = _navigationOpen;
-    }
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(() => { FindSpot(); StateHasChanged(); });
 
-    private void CloseNavigation()
+    private void FindSpot()
     {
-        _navigationOpen = false;
-        _focusSidebar = false;
-    }
-
-    private async Task CloseAndFocusAsync()
-    {
-        CloseNavigation();
-        await _menuButton.FocusAsync(preventScroll: true);
-    }
-
-    private async Task HandleKeyDownAsync(KeyboardEventArgs args)
-    {
-        if (args.Key == "Escape" && _navigationOpen) await CloseAndFocusAsync();
-    }
-
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
-    {
-        CloseNavigation();
-        _ = InvokeAsync(StateHasChanged);
+        teacher = user?.IsInRole("Teacher") == true;
+        spot = null;
+        others = [];
+        if (!teacher) return;
+        var open = PortalNavigation.ActiveItem(user!, Navigation.ToBaseRelativePath(Navigation.Uri));
+        if (open is null || open.Menu is PortalNavigation.ChatMenu or PortalNavigation.AccountMenu) return;
+        others = PortalNavigation.ForUser(user!).Where(i => i.Menu == open.Menu && i != open).ToList();
+        if (others.Count > 0) spot = open;
     }
 
     private static string DisplayNameFor(ClaimsPrincipal user) =>

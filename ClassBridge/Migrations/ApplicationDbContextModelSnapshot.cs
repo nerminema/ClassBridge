@@ -901,6 +901,14 @@ namespace ClassBridge.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<decimal>("ReferralShareEgp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ReferrerUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -913,6 +921,8 @@ namespace ClassBridge.Migrations
                     b.HasIndex("CreatedAtUtc");
 
                     b.HasIndex("PaidByUserId");
+
+                    b.HasIndex("ReferrerUserId");
 
                     b.HasIndex("StudentUserId");
 
@@ -1494,6 +1504,9 @@ namespace ClassBridge.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -1510,7 +1523,8 @@ namespace ClassBridge.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("LessonId");
+                    b.HasIndex("LessonId", "Number")
+                        .IsUnique();
 
                     b.HasIndex("WorkspaceId", "LessonId", "Type");
 
@@ -1795,6 +1809,108 @@ namespace ClassBridge.Migrations
                     b.HasIndex("QuestionId", "SortOrder");
 
                     b.ToTable("QuizQuestionOptions", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferralPayout", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime>("PaidAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PaidByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ReferrerUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReferrerUserId");
+
+                    b.ToTable("ReferralPayouts", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferredTeacher", b =>
+                {
+                    b.Property<string>("TeacherUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("LinkedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReferrerUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("TeacherUserId");
+
+                    b.HasIndex("ReferrerUserId");
+
+                    b.ToTable("ReferredTeachers", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferrerProfile", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SetupKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<decimal>("SharePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("WithdrawalDetailsProtected")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("WithdrawalMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("WithdrawalRequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("WithdrawalRequestedEgp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("WithdrawalUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("Referrers", (string)null);
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Student", b =>
@@ -2714,6 +2830,47 @@ namespace ClassBridge.Migrations
                         .IsRequired();
 
                     b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferralPayout", b =>
+                {
+                    b.HasOne("ClassBridge.Models.ReferrerProfile", "Referrer")
+                        .WithMany()
+                        .HasForeignKey("ReferrerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Referrer");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferredTeacher", b =>
+                {
+                    b.HasOne("ClassBridge.Models.ReferrerProfile", "Referrer")
+                        .WithMany()
+                        .HasForeignKey("ReferrerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "TeacherUser")
+                        .WithMany()
+                        .HasForeignKey("TeacherUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Referrer");
+
+                    b.Navigation("TeacherUser");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.ReferrerProfile", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("ClassBridge.Models.ReferrerProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Student", b =>

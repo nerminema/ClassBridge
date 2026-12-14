@@ -118,7 +118,7 @@ else if (_result is not null)
                             </div>
                         </div>
 
-                        <div class="d-flex gap-2 align-items-start">
+                        <div class="d-flex flex-wrap gap-2 align-items-start">
                             <a class="btn btn-sm btn-outline-secondary"
                                href="@($"/lessons/{lesson.Id}")">
                                 View
@@ -132,6 +132,11 @@ else if (_result is not null)
                             <a class="btn btn-sm btn-outline-primary"
                                href="@($"/lessons/{lesson.Id}/materials")">
                                 Materials
+                            </a>
+
+                            <a class="btn btn-sm btn-outline-primary"
+                               href="@($"/lessons/{lesson.Id}/bank")">
+                                Question bank
                             </a>
                         </div>
                     </div>

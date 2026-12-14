@@ -3,6 +3,8 @@
 @page "/parent/attendance"
 @page "/parent/reports"
 @page "/parent/payments"
+@page "/parent/homework"
+@page "/parent/quizzes"
 @using System.Globalization
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
@@ -12,28 +14,31 @@
 @attribute [Authorize(Roles = "Parent")]
 @inject IParentGateway Family
 @inject NavigationManager Nav
+@implements IDisposable
 
 <PageTitle>@Heading · ClassBridge</PageTitle>
-<div class="family">
-    <header>
-        <div><span class="eyebrow">My family</span><h1>@Heading</h1></div>
-        <button type="button" @onclick="Load" disabled="@loading">Refresh</button>
-    </header>
-    @if (Report) { <p><a href="/family/reports" data-enhance-nav="false">Open reports published by teachers →</a></p> }
-    @if (loading)
+@* js/cb-ui.js slides each data-flip section from where it was when data-view changes. *@
+<div class="family @(Focused ? "is-spot" : "")" data-view="@view">
+    @if (!Focused)
     {
-        <p role="status">Loading your family's progress…</p>
+        <Hello Actions="RefreshButton">Here is how your children are doing.</Hello>
+    }
+    @* Only the first load blanks the page, so switching views animates cleanly. *@
+    @if (loading && children.Count == 0)
+    {
+        <p role="status" class="text-muted">Loading your family's progress…</p>
     }
     else if (failed)
     {
         <p class="alert alert-warning" role="alert">Unable to load your family. Refresh to try again.</p>
+        @if (Focused) { <div>@RefreshButton</div> }
     }
     else if (children.Count == 0)
     {
-        <section class="box">
+        <section class="cb-panel">
             <h2>No confirmed links yet</h2>
             <p>Accept your child's request on <a href="/account/profile" data-enhance-nav="false">your profile</a>, or ask their teacher to confirm your parent link. Then refresh this page.</p>
-            <a href="/conversations">Open messages →</a>
+            <a href="/conversations">Open messages</a>
         </section>
     }
     else
@@ -42,195 +47,349 @@
         var data = child.Progress;
         var month = period.Length == 0 ? Month(data.ServerNowUtc) : period;
         var sessions = child.Sessions.Where(s => !Report || WorkspaceTime.ToLocal(s.StartsAtUtc, s.ZoneId).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) == month).ToList();
-        var present = sessions.Count(s => s.Status == AttendanceStatus.Present);
-        var late = sessions.Count(s => s.Status == AttendanceStatus.Late);
-        var absent = sessions.Count(s => s.Status == AttendanceStatus.Absent);
-        var counted = present + late + absent;
-        decimal? rate = counted > 0 ? Math.Round(100m * (present + late) / counted, 1) : null;
         var homework = data.Homework.Where(x => !Report || Month(x.DueAtUtc) == month).ToList();
         var quizzes = data.Quizzes.Where(x => !Report || Month(x.AvailableUntilUtc) == month).ToList();
-        var marks = data.Groups.SelectMany(g => g.Grades.Select(m => (Group:g.GroupName, Mark:m)))
+        var marks = data.Groups.SelectMany(g => g.Grades.Select(m => (Group: g.GroupName, Mark: m)))
             .Where(x => !Report || Month(x.Mark.DateUtc) == month).OrderByDescending(x => x.Mark.DateUtc).ToList();
         decimal? average = marks.Count == 0 ? null : Math.Round(marks.Average(x => x.Mark.Percent), 1);
         var pending = homework.Count(h => h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue);
         var missed = homework.Count(h => h.Status == StudentWorkStatus.Missed) + quizzes.Count(q => q.Status == StudentWorkStatus.Missed);
         var available = quizzes.Count(q => !q.IsLocked && (q.CanRetake || q.Status is StudentWorkStatus.Open or StudentWorkStatus.InProgress));
+        var figures = Figures(child);
+        var inGroup = child.ProfileId >= 0;
 
-        <section class="banner">
-            <div>
-                <label for="childPicker">Viewing progress for</label>
-                <select id="childPicker" @bind="selected">
-                    @foreach (var c in children)
-                    {
-                        <option value="@c.ProfileId">@c.Name@(c.ProfileId > 0 ? $" · #{c.ProfileId}" : "")</option>
-                    }
-                </select>
-            </div>
-            @if (Report)
-            {
-                <div><label for="period">Report month</label>
-                    <input id="period" type="month" value="@month" @onchange="ChangeMonth" />
+        @if (!Focused)
+        {
+            <section class="banner">
+                <div>
+                    <span class="picker-label" id="childPicker">Viewing progress for</span>
+                    @ChildPicker(child)
                 </div>
+                <div class="caption">@data.Groups.Count(g => g.GroupId > 0) groups · @marks.Count results<br />All dates in Cairo time</div>
+            </section>
+            <nav class="cb-seg views" aria-label="Family views">
+                @foreach (var tab in Views)
+                {
+                    <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text</a>
+                }
+            </nav>
+            if (!inGroup)
+            {
+                @NoGroup(child)
             }
             else
             {
-                <div class="caption">@data.Groups.Count(g => g.GroupId > 0) groups · @marks.Count results<br />All dates in Cairo time</div>
+                @Notices
+                <div class="cb-today" style="--n:4">
+                    <a class="cb-tcard" href="/parent/attendance"><small><PortalIcon Name="attendance" />Attendance</small><span class="big"><PopNum Value="@StudentWorkText.Percent(Rate(sessions))" /></span></a>
+                    <a class="cb-tcard" href="/parent/homework"><small><PortalIcon Name="homework" />Homework to do</small><span class="big"><PopNum Value="@pending.ToString()" /></span></a>
+                    <a class="cb-tcard" href="/parent/quizzes"><small><PortalIcon Name="quiz" />Open quizzes</small><span class="big"><PopNum Value="@available.ToString()" /></span></a>
+                    <a class="cb-tcard" href="/parent/reports"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@StudentWorkText.Percent(average)" /></span></a>
+                </div>
+                @Alerts(sessions, missed)
+                <div class="grid">
+                    <section class="cb-panel wide" data-flip="payments">
+                        <h2>Payments</h2>
+                        <small>@Money(child.Payments.TotalPaidEgp) paid so far@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")</small>
+                        @foreach (var s in child.Payments.Subscriptions.Where(s => s.CanPay))
+                        {
+                            @SubscriptionRow(child, s)
+                        }
+                        @foreach (var l in child.Payments.Lessons.Where(l => l.CanPay).Take(Preview))
+                        {
+                            @LessonRow(child, l)
+                        }
+                        <a href="/parent/payments">All payments</a>
+                    </section>
+                    <section class="cb-panel" data-flip="homework">
+                        <h2>Homework</h2>
+                        @HomeworkList(homework, Preview)
+                    </section>
+                    <section class="cb-panel" data-flip="quizzes">
+                        <h2>Quizzes</h2>
+                        @QuizList(quizzes, Preview)
+                    </section>
+                    <section class="cb-panel" data-flip="reports">
+                        <h2>Published results</h2>
+                        @ResultList(marks, Preview)
+                    </section>
+                    <section class="cb-panel" data-flip="attendance">
+                        <h2>Attendance</h2>
+                        @AttendanceList(sessions, Preview)
+                    </section>
+                </div>
             }
-        </section>
-        <nav aria-label="Family views">
-            @foreach (var tab in Views)
-            {
-                <a href="@($"/parent/{tab.Path}")" aria-current="@(view == tab.Path ? "page" : null)">@tab.Text</a>
-            }
-        </nav>
-        @if (child.ProfileId < 0)
-        {
-            <section class="box">
-                <h2>Not in a group yet</h2>
-                <p>You are linked to @child.Name. Homework, quizzes, grades and attendance will show here once they join a group or a teacher adds them to a class.</p>
-            </section>
         }
         else
         {
-        @if (notice is not null)
-        {
-            <p class="ok" role="status">@notice</p>
-        }
-        @if (payError is not null)
-        {
-            <p class="warn" role="alert">@payError</p>
-        }
-        @if (view == "payments")
-        {
-            @PaymentsView(child)
-        }
-        else
-        {
-        @if (Report)
-        {
-            <p class="note">Cairo time · Homework by due date, quizzes by closing date and attendance by session date. Results use the homework publication date or best quiz attempt date.</p>
-        }
-        <div class="stats">
-            <a href="/parent/attendance"><PortalIcon Name="attendance"/><strong>@StudentWorkText.Percent(rate)</strong>Attendance</a>
-            <a href="/parent/children"><PortalIcon Name="homework"/><strong>@pending</strong>Homework to do</a>
-            <a href="/parent/children"><PortalIcon Name="quiz"/><strong>@available</strong>Open quizzes</a>
-            <a href="/parent/children"><PortalIcon Name="grades"/><strong>@StudentWorkText.Percent(average)</strong>Grade average</a>
-        </div>
-        @foreach (var school in sessions.GroupBy(x => x.WorkspaceId))
-        {
-            var rule = school.First();
-            var schoolAbsent = school.Count(x => x.Status == AttendanceStatus.Absent);
-            var total = school.Count(x => x.Status is AttendanceStatus.Present or AttendanceStatus.Late or AttendanceStatus.Absent);
-            @if (total >= AttendanceLimits.MinSessionsForAlert && (total - schoolAbsent) * 100m < rule.Threshold * (decimal)total)
-            {
-                <p class="warn" role="status">@rule.WorkspaceName · Attendance is below @(rule.Threshold)%. @schoolAbsent of @total counted sessions missed.</p>
-            }
-        }
-        @if (missed > 0 && view != "attendance")
-        {
-            <p class="warn">Missed homework and quizzes · @missed</p>
-        }
-        <div class="grid">
-            @if (view == "dashboard")
-            {
-                <section class="box wide">
-                    <h2>Payments</h2>
-                    <small>@Money(child.Payments.TotalPaidEgp) paid so far@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")</small>
-                    @foreach (var s in child.Payments.Subscriptions.Where(s => s.CanPay))
-                    {
-                        @SubscriptionRow(child, s)
-                    }
-                    @foreach (var l in child.Payments.Lessons.Where(l => l.CanPay).Take(Limit))
-                    {
-                        @LessonRow(child, l)
-                    }
-                    <a href="/parent/payments">All payments →</a>
-                </section>
-            }
-            @if (view != "attendance")
-            {
-                <section class="box">
-                    <h2>Homework</h2>
-                    <small>@homework.Count(h => h.SubmittedAtUtc != null) of @homework.Count submitted</small>
-                    @if (homework.Count == 0) { <p>No homework to show.</p> }
-                    @foreach (var h in homework.Take(Limit))
-                    {
-                        <div class="entry">
-                            <div><b>@h.Title</b><small>@h.GroupName · Due @StudentWorkText.Date(h.DueAtUtc)</small></div>
-                            <span>@StudentWorkText.Label(h.Status)@(h.IsLocked ? " · Locked" : "")</span>
-                        </div>
-                    }
-                    @if (homework.Count > Limit) { <a href="/parent/children">All homework →</a> }
-                </section>
-                <section class="box">
-                    <h2>Quizzes</h2>
-                    <small>@quizzes.Count(q => q.AttemptsUsed > 0) of @quizzes.Count attempted</small>
-                    @if (quizzes.Count == 0) { <p>No quizzes to show.</p> }
-                    @foreach (var q in quizzes.Take(Limit))
-                    {
-                        <div class="entry">
-                            <div><b>@q.Title</b><small>@q.GroupName · Closes @StudentWorkText.Date(q.AvailableUntilUtc)</small></div>
-                            <span>@(q.CanRetake ? "Retake available" : StudentWorkText.QuizLabel(q.Status))@(q.IsLocked ? " · Locked" : "")</span>
-                        </div>
-                    }
-                    @if (quizzes.Count > Limit) { <a href="/parent/children">All quizzes →</a> }
-                </section>
-                <section class="box">
-                    <h2>Published results</h2>
-                    @if (marks.Count == 0) { <p>No published grades to show.</p> }
-                    @foreach (var x in marks.Take(Limit))
-                    {
-                        <div class="entry">
-                            <div><b>@x.Mark.Title</b><small>@x.Group · @x.Mark.Type · @StudentWorkText.Date(x.Mark.DateUtc)</small>
-                                @if (!string.IsNullOrWhiteSpace(x.Mark.Feedback)) { <p>@x.Mark.Feedback</p> }
-                            </div>
-                            <span>@StudentWorkText.Score(x.Mark.Score, x.Mark.MaxScore)<small>@StudentWorkText.Percent(x.Mark.Percent)</small></span>
-                        </div>
-                    }
-                    @if (marks.Count > Limit) { <a href="/parent/children">All results →</a> }
-                </section>
-            }
-            <section class="box @(view == "attendance" ? "wide" : "")">
-                <h2>Attendance</h2>
-                <small>@present present · @late late · @absent absent · @(sessions.Count - counted) excused</small>
-                @if (sessions.Count == 0) { <p>No attendance recorded.</p> }
-                @foreach (var s in sessions.Take(Limit))
+            // One section fills the screen; the rest wait as small squares beside it.
+            var area = Areas.First(a => a.Path == view);
+            <div class="spot-bar">
+                @ChildPicker(child)
+                @if (Report)
                 {
-                    <div class="entry"><div><b>@s.Title</b><small>@WorkspaceTime.Format(s.StartsAtUtc, s.ZoneId) · @s.ZoneId</small></div>
-                        <span class="@(s.Status == AttendanceStatus.Absent ? "absent" : "")">@s.Status</span>
-                    </div>
+                    <label for="period">Report month</label>
+                    <input id="period" class="form-control w-auto" type="month" value="@month" @onchange="ChangeMonth" />
                 }
-                @if (sessions.Count > Limit) { <a href="/parent/attendance">Full attendance →</a> }
-                <small>Late counts as attended. Excused sessions are excluded.</small>
-            </section>
-        </div>
-        }
+                <span class="spot-refresh">@RefreshButton</span>
+            </div>
+            <div class="spot" @key="view">
+                <section class="spot-main focus-@view" data-flip="@view">
+                    <div class="focus-head">
+                        <span class="focus-icon"><PortalIcon Name="@area.Icon" Size="24" /></span>
+                        <h2>@area.Text</h2>
+                        <b>@figures[view].Long</b>
+                    </div>
+                    <div class="spot-body" tabindex="0" role="region" aria-label="@area.Text">
+                        @if (!inGroup)
+                        {
+                            @NoGroup(child)
+                        }
+                        else
+                        {
+                            @Notices
+                            switch (view)
+                            {
+                                case "payments":
+                                    @PaymentsView(child)
+                                    break;
+                                case "attendance":
+                                    @Alerts(sessions, 0)
+                                    <section class="cb-panel">@AttendanceList(sessions, int.MaxValue)</section>
+                                    break;
+                                case "homework":
+                                    <section class="cb-panel">@HomeworkList(homework, int.MaxValue)</section>
+                                    break;
+                                case "quizzes":
+                                    <section class="cb-panel">@QuizList(quizzes, int.MaxValue)</section>
+                                    break;
+                                default:
+                                    var shared = published.Where(p => p.ProfileId == child.ProfileId).ToList();
+                                    <section class="cb-panel">
+                                        <h2>Published by teachers</h2>
+                                        @if (shared.Count == 0) { <p>No monthly reports have been published yet.</p> }
+                                        @foreach (var p in shared)
+                                        {
+                                            <div class="entry">
+                                                <div><b>@p.Month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</b><small>@p.School · Published @WorkspaceTime.Format(p.PublishedUtc, p.ZoneId)</small></div>
+                                                <a href="/family/reports/@p.Id" data-enhance-nav="false">Open report</a>
+                                            </div>
+                                        }
+                                    </section>
+                                    <p class="note">Cairo time · Homework by due date, quizzes by closing date and attendance by session date. Results use the homework publication date or best quiz attempt date.</p>
+                                    @Alerts(sessions, missed)
+                                    <div class="grid">
+                                        <section class="cb-panel wide"><h2>Published results</h2>@ResultList(marks, int.MaxValue)</section>
+                                        <section class="cb-panel"><h2>Homework</h2>@HomeworkList(homework, int.MaxValue)</section>
+                                        <section class="cb-panel"><h2>Quizzes</h2>@QuizList(quizzes, int.MaxValue)</section>
+                                        <section class="cb-panel wide"><h2>Attendance</h2>@AttendanceList(sessions, int.MaxValue)</section>
+                                    </div>
+                                    break;
+                            }
+                        }
+                    </div>
+                </section>
+                <nav class="spot-side" aria-label="Other sections">
+                    @foreach (var other in Areas.Where(a => a.Path != view))
+                    {
+                        <a class="spot-tile focus-@other.Path" href="/parent/@other.Path" data-flip="@other.Path">
+                            <span class="focus-icon"><PortalIcon Name="@other.Icon" Size="18" /></span>
+                            <span class="focus-name">@other.Text</span>
+                            <span class="focus-figure">@figures[other.Path].Short</span>
+                        </a>
+                    }
+                </nav>
+            </div>
         }
     }
-    <footer>
-        <a href="/conversations">Messages</a>
-        <a href="/notifications">Notifications</a>
-        <a href="/complaints">Complaints</a>
-    </footer>
 </div>
 
 @code {
+    private RenderFragment RefreshButton =>
+        @<button type="button" class="btn btn-outline-secondary" @onclick="Load" disabled="@loading">Refresh</button>;
+
+    // Every other view is one section of the overview, opened up.
     private static readonly (string Path, string Text)[] Views = [
-        ("dashboard", "Overview"), ("children", "Progress"), ("attendance", "Attendance"), ("payments", "Payments"),
-        ("reports", "Monthly report")];
-    private string view => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last().ToLowerInvariant();
-    private string Heading => view switch {
-        "children" => "Children and progress", "attendance" => "Child attendance",
-        "payments" => "Payments", "reports" => "Monthly report", _ => "Parent dashboard" };
+        ("dashboard", "Overview"), ("attendance", "Attendance"), ("payments", "Payments"), ("reports", "Reports")];
+    private static readonly (string Path, string Text, string Icon)[] Areas = [
+        ("attendance", "Attendance", "attendance"), ("payments", "Payments", "payments"), ("reports", "Reports", "report"),
+        ("homework", "Homework", "homework"), ("quizzes", "Quizzes", "quiz")];
+    private const int Preview = 4;
+
+    // "/parent/children" was the old Progress tab, which repeated the overview.
+    private string view
+    {
+        get
+        {
+            var last = new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last().ToLowerInvariant();
+            return Areas.Any(a => a.Path == last) ? last : "dashboard";
+        }
+    }
+    private bool Focused => view != "dashboard";
     private bool Report => view == "reports";
-    private int Limit => view == "dashboard" ? 4 : int.MaxValue;
+    private string Heading => Focused ? Areas.First(a => a.Path == view).Text : "Parent dashboard";
+
     private List<FamilyChild> children = [];
     private bool loading, failed;
     private int selected;
     private string period = "";
     private static string Month(DateTime utc) => WorkspaceTime.ToLocal(utc).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
     private void ChangeMonth(ChangeEventArgs e) => period = e.Value?.ToString() ?? "";
+
+    // Late counts as attended; excused sessions are left out.
+    private static decimal? Rate(IEnumerable<FamilySession> sessions)
+    {
+        var counted = sessions.Where(s => s.Status is AttendanceStatus.Present or AttendanceStatus.Late or AttendanceStatus.Absent).ToList();
+        return counted.Count == 0 ? null
+            : Math.Round(100m * counted.Count(s => s.Status != AttendanceStatus.Absent) / counted.Count, 1);
+    }
+
+    // The key number of each section: in full for its heading, short for its square.
+    private Dictionary<string, (string Long, string Short)> Figures(FamilyChild child)
+    {
+        var rate = StudentWorkText.Percent(Rate(child.Sessions));
+        var due = child.Payments.DueNowEgp;
+        var shared = published.Count(p => p.ProfileId == child.ProfileId);
+        var homework = $"{child.Progress.Homework.Count(h => h.SubmittedAtUtc != null)} / {child.Progress.Homework.Count}";
+        var quizzes = $"{child.Progress.Quizzes.Count(q => q.AttemptsUsed > 0)} / {child.Progress.Quizzes.Count}";
+        return new()
+        {
+            ["attendance"] = (rate, rate),
+            ["payments"] = due > 0 ? ($"{Money(due)} due now", Money(due)) : ("No subscription overdue", "Paid up"),
+            ["reports"] = ($"{shared} from teachers", shared.ToString(CultureInfo.InvariantCulture)),
+            ["homework"] = (homework, homework),
+            ["quizzes"] = (quizzes, quizzes)
+        };
+    }
+
+    private RenderFragment ChildPicker(FamilyChild child) =>
+        @<div class="cb-seg" role="group" aria-label="Viewing progress for">
+            @foreach (var c in children)
+            {
+                <button type="button" data-no-tr @key="c.ProfileId" aria-pressed="@(c == child ? "true" : "false")"
+                        @onclick="() => selected = c.ProfileId">@c.Name@(children.Count(x => x.Name == c.Name) > 1 && c.ProfileId > 0 ? $" · #{c.ProfileId}" : "")</button>
+            }
+        </div>;
+
+    private RenderFragment NoGroup(FamilyChild child) =>
+        @<section class="cb-panel">
+            <h2>Not in a group yet</h2>
+            <p>You are linked to @child.Name. Homework, quizzes, grades and attendance will show here once they join a group or a teacher adds them to a class.</p>
+        </section>;
+
+    private RenderFragment Notices => __builder =>
+    {
+        if (notice is not null)
+        {
+            <p class="alert alert-success mb-0" role="status">@notice</p>
+        }
+        if (payError is not null)
+        {
+            <p class="alert alert-danger mb-0" role="alert">@payError</p>
+        }
+    };
+
+    private RenderFragment Alerts(List<FamilySession> sessions, int missed) => __builder =>
+    {
+        foreach (var school in sessions.GroupBy(x => x.WorkspaceId))
+        {
+            var rule = school.First();
+            var schoolAbsent = school.Count(x => x.Status == AttendanceStatus.Absent);
+            var total = school.Count(x => x.Status is AttendanceStatus.Present or AttendanceStatus.Late or AttendanceStatus.Absent);
+            if (total >= AttendanceLimits.MinSessionsForAlert && (total - schoolAbsent) * 100m < rule.Threshold * (decimal)total)
+            {
+                <p class="cb-note is-warning mb-0" role="status">@rule.WorkspaceName · Attendance is below @(rule.Threshold)%. @schoolAbsent of @total counted sessions missed.</p>
+            }
+        }
+        if (missed > 0)
+        {
+            <p class="cb-note is-warning mb-0">Missed homework and quizzes · @missed</p>
+        }
+    };
+
+    private RenderFragment HomeworkList(List<StudentHomeworkListItem> homework, int limit) =>
+        @<text>
+            <small>@homework.Count(h => h.SubmittedAtUtc != null) of @homework.Count submitted</small>
+            @if (homework.Count == 0) { <p>No homework to show.</p> }
+            @foreach (var h in homework.Take(limit))
+            {
+                <div class="entry">
+                    <div><b>@h.Title</b><small>@h.GroupName · Due @StudentWorkText.Date(h.DueAtUtc)</small></div>
+                    <span>@StudentWorkText.Label(h.Status)@(h.IsLocked ? " · Locked" : "")</span>
+                </div>
+            }
+            @if (homework.Count > limit) { <a href="/parent/homework">All homework</a> }
+        </text>;
+
+    private RenderFragment QuizList(List<StudentQuizListItem> quizzes, int limit) =>
+        @<text>
+            <small>@quizzes.Count(q => q.AttemptsUsed > 0) of @quizzes.Count attempted</small>
+            @if (quizzes.Count == 0) { <p>No quizzes to show.</p> }
+            @foreach (var q in quizzes.Take(limit))
+            {
+                <div class="entry">
+                    <div><b>@q.Title</b><small>@q.GroupName · Closes @StudentWorkText.Date(q.AvailableUntilUtc)</small></div>
+                    <span>@(q.CanRetake ? "Retake available" : StudentWorkText.QuizLabel(q.Status))@(q.IsLocked ? " · Locked" : "")</span>
+                </div>
+            }
+            @if (quizzes.Count > limit) { <a href="/parent/quizzes">All quizzes</a> }
+        </text>;
+
+    private RenderFragment ResultList(List<(string Group, StudentGradeItem Mark)> marks, int limit) =>
+        @<text>
+            @if (marks.Count == 0) { <p>No published grades to show.</p> }
+            @foreach (var x in marks.Take(limit))
+            {
+                <div class="entry">
+                    <div><b>@x.Mark.Title</b><small>@x.Group · @x.Mark.Type · @StudentWorkText.Date(x.Mark.DateUtc)</small>
+                        @if (!string.IsNullOrWhiteSpace(x.Mark.Feedback)) { <p>@x.Mark.Feedback</p> }
+                    </div>
+                    <span>@StudentWorkText.Score(x.Mark.Score, x.Mark.MaxScore)<small>@StudentWorkText.Percent(x.Mark.Percent)</small></span>
+                </div>
+            }
+            @if (marks.Count > limit) { <a href="/parent/reports">All results</a> }
+        </text>;
+
+    private RenderFragment AttendanceList(List<FamilySession> sessions, int limit)
+    {
+        var present = sessions.Count(s => s.Status == AttendanceStatus.Present);
+        var late = sessions.Count(s => s.Status == AttendanceStatus.Late);
+        var absent = sessions.Count(s => s.Status == AttendanceStatus.Absent);
+        return
+            @<text>
+                <small>@present present · @late late · @absent absent · @(sessions.Count - present - late - absent) excused</small>
+                @if (sessions.Count == 0) { <p>No attendance recorded.</p> }
+                @foreach (var s in sessions.Take(limit))
+                {
+                    <div class="entry"><div><b>@s.Title</b><small>@WorkspaceTime.Format(s.StartsAtUtc, s.ZoneId) · @s.ZoneId</small></div>
+                        <span class="@(s.Status == AttendanceStatus.Absent ? "absent" : "")">@s.Status</span>
+                    </div>
+                }
+                @if (sessions.Count > limit) { <a href="/parent/attendance">Full attendance</a> }
+                <small>Late counts as attended. Excused sessions are excluded.</small>
+            </text>;
+    }
+
     protected override Task OnParametersSetAsync() => Load();
+
+    // All these addresses are this one page, which Blazor does not redraw by
+    // itself when only the address changes.
+    protected override void OnInitialized() => Nav.LocationChanged += OnMoved;
+
+    public void Dispose() => Nav.LocationChanged -= OnMoved;
+
+    private void OnMoved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+    {
+        if (!new Uri(args.Location).AbsolutePath.StartsWith("/parent/", StringComparison.OrdinalIgnoreCase)) return;
+        _ = InvokeAsync(async () =>
+        {
+            confirming = notice = payError = null;
+            StateHasChanged();
+            await Load();
+            StateHasChanged();
+        });
+    }
+
     private async Task Load()
     {
         if (loading) return;
@@ -243,8 +402,13 @@
                 selected = children.FirstOrDefault()?.ProfileId ?? 0;
         }
         catch (Exception) { children = []; failed = true; }
+        // The rest of the page still works if the published list cannot be read.
+        try { published = await Family.GetPublishedReportsAsync(); }
+        catch (Exception) { published = []; }
         finally { loading = false; }
     }
+
+    private List<FamilyReport> published = [];
 
     // ---------------------------------------------------------------- payments
 
@@ -291,12 +455,12 @@
             @if (confirming == key)
             {
                 <small>Pay @Money(amount) @covers?</small>
-                <button type="button" class="primary" disabled="@paying" @onclick="confirm">@(paying ? "Paying…" : "Confirm")</button>
-                <button type="button" disabled="@paying" @onclick="() => confirming = null">Cancel</button>
+                <button type="button" class="btn btn-primary" disabled="@paying" @onclick="confirm">@(paying ? "Paying…" : "Confirm")</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@paying" @onclick="() => confirming = null">Cancel</button>
             }
             else
             {
-                <button type="button" class="primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)</button>
+                <button type="button" class="btn btn-primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)</button>
             }
         </div>;
 
@@ -330,12 +494,12 @@
 
     private RenderFragment PaymentsView(FamilyChild child) =>
         @<div class="grid">
-            <section class="box wide totals">
+            <section class="cb-panel wide totals">
                 <div><strong>@Money(child.Payments.TotalPaidEgp)</strong>Paid so far</div>
                 <div><strong>@Money(child.Payments.DueNowEgp)</strong>Subscriptions due now</div>
                 <div><strong>@child.Payments.Lessons.Count</strong>Paid lessons not bought</div>
             </section>
-            <section class="box">
+            <section class="cb-panel">
                 <h2>Group subscriptions</h2>
                 <small>A renewal opens @BillingCycle.RenewalWindowDays days before the paid period ends.</small>
                 @if (child.Payments.Subscriptions.Count == 0) { <p>@child.Name is not in a group right now.</p> }
@@ -344,7 +508,7 @@
                     @SubscriptionRow(child, s)
                 }
             </section>
-            <section class="box">
+            <section class="cb-panel">
                 <h2>Lessons to buy</h2>
                 <small>Lessons that cost extra and are not bought yet.</small>
                 @if (child.Payments.Lessons.Count == 0) { <p>No lessons to pay for.</p> }
@@ -353,14 +517,14 @@
                     @LessonRow(child, l)
                 }
             </section>
-            <section class="box wide">
+            <section class="cb-panel wide">
                 <h2>Payment history</h2>
                 @if (child.Payments.History.Count == 0) { <p>No payments yet.</p> }
                 @foreach (var p in child.Payments.History)
                 {
                     <div class="entry">
                         <div><b>@p.GroupName · @p.Kind</b><small>@Day(p.DateUtc) · Paid by @p.PaidBy@(p.Reference is null ? "" : $" · Ref {p.Reference}")</small></div>
-                        <span class="@(p.Status == "Failed" ? "absent" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
+                        <span class="@(p.Status == "Failed" ? "failed" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
                     </div>
                 }
             </section>

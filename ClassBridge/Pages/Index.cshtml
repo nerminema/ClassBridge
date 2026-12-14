@@ -1,0 +1,188 @@
+@page "/"
+@using Microsoft.AspNetCore.Html
+@model ClassBridge.Pages.IndexModel
+@{
+    Layout = "/Pages/Shared/_PublicLayout.cshtml";
+    ViewData["Title"] = "كلاس بريدج | المعلم والطالب وولي الأمر على جسر واحد";
+    ViewData["TitleEn"] = "ClassBridge | Teacher, student and parent, on one bridge";
+    ViewData["Css"] = "landing";
+    ViewData["Keyed"] = true;
+
+    IHtmlContent Icon(string name) =>
+        new HtmlString($"<svg class=\"ico\" aria-hidden=\"true\"><use href=\"/img/icons.svg#{name}\"/></svg>");
+}
+@section Head {
+    <meta name="description" content="كلاس بريدج: منصة للمعلم والطالب وولي الأمر. الواجبات والاختبارات والحضور والمصروفات والتقارير في مجموعة واحدة." />
+}
+
+<a class="skip" href="#main" data-i="skip">انتقل إلى المحتوى</a>
+<header class="nav"><div class="wrap">
+    <a class="logo" href="/" data-i-aria="brand" aria-label="كلاس بريدج"><span class="lockup"></span></a>
+    <nav class="nav-links" data-i-aria="nav.menu" aria-label="القائمة">
+        <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a>
+    </nav>
+    <div class="nav-end">
+        <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
+        <a class="btn btn-text hide-sm" href="/account/login" data-i="nav.login">تسجيل الدخول</a>
+        <a class="btn btn-cta hide-sm" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+        <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu" data-i-aria="nav.menu" aria-label="القائمة">@Icon("menu")</button>
+    </div>
+</div></header>
+<div class="scrim"></div>
+<div class="sheet" id="menu" role="dialog" aria-modal="true" data-i-aria="nav.menu" aria-label="القائمة" inert>
+    <div class="grab" aria-hidden="true"></div>
+    <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a><a href="/account/login" data-i="nav.login">تسجيل الدخول</a>
+    <a class="btn btn-cta btn-lg" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+</div>
+
+<main id="main">
+<section class="trio hero" id="roles">
+    <div class="wrap hero-top trio-head">
+        <div class="hero-copy">
+            <h1 class="reveal"><span data-i="hero.t1">المعلم والطالب وولي الأمر..</span> <span class="l2" data-i="hero.t2">على جسر واحد</span></h1>
+            <p class="lede reveal" data-i="hero.lede">لما الطالب يسلّم واجبه، المعلم يشوفه في الكشف، وولي أمره يشوفه في حسابه. نفس الحقيقة، في نفس اللحظة.</p>
+        </div>
+        <div class="hero-cta reveal">
+            <a class="btn btn-cta btn-lg" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
+            <p class="fine" data-i="hero.fine">مجاني للمعلم. بناخد ١٠٪ فقط من اللي بيدفعه الطلاب.</p>
+        </div>
+    </div>
+
+    <div class="trio-row" id="trio">
+        <svg class="trio-arch" aria-hidden="true"><path id="trioPath" fill="none" stroke-linecap="round" /></svg>
+        @* tp-t, tp-s and tp-p are the first, middle and last places. The teacher has the middle one. *@
+        <article class="tp tp-t" data-role="student">
+            <button class="tp-hit" type="button" aria-expanded="false" aria-controls="tp-s-body"><span class="sr" data-i="roles.s">الطالب</span></button>
+            <span class="tp-node" aria-hidden="true"></span>
+            <span class="tp-label" aria-hidden="true"><b data-i="roles.s">الطالب</b><small data-i="trio.sh">اعرف المطلوب منك</small></span>
+            <div class="tp-body" id="tp-s-body" role="region" aria-labelledby="tp-s-h" inert>
+                <h3 id="tp-s-h" data-i="rs.h">اعرف المطلوب منك ومستواك فين</h3>
+                <ul class="ticks">
+                    <li>@Icon("calendar-clock")<span data-i="rs.1">الواجب أو الاختبار المطلوب أول حاجة تشوفها</span></li>
+                    <li>@Icon("circle-play")<span data-i="rs.2">الدروس والفيديوهات والملفات في مكان واحد</span></li>
+                    <li>@Icon("message-circle")<span data-i="rs.3">اسأل المعلم من جوه حسابك</span></li>
+                    <li>@Icon("chart-no-axes-column")<span data-i="rs.4">درجاتك كما هي، من غير مقارنة بحد</span></li>
+                </ul>
+                <div class="tp-actions"><a class="btn btn-lg btn-cta" href="/account/register?role=student" data-i="trio.cs">سجّل كطالب</a><button class="tp-close" type="button" data-i-aria="trio.close" aria-label="إغلاق">@Icon("x")</button></div>
+            </div>
+        </article>
+        <article class="tp tp-s" data-role="teacher">
+            <button class="tp-hit" type="button" aria-expanded="false" aria-controls="tp-t-body"><span class="sr" data-i="roles.t">المعلم</span></button>
+            <span class="tp-node" aria-hidden="true"></span>
+            <span class="tp-label" aria-hidden="true"><b data-i="roles.t">المعلم</b><small data-i="trio.th">وقتك للشرح</small></span>
+            <div class="tp-body" id="tp-t-body" role="region" aria-labelledby="tp-t-h" inert>
+                <h3 id="tp-t-h" data-i="rt.h">وقتك للشرح.. مش للمطاردة والتحصيل</h3>
+                <ul class="ticks">
+                    <li>@Icon("users")<span data-i="rt.1">مجموعة خاصة لكل فصل فيها الإعلانات والمحادثات والملفات</span></li>
+                    <li>@Icon("clipboard-check")<span data-i="rt.2">واجبات واختبارات بتصحيح تلقائي، والدرجات تدخل الكشف لوحدها</span></li>
+                    <li>@Icon("calendar-days")<span data-i="rt.3">جدول الحصص وكشف الحضور لكل مجموعة</span></li>
+                    <li>@Icon("wallet")<span data-i="rt.4">المصروفات بفوري وإنستاباي والمحافظ والكروت</span></li>
+                </ul>
+                <div class="tp-actions"><a class="btn btn-lg btn-cta" href="/account/register?role=teacher" data-i="trio.ct">سجّل كمعلم</a><button class="tp-close" type="button" data-i-aria="trio.close" aria-label="إغلاق">@Icon("x")</button></div>
+            </div>
+        </article>
+        <article class="tp tp-p" data-role="parent">
+            <button class="tp-hit" type="button" aria-expanded="false" aria-controls="tp-p-body"><span class="sr" data-i="roles.p">ولي الأمر</span></button>
+            <span class="tp-node" aria-hidden="true"></span>
+            <span class="tp-label" aria-hidden="true"><b data-i="roles.p">ولي الأمر</b><small data-i="trio.ph">تابع من غير ما تسأل</small></span>
+            <div class="tp-body" id="tp-p-body" role="region" aria-labelledby="tp-p-h" inert>
+                <h3 id="tp-p-h" data-i="rp.h">اعرف مستوى ابنك أو بنتك من غير ما تسأل</h3>
+                <ul class="ticks">
+                    <li>@Icon("link")<span data-i="rp.1">سجّل برقمك ورقم ابنك، والحسابين يتربطوا ببعض</span></li>
+                    <li>@Icon("file-text")<span data-i="rp.2">تقرير شهري من المعلم فيه الحضور والدرجات وملاحظة مكتوبة</span></li>
+                    <li>@Icon("receipt")<span data-i="rp.3">المدفوعات اللي اتدفعت واللي جاية في مكان واحد</span></li>
+                    <li>@Icon("users-round")<span data-i="rp.4">أكتر من ابن؟ تتنقل بينهم من نفس الحساب</span></li>
+                </ul>
+                <div class="tp-actions"><a class="btn btn-lg btn-cta" href="/account/register?role=parent" data-i="trio.cp">سجّل كولي أمر</a><button class="tp-close" type="button" data-i-aria="trio.close" aria-label="إغلاق">@Icon("x")</button></div>
+            </div>
+        </article>
+    </div>
+</section>
+
+<section class="ba-sec">
+    <div class="wrap">
+        <div class="ba card">
+            <div class="ba-head"><b data-i="ba.h">أسبوع معلم عنده ٤٠ طالب</b><span class="chip chip-plain" data-i="ba.tag">مثال توضيحي</span></div>
+            <div class="ba-row ba-th" aria-hidden="true"><span></span><span data-i="ba.before">قبل كلاس بريدج</span><span data-i="ba.with">مع كلاس بريدج</span></div>
+            <div class="ba-row stagger"><div class="ba-l"><b data-i="ba.1">أماكن تتابع فيها الفصل</b><small data-i="ba.1s">واتساب، ورق، كشكول، كاش</small></div><div class="ba-b"><span class="sr" data-i="ba.before">قبل كلاس بريدج</span><span class="pop-num" data-to="4"></span></div><div class="ba-a"><span class="sr" data-i="ba.with">مع كلاس بريدج</span><span class="pop-num" data-to="1" data-delay="260"></span><small data-i="ba.1a">مجموعة واحدة</small></div></div>
+            <div class="ba-row stagger"><div class="ba-l"><b data-i="ba.2">اختبارات تصحّحها بإيدك كل أسبوع</b><small data-i="ba.2s">لكل طالب اختبار</small></div><div class="ba-b"><span class="sr" data-i="ba.before">قبل كلاس بريدج</span><span class="pop-num" data-to="40"></span></div><div class="ba-a"><span class="sr" data-i="ba.with">مع كلاس بريدج</span><span class="pop-num" data-to="0" data-delay="260"></span><small data-i="ba.2a">التصحيح تلقائي</small></div></div>
+            <div class="ba-row stagger"><div class="ba-l"><b data-i="ba.3">أولياء أمور تكلّمهم واحد واحد</b><small data-i="ba.3s">عشان تطمّنهم</small></div><div class="ba-b"><span class="sr" data-i="ba.before">قبل كلاس بريدج</span><span class="pop-num" data-to="40"></span></div><div class="ba-a"><span class="sr" data-i="ba.with">مع كلاس بريدج</span><span class="pop-num" data-to="0" data-delay="260"></span><small data-i="ba.3a">كل حاجة ظاهرة في حسابهم</small></div></div>
+            <div class="ba-row stagger"><div class="ba-l"><b data-i="ba.4">إيصالات مصروفات ورقية</b><small data-i="ba.4s">كل شهر</small></div><div class="ba-b"><span class="sr" data-i="ba.before">قبل كلاس بريدج</span><span class="pop-num" data-to="40"></span></div><div class="ba-a"><span class="sr" data-i="ba.with">مع كلاس بريدج</span><span class="pop-num" data-to="0" data-delay="260"></span><small data-i="ba.4a">المدفوعات متسجلة على الموقع</small></div></div>
+            <p class="ba-foot" data-i="ba.foot">الأرقام بتوضح طريقة الشغل، مش وعد بنتايج.</p>
+        </div>
+    </div>
+</section>
+
+<section class="features">
+    <div class="wrap feat-grid">
+        <div class="feat-intro">
+            <h2 class="sec-title" data-i="f.title">كل اللي بتعمله على واتساب والورق.. في مجموعة واحدة</h2>
+            <p class="muted" data-i="f.lede">من أول إعلان لحد آخر تقرير، كل حاجة في مكانها، والكل شايف نفس الأرقام.</p>
+        </div>
+        <ol class="feat-list">
+            <li class="stagger">@Icon("messages-square")<div><h3 data-i="f1.h">التواصل</h3><p data-i="f1.p">إعلانات للمجموعة ومحادثات مع الطلاب وأولياء الأمور.</p></div></li>
+            <li class="stagger">@Icon("book-open")<div><h3 data-i="f2.h">الفصل الدراسي</h3><p data-i="f2.p">دروس بالفيديو والملفات لكل مجموعة، في نفس المكان دايمًا.</p></div></li>
+            <li class="stagger">@Icon("list-checks")<div><h3 data-i="f3.h">الواجبات والاختبارات</h3><p data-i="f3.p">استلام الواجبات واختبارات بتصحيح تلقائي ودرجات خام من غير معادلات.</p></div></li>
+            <li class="stagger">@Icon("calendar-days")<div><h3 data-i="f4.h">الجدول والحضور</h3><p data-i="f4.p">مواعيد الحصص بتوقيتك، وكشف حضور لكل حصة.</p></div></li>
+            <li class="stagger">@Icon("user-cog")<div><h3 data-i="f5.h">المساعدين</h3><p data-i="f5.p">أضف مساعد، ويشوف بس المجموعات اللي تحددها.</p></div></li>
+            <li class="stagger">@Icon("send")<div><h3 data-i="f6.h">التقارير الشهرية</h3><p data-i="f6.p">تراجع التقرير وتضيف ملاحظتك، وبعدها يوصل لولي الأمر في حسابه.</p></div></li>
+        </ol>
+    </div>
+</section>
+
+<section class="pricing" id="pricing">
+    <div class="wrap price-grid">
+        <div>
+            <h2 class="sec-title" data-i="pr.title">مجاني للمعلم.. وبنكسب لما تكسب</h2>
+            <p class="muted" data-i="pr.lede">مفيش اشتراك. بناخد ١٠٪ من مدفوعات الطلاب فقط، ورسوم الدفع الإلكتروني منفصلة.</p>
+            <ul class="pay-list" data-i-aria="pay.h" aria-label="وسائل الدفع">
+                <li data-i="pay.1">فوري</li><li data-i="pay.2">إنستاباي</li><li data-i="pay.3">فودافون كاش</li><li data-i="pay.4">محافظ أخرى</li><li data-i="pay.5">كروت الدفع</li>
+            </ul>
+        </div>
+        <div class="calc card">
+            <div class="field"><label for="students" data-i="c.students">عدد الطلاب الدافعين</label>
+                <div class="range-row"><input type="range" id="students" min="1" max="200" value="40" /><output id="studentsOut" class="num" for="students">٤٠</output></div></div>
+            <div class="field"><label for="fee" data-i="c.fee">المصروفات الشهرية للطالب (جنيه)</label>
+                <div class="input-group ltr"><span class="pre">EGP</span><input class="input" id="fee" type="number" inputmode="numeric" min="0" max="100000" value="300" /></div></div>
+            <dl class="calc-out" aria-live="polite">
+                <div><dt data-i="c.total">إجمالي المدفوعات</dt><dd><bdi id="oTotal">١٢٬٠٠٠ ج.م</bdi></dd></div>
+                <div><dt data-i="c.cut">نصيب كلاس بريدج ١٠٪</dt><dd><bdi id="oCut">١٬٢٠٠ ج.م</bdi></dd></div>
+                <div class="you"><dt data-i="c.you">يوصلك شهريًا</dt><dd><bdi id="oYou">١٠٬٨٠٠ ج.م</bdi></dd></div>
+            </dl>
+            <p class="fine" data-i="c.fine">قبل رسوم الدفع الإلكتروني.</p>
+        </div>
+    </div>
+</section>
+
+<section class="faq" id="faq">
+    <div class="wrap faq-wrap">
+        <h2 class="sec-title" data-i="q.title">أسئلة شائعة</h2>
+        <div class="faq-list">
+            <details><summary data-i="q1.q">هل ولي الأمر يقدر يغيّر أي حاجة؟</summary><p data-i="q1.a">لا. ولي الأمر يشوف الدرجات والحضور والتقارير من غير ما يغيّرها، ويقدر يدفع اشتراك ابنه من حسابه.</p></details>
+            <details><summary data-i="q2.q">إزاي حساب ولي الأمر بيتعمل؟</summary><p data-i="q2.a">الطالب يكتب رقم ولي أمره وهو بيسجّل. ولي الأمر يعمل حسابه برقمه ورقم ابنه، فيتربط الحسابين ببعض.</p></details>
+            <details><summary data-i="q3.q">هل في رسائل SMS أو واتساب؟</summary><p data-i="q3.a">لا. الإشعارات جوه الموقع في حساب كل طرف، وعلى البريد الإلكتروني لو فعّلها.</p></details>
+            <details><summary data-i="q4.q">المساعد يشوف الأرباح؟</summary><p data-i="q4.a">لا. المساعد يدير المجموعات اللي تحددها له فقط، من غير أي بيانات مالية.</p></details>
+        </div>
+    </div>
+</section>
+
+<section class="close">
+    <div class="wrap close-in">
+        <img src="~/img/brand/mark-reversed.svg" alt="" width="64" height="64" loading="lazy" />
+        <h2 data-i="cl.h">ابدأ أول مجموعة في دقايق</h2>
+        <p data-i="cl.p">مجاني للمعلم، ومن غير كارت.</p>
+        <a class="btn btn-lg btn-cta" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
+    </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap foot-in">
+    <span class="lockup"></span>
+    <nav data-i-aria="ft.nav" aria-label="روابط"><a href="/account/login" data-i="nav.login">تسجيل الدخول</a><a href="/account/register" data-i="r.create">إنشاء حساب</a></nav>
+    <p class="muted" data-i="ft.c">© ٢٠٢٦ كلاس بريدج</p>
+    <p class="muted"><span data-i="ft.dev">تنفيذ وتطوير</span> <a href="https://optimumsolutionseg.com/" dir="ltr" lang="en" target="_blank" rel="noopener noreferrer">Optimum Solution</a></p>
+</div></footer>
+
+@section Scripts {
+    <script src="~/js/landing.js" asp-append-version="true"></script>
+}

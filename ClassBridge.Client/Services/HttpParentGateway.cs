@@ -10,6 +10,9 @@ public sealed class HttpParentGateway(HttpClient http) : IParentGateway
     public Task<List<FamilyChild>> GetFamilyAsync() =>
         SendAsync<List<FamilyChild>>(HttpMethod.Get, "api/family");
 
+    public Task<List<FamilyReport>> GetPublishedReportsAsync() =>
+        SendAsync<List<FamilyReport>>(HttpMethod.Get, "api/family/reports");
+
     public Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId) =>
         SendAsync<FamilyPaymentResult>(HttpMethod.Post,
             $"api/family/{profileId}/groups/{groupId}/pay", new { });

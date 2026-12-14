@@ -1,0 +1,24 @@
+<nav aria-label="Lesson pages">
+    <ul class="nav nav-tabs mb-4">
+        @Tab("", "Overview")
+        @Tab("/materials", "Materials")
+        @Tab("/bank", "Question bank")
+        @Tab("/edit", "Edit lesson")
+    </ul>
+</nav>
+
+@code {
+    [Parameter, EditorRequired]
+    public int LessonId { get; set; }
+
+    // The address of the open tab: "", "/materials" or "/bank".
+    [Parameter]
+    public string Active { get; set; } = string.Empty;
+
+    private RenderFragment Tab(string path, string title) =>
+        @<li class="nav-item">
+            <a class="nav-link @(path == Active ? "active" : null)"
+               aria-current="@(path == Active ? "page" : null)"
+               href="@($"/lessons/{LessonId}{path}")">@title</a>
+        </li>;
+}

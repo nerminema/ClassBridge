@@ -1,0 +1,543 @@
+/* Behaviour shared by every page: theme, language, navigation search, page
+   transitions and confirm dialogs. No dependencies.
+   Motion uses the Web Animations API on transform/opacity only, so it runs on
+   the compositor and stays smooth while Blazor is busy. */
+(function () {
+  const h = document.documentElement;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE = 'cubic-bezier(.22,1,.36,1)';
+  const isArabic = () => h.lang !== 'en';
+  const isDark = () => h.classList.contains('theme-dark');
+
+  function remember(name, value) {
+    document.cookie = name + '=' + value + ';path=/;max-age=31536000;samesite=lax' +
+      (location.protocol === 'https:' ? ';secure' : '');
+    try { localStorage.setItem(name, value); } catch (e) { /* private mode */ }
+  }
+
+  /* ------------------------------------------------------------- theme */
+  function labelThemeButtons() {
+    const text = isDark() ? (isArabic() ? 'الوضع الفاتح' : 'Light mode')
+      : (isArabic() ? 'الوضع الداكن' : 'Dark mode');
+    document.querySelectorAll('.theme-btn').forEach(b => {
+      if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text);
+      if (b.title !== text) b.title = text;
+      b.setAttribute('aria-pressed', String(isDark()));
+    });
+  }
+
+  function applyTheme(dark) {
+    h.classList.toggle('theme-dark', dark);
+    h.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+    remember('cb-theme', dark ? 'dark' : 'light');
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.content = dark ? '#121212' : '#F6FAF9';
+    labelThemeButtons();
+  }
+
+  function toggleTheme(button) {
+    const next = !isDark();
+    if (!document.startViewTransition || reduced.matches) { applyTheme(next); return; }
+    const r = button.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const size = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    h.classList.add('vt-theme');
+    const t = document.startViewTransition(() => applyTheme(next));
+    t.ready.then(() => h.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${size}px at ${x}px ${y}px)`] },
+      { duration: 550, easing: EASE, pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+    t.finished.finally(() => h.classList.remove('vt-theme'));
+  }
+
+  /* ---------------------------------------------------------- language */
+  // Signed-in pages are written in English. cb-ar.js holds the Arabic for their
+  // labels; text without an entry (and people's own text) stays as written.
+  const originals = new WeakMap();      // node -> { key: [english, shown] }
+  const ATTRS = ['placeholder', 'aria-label', 'title', 'data-label'];
+  const SKIP = 'script,style,textarea,[data-no-tr],.lang,.theme-btn';
+  const translates = () => document.body && document.body.hasAttribute('data-translate');
+
+  // The same labels come back on every page, so each is worked out once.
+  const seenText = new Map();
+  function arabic(text) {
+    let value = seenText.get(text);
+    if (value === undefined) {
+      value = lookUp(text);
+      if (seenText.size > 4000) seenText.clear();
+      seenText.set(text, value);
+    }
+    return value;
+  }
+
+  function lookUp(text) {
+    const dict = window.CB_AR || {}, key = text.replace(/\s+/g, ' ').trim();
+    if (!key) return text;
+    let value = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
+    if (value === undefined && window.CB_AR_PATTERNS) {
+      for (const [re, fn] of window.CB_AR_PATTERNS) {
+        const m = key.match(re);
+        if (m) { value = fn(m, s => dict[s] || phrases(s, dict) || s); break; }
+      }
+    }
+    if (value === undefined) value = inParts(key, dict);
+    if (value === undefined) return text;
+    // A name first ("Sherif's Workspace · تنبيه تحت 85%") would turn the whole line
+    // left to right; the invisible mark keeps Arabic lines running right to left.
+    if (/^[^؀-ۿ]*[A-Za-z]/.test(value) && /[؀-ۿ]/.test(value)) value = '‏' + value;
+    return text.match(/^\s*/)[0] + value + text.match(/\s*$/)[0];
+  }
+
+  const has = (dict, key) => Object.prototype.hasOwnProperty.call(dict, key);
+
+  // Puts a part together from the longest known phrases. One unknown word and
+  // the part stays as written, so people's names and titles are never mixed up.
+  function phrases(part, dict) {
+    const words = part.split(' '), out = [];
+    for (let i = 0; i < words.length;) {
+      let size = Math.min(words.length - i, 24), found;
+      for (; size > 0 && found === undefined; size--) {
+        const raw = words.slice(i, i + size).join(' ');
+        if (has(dict, raw)) { found = dict[raw]; break; }
+        const m = raw.match(/^([("“(·–-]*)(.*?)([)"”.,:;…-]*)$/);
+        if (m[2] && m[2] !== raw && has(dict, m[2])) { found = m[1] + dict[m[2]] + m[3].replace(',', '،'); break; }
+      }
+      if (found !== undefined) { out.push(found); i += size; }
+      else if (/[A-Za-z]/.test(words[i])) return undefined;
+      else out.push(words[i++]);
+    }
+    return out.join(' ');
+  }
+
+  // "Physics · Due Sun 13 Dec": each side of a separator on its own.
+  function inParts(key, dict) {
+    if (/^← /.test(key) && has(dict, key.slice(2))) return '→ ' + dict[key.slice(2)];
+    if (!/\d|(^| )·( |$)|[()✓•]|^[—–.-]/.test(key)) return undefined;
+    let changed = false;
+    const out = key.split(/(^· |\s·\s| ·$)/).map(part => {
+      if (!/[A-Za-z]/.test(part)) return part;
+      let value = has(dict, part) ? dict[part] : undefined;
+      for (const [re, fn] of value === undefined && window.CB_AR_PATTERNS || []) {
+        const m = part.match(re);
+        if (m) { value = fn(m, s => dict[s] || phrases(s, dict) || s); break; }
+      }
+      if (value === undefined) value = phrases(part, dict);
+      if (value === undefined) return part;
+      changed = true;
+      return value;
+    }).join('');
+    return changed ? out : undefined;
+  }
+
+  function swap(node, key, read, write) {
+    const now = read();
+    if (!now) return;
+    let store = originals.get(node);
+    if (!store) originals.set(node, store = {});
+    const known = store[key];
+    // Unchanged since we last wrote it: work from the English original.
+    const english = known && known[1] === now ? known[0] : now;
+    const shown = isArabic() ? arabic(english) : english;
+    store[key] = [english, shown];
+    if (shown !== now) write(shown);
+  }
+
+  function translateElement(el) {
+    for (const a of ATTRS) {
+      if (el.hasAttribute(a)) swap(el, a, () => el.getAttribute(a), v => el.setAttribute(a, v));
+    }
+  }
+
+  function translate(root) {
+    if (root.nodeType === 3) {
+      if (root.parentElement && !root.parentElement.closest(SKIP)) {
+        swap(root, 'text', () => root.nodeValue, v => { root.nodeValue = v; });
+      }
+      return;
+    }
+    if (root.nodeType !== 1 || root.closest(SKIP)) return;
+    translateElement(root);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: n => n.nodeType === 1 && n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeType === 1) translateElement(n);
+      else swap(n, 'text', () => n.nodeValue, v => { n.nodeValue = v; });
+    }
+  }
+
+  let observer;
+  function watch() {
+    if (!translates() || observer) return;
+    observer = new MutationObserver(list => {
+      if (!isArabic()) return;
+      for (const m of list) {
+        if (m.type === 'childList') m.addedNodes.forEach(translate);
+        else if (m.type === 'characterData') translate(m.target);
+        else if (!m.target.closest(SKIP)) translateElement(m.target);
+      }
+    });
+    observer.observe(document.body, {
+      childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS
+    });
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    if (isArabic()) { translate(document.body); translateTitle(); }
+  }
+
+  function translateTitle() {
+    const title = document.querySelector('title');
+    if (title && title.firstChild) translate(title.firstChild);
+  }
+
+  // The landing page is written in Arabic; js/i18n.js holds its English by key.
+  const arabicMarkup = new Map();
+  const arabicTitle = document.title;
+  function paintKeys() {
+    const english = window.CB_LANDING_EN;
+    if (!english) return;
+    const paint = (el, key, read, write) => {
+      const id = el.dataset[key];
+      if (!arabicMarkup.has(el)) arabicMarkup.set(el, {});
+      const saved = arabicMarkup.get(el);
+      if (!(key in saved)) saved[key] = read();
+      write(isArabic() ? saved[key] : english[id] || saved[key]);
+    };
+    document.querySelectorAll('[data-i]').forEach(e =>
+      paint(e, 'i', () => e.textContent, v => { e.textContent = v; }));
+    document.querySelectorAll('[data-i-aria]').forEach(e =>
+      paint(e, 'iAria', () => e.getAttribute('aria-label'), v => e.setAttribute('aria-label', v)));
+    document.title = isArabic() ? arabicTitle : document.body.dataset.title;
+  }
+
+  // Bootstrap ships separate left-to-right and right-to-left files.
+  function matchBootstrap(lang, done) {
+    const link = document.getElementById('bootstrap-css');
+    const href = link && link.dataset[lang === 'ar' ? 'rtl' : 'ltr'];
+    if (!link || link.getAttribute('href') === href) { done(); return; }
+    const fresh = link.cloneNode();
+    fresh.setAttribute('href', href);
+    fresh.onload = () => { done(); link.remove(); };
+    fresh.onerror = () => { done(); fresh.remove(); };
+    link.after(fresh);
+  }
+
+  function setLanguage(lang) {
+    matchBootstrap(lang, () => {
+      const change = () => {
+        h.lang = lang;
+        h.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        remember('cb-lang', lang);
+        paintKeys();
+        if (translates()) { translate(document.body); translateTitle(); }
+        labelThemeButtons();
+        document.dispatchEvent(new CustomEvent('cb:lang'));
+      };
+      if (!document.startViewTransition || reduced.matches) change();
+      else document.startViewTransition(change);
+    });
+  }
+
+  /* --------------------------------------------------- navigation search */
+  function searchBox(input) {
+    const panel = input.closest('.cb-search').querySelector('.cb-search-panel');
+    const links = () => [...new Map([...document.querySelectorAll('[data-cb-nav] a[href]')]
+      .map(a => [a.getAttribute('href'), a])).values()];
+    let at = -1;
+
+    const close = () => { panel.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1; };
+    const mark = i => {
+      const rows = [...panel.querySelectorAll('a')];
+      if (!rows.length) return;
+      at = (i + rows.length) % rows.length;
+      rows.forEach((r, n) => r.setAttribute('aria-selected', String(n === at)));
+      rows[at].scrollIntoView({ block: 'nearest' });
+    };
+    const render = () => {
+      const q = input.value.trim().toLowerCase();
+      panel.replaceChildren();
+      const hits = links().filter(a => {
+        const span = a.querySelector('span');
+        const english = (originals.get(span.firstChild) || {}).text;
+        return !q || span.textContent.toLowerCase().includes(q) || (english && english[0].toLowerCase().includes(q));
+      });
+      for (const a of hits) {
+        const row = document.createElement('a');
+        row.href = a.getAttribute('href');
+        row.setAttribute('role', 'option');
+        if (a.dataset.enhanceNav) row.dataset.enhanceNav = a.dataset.enhanceNav;
+        const icon = a.querySelector('svg');
+        if (icon) row.append(icon.cloneNode(true));
+        const label = document.createElement('span');
+        label.setAttribute('data-no-tr', '');
+        label.textContent = a.querySelector('span').textContent;
+        row.append(label);
+        panel.append(row);
+      }
+      if (!hits.length) {
+        const p = document.createElement('p');
+        p.setAttribute('data-no-tr', '');
+        p.textContent = isArabic() ? 'مفيش صفحة بالاسم ده. جرّب كلمة تانية.' : 'No page with that name. Try another word.';
+        panel.append(p);
+      }
+      panel.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      if (q && hits.length) mark(0);
+    };
+
+    input.addEventListener('input', render);
+    input.addEventListener('focus', render);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { input.value = ''; close(); input.blur(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); mark(at + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(at - 1); }
+      else if (e.key === 'Enter') {
+        const row = panel.querySelectorAll('a')[Math.max(at, 0)];
+        if (row) { e.preventDefault(); row.click(); }
+      }
+    });
+    panel.addEventListener('click', e => {
+      if (e.target.closest('a')) { input.value = ''; close(); input.blur(); }
+    });
+    input.closest('.cb-search').addEventListener('focusout', e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) close();
+    });
+    // Keeps focus inside while a result is being pressed.
+    panel.addEventListener('mousedown', e => e.preventDefault());
+  }
+
+  // Blazor replaces the prerendered markup once, so attach on demand.
+  document.addEventListener('focusin', e => {
+    const input = e.target.closest && e.target.closest('[data-cb-search]');
+    if (!input || input.cbSearch) return;
+    input.cbSearch = true;
+    searchBox(input);
+    input.dispatchEvent(new Event('focus'));
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+    const input = document.querySelector('[data-cb-search]');
+    if (input && input.offsetParent) { e.preventDefault(); input.focus(); }
+  });
+
+  /* ------------------------------------------------------ top-bar drop-downs */
+  // One open at a time; a tap outside, a chosen page or Escape closes it.
+  const openDrops = () => [...document.querySelectorAll('details.cb-drop[open]')];
+  document.addEventListener('click', e => {
+    const summary = e.target.closest('details.cb-drop > summary'), chosen = e.target.closest('.cb-drop a');
+    openDrops().forEach(d => { if (chosen || !d.contains(e.target) || (summary && summary.parentElement !== d)) d.open = false; });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    openDrops().forEach(d => { d.open = false; if (d.contains(document.activeElement)) d.querySelector('summary').focus(); });
+  });
+
+  /* ---------------------------------------------------- page transitions */
+  // A short fade when the address changes. Playing it on the container keeps
+  // every component (and its state) in place.
+  let path = location.pathname;
+
+  // Sections marked data-flip move from their old place to their new one when
+  // the page's data-view changes (the parent's and teacher's sections). The old
+  // places are noted before the address changes; the page is redrawn a moment
+  // later. A section opened from a menu or a card grows out of what was clicked.
+  let flip = null, clicked = null;
+  const places = root => new Map([...root.querySelectorAll('[data-flip]')]
+    .map(e => [e.dataset.flip, e.getBoundingClientRect()]));
+  document.addEventListener('click', e => {
+    const link = e.target.closest('a[href]'), view = document.querySelector('[data-view]');
+    if (!view || !link || !link.closest('.cb-pop, .cb-tabs, .cb-today, .cb-quick-actions, .cb-spot-side')) return;
+    const menu = link.closest('.cb-pop'), dest = new URL(link.href).pathname, rects = new Map();
+    (menu ? menu.querySelectorAll('a[href]') : [link]).forEach(a => {
+      const r = a.getBoundingClientRect();
+      if (r.width) rects.set(new URL(a.href).pathname, r);
+    });
+    clicked = { dest, at: Date.now(), rects };
+    // A page that loads in full forgets everything, so the places travel with it.
+    if (link.dataset.enhanceNav === 'false') {
+      const all = [...new Map([...rects, ...places(view)])]
+        .map(([key, r]) => [key, { left: r.left, top: r.top, width: r.width, height: r.height }]);
+      try { sessionStorage.setItem('cb-flip', JSON.stringify({ dest, at: Date.now(), all })); } catch (x) { /* private mode */ }
+    }
+  }, true);
+  addEventListener('DOMContentLoaded', () => {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem('cb-flip')); sessionStorage.removeItem('cb-flip'); } catch (x) { /* nothing saved */ }
+    if (saved && !reduced.matches && saved.dest === location.pathname && Date.now() - saved.at < 6000)
+      requestAnimationFrame(() => slide(document, new Map(saved.all)));
+  });
+
+  function noteSections(dest) {
+    const view = document.querySelector('[data-view]');
+    if (!view || reduced.matches) return;
+    if (flip) flip.stop();
+    const from = places(view);
+    if (clicked && clicked.dest === dest && Date.now() - clicked.at < 1500)
+      clicked.rects.forEach((r, key) => { if (!from.has(key)) from.set(key, r); });
+    // Whether something will slide; if not, the page fades as usual.
+    const last = dest.split('/').pop();
+    const animates = from.has(dest) || from.has(last) || (last === 'dashboard' && dest.startsWith('/parent/'));
+    const old = view.dataset.view;
+    const watcher = new MutationObserver(() => {
+      const next = document.querySelector('[data-view]');
+      if (next && next.dataset.view === old) return;
+      flip.stop();
+      if (next) slide(next, from);
+    });
+    const timer = setTimeout(() => flip && flip.stop(), 4000);
+    flip = { animates, stop() { watcher.disconnect(); clearTimeout(timer); flip = null; } };
+    watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-view'] });
+  }
+  function slide(view, from) {
+    view.querySelectorAll('[data-flip]').forEach(e => {
+      const a = from.get(e.dataset.flip), b = e.getBoundingClientRect();
+      if (!a || !b.width || !b.height) return;
+      const move = `translate(${a.left - b.left}px, ${a.top - b.top}px)`;
+      // A section that opens up is uncovered, so its text is never stretched;
+      // one that shrinks is scaled down into its new place.
+      const frames = b.width * b.height > a.width * a.height
+        ? [{ transform: move, clipPath: `inset(0 ${Math.max(0, b.width - a.width)}px ${Math.max(0, b.height - a.height)}px 0 round 14px)` },
+           { transform: 'none', clipPath: 'inset(0 0 0 0 round 14px)' }]
+        : [{ transformOrigin: '0 0', transform: `${move} scale(${a.width / b.width}, ${a.height / b.height})` },
+           { transformOrigin: '0 0', transform: 'none' }];
+      e.animate(frames, { duration: 520, easing: EASE });
+    });
+  }
+
+  function pageChanged() {
+    if (location.pathname === path) return;
+    path = location.pathname;
+    const main = document.getElementById('main-content');
+    const body = document.querySelector('.is-spot .cb-spot-body');
+    if (body) body.scrollTop = 0;
+    // The sliding sections are the transition; fading the page would hide them.
+    if (!main || reduced.matches || (flip && flip.animates)) return;
+    main.getAnimations().forEach(a => { if (a.id === 'cb-page') a.cancel(); });
+    main.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { id: 'cb-page', duration: 320, easing: EASE });
+  }
+  for (const name of ['pushState', 'replaceState']) {
+    const original = history[name];
+    history[name] = function (state, title, url) {
+      const dest = url ? new URL(url, location.href).pathname : location.pathname;
+      if (dest !== location.pathname) noteSections(dest);
+      const r = original.apply(this, arguments); queueMicrotask(pageChanged); return r;
+    };
+  }
+  addEventListener('popstate', () => { if (location.pathname !== path) noteSections(location.pathname); queueMicrotask(pageChanged); });
+
+  // Opening or closing a block moves everything after it. The page is laid out
+  // once and those elements then slide from where they were, so nothing is
+  // measured again during the motion. Calling it mid-way continues smoothly.
+  function shift(elements, change, after) {
+    const before = elements.map(e => e.getBoundingClientRect().top);
+    change();
+    if (reduced.matches) { if (after) after(0); return; }
+    elements.forEach(e => e.getAnimations().forEach(a => { if (a.id === 'cb-shift') a.cancel(); }));
+    const deltas = elements.map((e, i) => before[i] - e.getBoundingClientRect().top);
+    elements.forEach((e, i) => {
+      // Nothing to show for parts that stay out of sight.
+      if (Math.abs(deltas[i]) < 1 || Math.min(before[i], before[i] - deltas[i]) > innerHeight) return;
+      e.animate([{ transform: `translateY(${deltas[i]}px)` }, { transform: 'none' }],
+        { id: 'cb-shift', duration: 420, easing: EASE });
+    });
+    if (after) after(Math.max(0, ...deltas));
+  }
+
+  /* ------------------------------------------------------------- dialogs */
+  function confirmDialog(message, okText) {
+    return new Promise(resolve => {
+      const d = document.createElement('dialog');
+      d.className = 'cb-dialog';
+      d.setAttribute('data-no-tr', '');
+      const p = document.createElement('p');
+      p.id = 'cb-dialog-text';
+      p.textContent = isArabic() ? arabic(message) : message;
+      d.setAttribute('aria-labelledby', p.id);
+      const row = document.createElement('div');
+      const button = (text, cls, value) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn ' + cls; b.textContent = text;
+        b.addEventListener('click', () => d.close(value));
+        row.append(b);
+        return b;
+      };
+      const cancel = button(isArabic() ? 'رجوع' : 'Cancel', 'btn-outline-secondary', '');
+      button(okText || (isArabic() ? 'تأكيد' : 'Confirm'), 'btn-primary', 'yes');
+      d.append(p, row);
+      d.addEventListener('close', () => { d.remove(); resolve(d.returnValue === 'yes'); });
+      d.addEventListener('click', e => { if (e.target === d) d.close(''); });
+      document.body.append(d);
+      d.showModal();
+      cancel.focus();
+    });
+  }
+
+  /* ------------------------------------------------------------ sign out */
+  // Asks over the current page. Without JavaScript the link still opens
+  // /account/logout, which asks the same question.
+  async function signOut() {
+    const ok = isArabic() ? 'تسجيل الخروج' : 'Sign out';
+    if (!await confirmDialog(isArabic() ? 'هل تريد تسجيل الخروج؟' : 'Are you sure you want to sign out?', ok)) return;
+    try {
+      // That page carries the antiforgery token the sign-out post needs.
+      const response = await fetch('/account/logout', { credentials: 'same-origin' });
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const token = page.querySelector('input[name="__RequestVerificationToken"]');
+      const form = document.createElement('form');
+      form.method = 'post';
+      form.action = '/account/logout';
+      form.hidden = true;
+      form.append(document.importNode(token, true));
+      document.body.append(form);
+      form.submit();
+    } catch {
+      location.assign('/account/logout');
+    }
+  }
+  // Capture phase, so Blazor's own link handling never sees the click.
+  document.addEventListener('click', e => {
+    const link = e.target.closest('a[href="/account/logout"]');
+    if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    link.closest('details')?.removeAttribute('open');
+    signOut();
+  }, true);
+
+  /* -------------------------------------------------------------- wiring */
+  document.addEventListener('click', e => {
+    const theme = e.target.closest('.theme-btn');
+    if (theme) { toggleTheme(theme); return; }
+    if (e.target.closest('.lang')) { setLanguage(isArabic() ? 'en' : 'ar'); return; }
+    // Menus built with <details> close when you press elsewhere.
+    document.querySelectorAll('details.cb-account-menu[open]').forEach(d => {
+      if (!d.contains(e.target)) d.removeAttribute('open');
+    });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('details.cb-account-menu[open]').forEach(d => {
+      d.removeAttribute('open');
+      d.querySelector('summary').focus();
+    });
+  });
+  // Only the sign-in pages animate between documents (register.css).
+  addEventListener('pageswap', e => {
+    const to = e.activation && e.activation.entry && e.activation.entry.url;
+    if (e.viewTransition && !(to && /^\/account\/(login|register)/.test(new URL(to).pathname))) {
+      e.viewTransition.ready.catch(() => {});
+      e.viewTransition.skipTransition();
+    }
+  });
+  // iOS only shows :active styles when a touch listener exists.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+
+  new MutationObserver(labelThemeButtons).observe(document.documentElement, { childList: true, subtree: true });
+
+  window.CB = { confirm: confirmDialog, shift, reduced: () => reduced.matches, EASE };
+  // Loaded at the end of <body>, so the page above is already there.
+  labelThemeButtons();
+  watch();
+  if (!isArabic()) paintKeys();
+})();

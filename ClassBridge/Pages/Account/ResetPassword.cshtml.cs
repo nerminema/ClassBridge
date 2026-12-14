@@ -74,6 +74,10 @@ public sealed class ResetPasswordModel(UserManager<ApplicationUser> users) : Pag
                 await users.UpdateAsync(user);
             }
 
+            // They chose this password themselves, so it is no longer temporary.
+            await users.RemoveClaimAsync(user,
+                new System.Security.Claims.Claim(ClassBridge.Services.StaffClaims.TempPassword, "1"));
+
             Done = true;
             return Page();
         }
