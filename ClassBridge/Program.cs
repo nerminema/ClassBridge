@@ -118,6 +118,7 @@ builder.Services.AddScoped<ParentService>();
 builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
+builder.Services.AddScoped<SiteSearchService>();
 builder.Services.AddScoped<ReferralService>();
 builder.Services.AddScoped<IReferralGateway, ServerReferralGateway>();
 builder.Services.AddScoped<AssignmentService>();

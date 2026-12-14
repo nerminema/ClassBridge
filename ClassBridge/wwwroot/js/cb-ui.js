@@ -244,7 +244,55 @@
       .map(a => [a.getAttribute('href'), a])).values()];
     let at = -1;
 
-    const close = () => { panel.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1; };
+    // People, groups and lessons come from the server, a moment after typing.
+    let found = { q: '', hits: [], done: false }, timer, asked;
+    const KINDS = {
+      user: { en: 'People', ar: 'الأشخاص', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8' },
+      group: { en: 'Groups', ar: 'المجموعات', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
+      lesson: { en: 'Lessons', ar: 'الدروس', icon: 'M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z' }
+    };
+    const ROLES = { Student: 'طالب', Parent: 'ولي أمر', Assistant: 'مساعد' };
+    const make = (tag, text, cls) => {
+      const el = document.createElement(tag);
+      el.setAttribute('data-no-tr', '');
+      if (cls) el.className = cls;
+      if (text) el.textContent = text;
+      return el;
+    };
+    const drawn = (d) => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'path');
+      for (const [k, v] of Object.entries({ width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        'aria-hidden': 'true' })) svg.setAttribute(k, v);
+      line.setAttribute('d', d);
+      svg.append(line);
+      return svg;
+    };
+    const ask = q => {
+      clearTimeout(timer);
+      if (asked) asked.abort();
+      if (q.length < 2 || found.q === q) return;
+      found = { q, hits: [], done: false };
+      timer = setTimeout(async () => {
+        asked = new AbortController();
+        try {
+          const reply = await fetch('/api/search?q=' + encodeURIComponent(q),
+            { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: asked.signal });
+          found = { q, hits: reply.ok ? await reply.json() : [], done: true };
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+          found = { q, hits: [], done: true };
+        }
+        if (!panel.hidden && input.value.trim() === q) render();
+      }, 220);
+    };
+
+    // Closing forgets the answer, so reopening shows what is there now.
+    const close = () => {
+      panel.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1;
+      found = { q: '', hits: [], done: false };
+    };
     const mark = i => {
       const rows = [...panel.querySelectorAll('a')];
       if (!rows.length) return;
@@ -273,15 +321,36 @@
         row.append(label);
         panel.append(row);
       }
-      if (!hits.length) {
-        const p = document.createElement('p');
-        p.setAttribute('data-no-tr', '');
-        p.textContent = isArabic() ? 'مفيش صفحة بالاسم ده. جرّب كلمة تانية.' : 'No page with that name. Try another word.';
-        panel.append(p);
+      const typed = input.value.trim();
+      ask(typed);
+      const mine = found.q === typed && typed.length >= 2 ? found : null;
+      const lang = isArabic() ? 'ar' : 'en';
+      if (mine) {
+        for (const [kind, group] of Object.entries(KINDS)) {
+          const list = mine.hits.filter(h => h.kind === kind);
+          if (!list.length) continue;
+          panel.append(make('h2', group[lang], 'cb-search-head'));
+          for (const hit of list) {
+            const row = make('a');
+            row.href = hit.url;
+            row.setAttribute('role', 'option');
+            const label = make('span', hit.title);
+            const note = isArabic() && Object.hasOwn(ROLES, hit.note || '') ? ROLES[hit.note] : hit.note;
+            if (note) label.append(make('small', note));
+            row.append(drawn(group.icon), label);
+            panel.append(row);
+          }
+        }
+      }
+      if (!panel.querySelector('a')) {
+        // Say nothing is there only once the server has answered too.
+        panel.append(make('p', mine && !mine.done
+          ? (isArabic() ? 'بندوّر…' : 'Searching…')
+          : (isArabic() ? 'مفيش نتايج. جرّب كلمة تانية.' : 'Nothing found. Try another word.')));
       }
       panel.hidden = false;
       input.setAttribute('aria-expanded', 'true');
-      if (q && hits.length) mark(0);
+      if (q && panel.querySelector('a')) mark(0);
     };
 
     input.addEventListener('input', render);
