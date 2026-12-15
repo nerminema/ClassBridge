@@ -11,7 +11,7 @@ using Microsoft.Net.Http.Headers;
 namespace ClassBridge.Controllers;
 
 [ApiController]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 public sealed class MaterialsController : ControllerBase
 {
     private readonly MaterialService _materials;

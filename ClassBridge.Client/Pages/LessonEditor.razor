@@ -6,7 +6,7 @@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject ILessonGateway LessonGateway
 @inject ISessionGateway SessionGateway
@@ -238,7 +238,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _loadError = "Sign in with an authorized Teacher account.";
+            _loadError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -364,7 +364,7 @@ else
             {
                 ValidationException => exception.Message,
                 UnauthorizedAccessException =>
-                    "Sign in with an authorized Teacher account.",
+                    "Only the teacher, or an assistant of its group, can open this.",
                 KeyNotFoundException => "Lesson not found.",
                 _ => "Unable to save the lesson. Please try again."
             };

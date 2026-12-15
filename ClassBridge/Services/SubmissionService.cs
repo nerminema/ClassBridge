@@ -30,7 +30,7 @@ public sealed class SubmissionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, assignmentId);
 
         var file = await context.HomeworkSubmissionFiles
             .AsNoTracking()
@@ -65,7 +65,7 @@ public sealed class SubmissionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, assignmentId);
 
         var assignment = await context.Assignments
             .AsNoTracking()
@@ -151,7 +151,7 @@ public sealed class SubmissionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, assignmentId);
 
         var assignment = await context.Assignments
             .AsNoTracking()
@@ -194,7 +194,7 @@ public sealed class SubmissionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, assignmentId);
 
         Validator.ValidateObject(
             request,
@@ -312,34 +312,10 @@ public sealed class SubmissionService
         };
     }
 
+    // The teacher, or an assistant of the assignment's group.
     private static async Task<int> GetWorkspaceIdAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as StudentService: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
-    }
+        ClaimsPrincipal user,
+        int assignmentId) =>
+        (await StaffAccess.ForAssignmentAsync(context, user, assignmentId)).WorkspaceId;
 }

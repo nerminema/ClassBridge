@@ -7,6 +7,10 @@ public static class AppRoles
     public const string Student = "Student";
     public const string Parent = "Parent";
 
+    // For [Authorize(Roles = ...)] on teaching work assistants share with
+    // the teacher. The services still limit assistants to their groups.
+    public const string Staff = Teacher + "," + Assistant;
+
     // Platform administrator: manages every workspace, user and payment.
     public const string Admin = "Admin";
 

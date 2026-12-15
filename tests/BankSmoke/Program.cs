@@ -268,6 +268,28 @@ Check(Closed(QuizMarking.AutoAtClose, statesModel, "صلب و سائل") is { St
 Check(Closed(QuizMarking.AutoOnSubmit, statesModel, "صلب و سائل و غاز") is { Status: AttemptStatus.Graded, Score: 3, PublishedAtUtc: not null }, "Automatic: published on submit");
 Check(Closed(QuizMarking.AutoOnSubmit, "", "anything") is { Status: AttemptStatus.Graded, Score: 0 }, "Automatic: nothing to compare gets zero");
 
+// Re-marking submitted attempts with the current rules.
+QuizAttempt Old(params (int Question, string Text, decimal? Points)[] answers)
+{
+    var attempt = new QuizAttempt { Status = AttemptStatus.Graded, MaxScore = 3, Score = answers.Sum(a => a.Points ?? 0) };
+    foreach (var (question, text, points) in answers)
+        attempt.Answers.Add(new QuizAttemptAnswer { QuestionId = question, PointsAwarded = points,
+            AnswerJson = JsonSerializer.Serialize(new QuizAnswerData { Text = text }, JsonSerializerOptions.Web) });
+    return attempt;
+}
+var cycle = new QuizQuestion { Id = 1, Type = QuestionType.Written, Text = "اشرح دورة الماء", Points = 1, ModelAnswer = "include: يتبخر\ninclude: مطر\ninclude: يتكثف" };
+var essay = new QuizQuestion { Id = 2, Type = QuestionType.Written, Text = "Discuss.", Points = 2, ModelAnswer = "Any good essay" };
+var graded = Old((1, cycleAnswer, 0m), (2, "my essay", 1.5m));
+Check(QuizRemarkService.Remark(graded, [cycle, essay], QuizMarking.Teacher, DateTime.UtcNow) && graded.Score == 2.5m && graded.Status == AttemptStatus.Graded,
+    "Re-mark raises the include question and keeps the teacher's essay mark: " + graded.Score);
+Check(!QuizRemarkService.Remark(graded, [cycle, essay], QuizMarking.Teacher, DateTime.UtcNow), "Re-marking again changes nothing");
+var waitingAttempt = Old((1, cycleAnswer, 0m), (2, "my essay", null));
+waitingAttempt.Status = AttemptStatus.AwaitingMarking; waitingAttempt.Score = null;
+QuizRemarkService.Remark(waitingAttempt, [cycle, essay], QuizMarking.Teacher, DateTime.UtcNow);
+Check(waitingAttempt is { Status: AttemptStatus.AwaitingMarking, Score: null } && waitingAttempt.Answers[0].PointsAwarded == 1, "An unmarked essay keeps the attempt waiting");
+QuizRemarkService.Remark(waitingAttempt, [cycle, essay], QuizMarking.AutoOnSubmit, DateTime.UtcNow);
+Check(waitingAttempt is { Status: AttemptStatus.Graded, PublishedAtUtc: not null }, "On an automatic quiz the essay is marked too, and published");
+
 // The editor's include fields: split from the answer and put back.
 var split = IncludeLines.Split("Plants use light.\r\nINCLUDE: *sunlight*\r\ninclude: food\r\ninclude:\r\nSecond line");
 Check(split.Text == "Plants use light.\nSecond line" && split.Terms.SequenceEqual(new[] { "sunlight", "food" }), "Include lines split out");
@@ -437,6 +459,62 @@ Check(missed.Count == 6 && missed[0] is { WrongCount: 3, AnswerCount: 4, QuizCou
     "Most missed question, over two quizzes, with its lesson: " + JsonSerializer.Serialize(missed));
 Check((await quizzes.GetMostMissedAsync(stranger, 5)).Count == 0, "Another teacher sees nothing");
 await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(1)), "Locked after the first attempt");
+
+// ---- assistants work on their own groups only ----
+var helperId = "helper-" + run;
+db.Users.Add(new ApplicationUser { Id = helperId, UserName = helperId, FullName = "Helper" });
+Group NewGroup(string name) => new() { Workspace = school, Name = name, OwnerUserId = "bank-a-" + run, JoinToken = name + run };
+var mine = NewGroup("Mine");
+var theirs = NewGroup("Theirs");
+db.AddRange(mine, theirs);
+db.GroupMembers.Add(new GroupMember { Group = mine, UserId = helperId, Role = GroupRole.Assistant });
+var mineQuiz = NewQuiz("Mine quiz");
+mineQuiz.Group = mine;
+var theirQuiz = NewQuiz("Their quiz");
+theirQuiz.Group = theirs;
+var mineLesson = new Lesson { Workspace = school, Group = mine, Title = "Mine lesson" };
+var theirLesson = new Lesson { Workspace = school, Group = theirs, Title = "Their lesson" };
+var theirWork = new Assignment { Workspace = school, Group = theirs, Title = "Their homework", DueAtUtc = DateTime.UtcNow.AddDays(3), MaxScore = 10 };
+db.AddRange(mineQuiz, theirQuiz, mineLesson, theirLesson, theirWork);
+await db.SaveChangesAsync();
+
+var helper = Account(helperId, "Assistant");
+var quizEdit = new QuizService(factory);
+var listed = (await quizEdit.GetQuizzesAsync(helper, null, null)).Items.Select(q => q.Title).ToList();
+Check(listed.SequenceEqual(["Mine quiz"]), "An assistant lists only their group's quizzes: " + string.Join(",", listed));
+Check((await quizEdit.GetQuizzesAsync(teacher, null, null)).TotalCount >= 4, "The teacher still lists every quiz");
+Check(await quizEdit.GetQuizAsync(helper, theirQuiz.Id) is null, "Another group's quiz is not found");
+SaveQuizRequest QuizFor(int? group) => new() { Title = "New", GroupId = group, DurationMinutes = 20 };
+Check((await quizEdit.CreateQuizAsync(helper, QuizFor(mine.Id))).GroupId == mine.Id, "An assistant creates a quiz for their group");
+await Refused<ValidationException>(() => quizEdit.CreateQuizAsync(helper, QuizFor(theirs.Id)), "Not for another group");
+await Refused<ValidationException>(() => quizEdit.CreateQuizAsync(helper, QuizFor(null)), "Not for the whole workspace");
+await Refused<ValidationException>(() => quizEdit.UpdateQuizAsync(helper, mineQuiz.Id, QuizFor(theirs.Id)), "Cannot move a quiz to another group");
+Check(await quizzes.GetQuestionsAsync(helper, mineQuiz.Id) is not null, "An assistant opens their quiz's questions");
+await Refused<UnauthorizedAccessException>(() => quizzes.GetQuestionsAsync(helper, theirQuiz.Id), "Not another group's questions");
+await Refused<UnauthorizedAccessException>(() => new QuizRemarkService(factory).RemarkAsync(helper, theirQuiz.Id, false), "Nor re-mark it");
+Check(await new QuizRemarkService(factory).RemarkAsync(helper, mineQuiz.Id, false) is { Applied: false }, "An assistant checks their quiz's marks");
+Check((await quizzes.GetBankLessonsAsync(helper, mineQuiz.Id)).All(l => l.GroupId == mine.Id), "Bank questions only from their groups' lessons");
+Check(await bank.GetBankAsync(helper, mineLesson.Id, null) is not null, "An assistant opens their lesson's bank");
+await Refused<UnauthorizedAccessException>(() => bank.GetBankAsync(helper, theirLesson.Id, null), "Not another group's bank");
+
+var lessonsService = new LessonService(factory, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<LessonService>.Instance);
+var priced = await lessonsService.CreateLessonAsync(helper, new SaveLessonRequest { GroupId = mine.Id, Title = "Paid extra", PriceEgp = 50 });
+Check(priced.PriceEgp == 50, "An assistant creates a lesson and sets its price");
+await Refused<ValidationException>(() => lessonsService.CreateLessonAsync(helper, new SaveLessonRequest { GroupId = theirs.Id, Title = "No" }), "Not in another group");
+Check(await lessonsService.UpdateLessonAsync(helper, theirLesson.Id, new SaveLessonRequest { GroupId = theirs.Id, Title = "Changed" }) is null, "Nor edit its lessons");
+Check((await lessonsService.GetLessonsAsync(helper, null, null)).Items.All(l => l.GroupId == mine.Id), "Lessons list: only their groups");
+
+var homework = new AssignmentService(null!, factory);
+var made = await homework.CreateAssignmentAsync(helper, new SaveAssignmentRequest { GroupId = mine.Id, Title = "Read", DueAtUtc = DateTime.UtcNow.AddDays(2) });
+Check(made.GroupId == mine.Id, "An assistant creates homework for their group");
+Check((await homework.GetAssignmentsAsync(helper, null)).Items.All(a => a.GroupId == mine.Id), "Homework list: only their groups");
+Check(await homework.GetAssignmentAsync(helper, theirWork.Id) is null, "Another group's homework is not found");
+await Refused<UnauthorizedAccessException>(() => new SubmissionService(factory, null!).GetSubmissionsAsync(helper, theirWork.Id), "Nor its submissions");
+Check(await new SubmissionService(factory, null!).GetSubmissionsAsync(helper, made.Id) is not null, "An assistant reviews their homework's submissions");
+
+db.Users.Add(new ApplicationUser { Id = "idle-" + run, UserName = "idle-" + run });
+await db.SaveChangesAsync();
+await Refused<UnauthorizedAccessException>(() => quizEdit.GetQuizzesAsync(Account("idle-" + run, "Assistant"), null, null), "An assistant of no group gets nothing");
 
 Console.WriteLine($"{passes} passed, {failures} failed");
 Environment.ExitCode = failures == 0 ? 0 : 1;

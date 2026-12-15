@@ -99,7 +99,7 @@ public sealed class QuestionBankImportService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         if (!await LessonExistsAsync(context, workspaceId, lessonId))
         {
@@ -210,7 +210,7 @@ public sealed class QuestionBankImportService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         if (string.IsNullOrWhiteSpace(request.Text))
         {
@@ -778,36 +778,12 @@ public sealed class QuestionBankImportService
         return text.Length <= 120 ? text : text[..120] + "...";
     }
 
+    // The teacher, or an assistant of the lesson's group.
     private static async Task<int> GetWorkspaceIdAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as the other services: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
-    }
+        ClaimsPrincipal user,
+        int lessonId) =>
+        (await StaffAccess.ForLessonAsync(context, user, lessonId)).WorkspaceId;
 
     private sealed class Columns
     {

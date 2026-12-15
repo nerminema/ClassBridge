@@ -46,13 +46,17 @@ public sealed class AssignmentService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         var query = context.Assignments
             .AsNoTracking()
             .Where(assignment =>
                 assignment.WorkspaceId == workspaceId &&
-                !assignment.IsArchived);
+                !assignment.IsArchived &&
+                (all || groups.Contains(assignment.GroupId ?? 0)));
 
         if (groupId is > 0)
         {
@@ -103,17 +107,19 @@ public sealed class AssignmentService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
 
         var assignment = await context.Assignments
             .AsNoTracking()
             .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
-                item.WorkspaceId == workspaceId &&
+                item.WorkspaceId == scope.WorkspaceId &&
                 !item.IsArchived);
 
-        return assignment is null ? null : ToDetails(assignment);
+        return assignment is null || !scope.Covers(assignment.GroupId)
+            ? null
+            : ToDetails(assignment);
     }
 
     public async Task<AssignmentDetails> CreateAssignmentAsync(
@@ -125,9 +131,11 @@ public sealed class AssignmentService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         Validate(request);
+        scope.EnsureCovers(NormalizeGroupId(request.GroupId));
         EnsureDueInFuture(request.DueAtUtc);
 
         await GroupAccess.EnsureGroupAsync(
@@ -160,7 +168,8 @@ public sealed class AssignmentService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         Validate(request);
 
@@ -170,10 +179,12 @@ public sealed class AssignmentService
                 item.WorkspaceId == workspaceId &&
                 !item.IsArchived);
 
-        if (assignment is null)
+        if (assignment is null || !scope.Covers(assignment.GroupId))
         {
             return null;
         }
+
+        scope.EnsureCovers(NormalizeGroupId(request.GroupId));
 
         // An old assignment can be edited without moving its date, but a
         // new or changed date, or publishing a draft, needs a future date.
@@ -216,6 +227,13 @@ public sealed class AssignmentService
         if (!match.Success) throw new ValidationException("Paste the Google Forms editor URL ending in /edit.");
         var id = match.Groups[1].Value;
         var owner = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+        // An assistant editing the homework keeps the form the teacher
+        // linked; it stays read through the teacher's Google account.
+        if (id == assignment.GoogleFormId && assignment.GoogleTeacherId is { } linkedBy && linkedBy != owner)
+        {
+            return;
+        }
         FormsReader.Form form;
         try
         {
@@ -303,36 +321,5 @@ public sealed class AssignmentService
             LatePenaltyPercent = assignment.LatePenaltyPercent,
             IsPublished = assignment.IsPublished
         };
-    }
-
-    private static async Task<int> GetWorkspaceIdAsync(
-        ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as StudentService: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
     }
 }

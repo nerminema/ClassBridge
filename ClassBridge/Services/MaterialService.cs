@@ -58,7 +58,7 @@ public sealed class MaterialService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         var lessonExists = await context.Lessons
             .AnyAsync(lesson =>
@@ -150,7 +150,7 @@ public sealed class MaterialService
         await using var context =
             await _contextFactory.CreateDbContextAsync(cancellationToken);
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         var lessonExists = await context.Lessons
             .AnyAsync(
@@ -235,7 +235,7 @@ public sealed class MaterialService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdForMaterialAsync(context, user, id);
 
         var material = await context.LessonMaterials
             .FirstOrDefaultAsync(item =>
@@ -273,7 +273,7 @@ public sealed class MaterialService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdForMaterialAsync(context, user, id);
 
         var material = await context.LessonMaterials
             .FirstOrDefaultAsync(item =>
@@ -305,7 +305,7 @@ public sealed class MaterialService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdForMaterialAsync(context, user, id);
 
         var material = await context.LessonMaterials
             .AsNoTracking()
@@ -415,35 +415,34 @@ public sealed class MaterialService
         };
     }
 
-    // Same rule as the other services: only the teacher who owns the
-    // workspace. Replace with a shared helper once Sherif defines
-    // memberships for assistants.
+    // The teacher, or an assistant of the lesson's group.
     private static async Task<int> GetWorkspaceIdAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        ClaimsPrincipal user,
+        int lessonId) =>
+        (await StaffAccess.ForLessonAsync(context, user, lessonId)).WorkspaceId;
 
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
+    // The same check, starting from a material.
+    private static async Task<int> GetWorkspaceIdForMaterialAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal user,
+        int materialId)
+    {
+        var scope = await StaffAccess.ResolveAsync(context, user);
+
+        if (!scope.IsOwner)
         {
-            throw new UnauthorizedAccessException();
+            var material = await context.LessonMaterials
+                .Where(item => item.Id == materialId && item.WorkspaceId == scope.WorkspaceId)
+                .Select(item => new { item.Lesson.GroupId })
+                .FirstOrDefaultAsync();
+
+            if (material is not null && !scope.Covers(material.GroupId))
+            {
+                throw new UnauthorizedAccessException();
+            }
         }
 
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
+        return scope.WorkspaceId;
     }
 }

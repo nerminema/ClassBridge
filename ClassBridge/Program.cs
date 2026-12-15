@@ -133,6 +133,7 @@ builder.Services.AddScoped<IQuizGateway, ServerQuizGateway>();
 builder.Services.AddScoped<QuizQuestionService>();
 builder.Services.AddScoped<IQuizQuestionGateway, ServerQuizQuestionGateway>();
 builder.Services.AddScoped<QuizAttemptService>();
+builder.Services.AddScoped<QuizRemarkService>();
 builder.Services.AddScoped<IQuizAttemptGateway, ServerQuizAttemptGateway>();
 builder.Services.AddScoped<QuestionBankService>();
 builder.Services.AddScoped<IQuestionBankGateway, ServerQuestionBankGateway>();

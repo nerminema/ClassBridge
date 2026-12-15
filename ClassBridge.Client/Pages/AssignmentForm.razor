@@ -5,9 +5,10 @@
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IAssignmentGateway AssignmentGateway
 @inject NavigationManager Navigation
@@ -53,10 +54,21 @@ else
 
         <div class="mb-3">
             <label for="group" class="form-label">Group</label>
-            <GroupPicker InputId="group"
-                         EmptyLabel="All students in my workspace"
-                         Value="_model.GroupId"
-                         ValueChanged="@((int? value) => _model.GroupId = value)" />
+            @* Only the teacher makes work for the whole workspace. *@
+            <AuthorizeView Roles="Teacher" Context="auth">
+                <Authorized>
+                    <GroupPicker InputId="group"
+                                 EmptyLabel="All students in my workspace"
+                                 Value="_model.GroupId"
+                                 ValueChanged="@((int? value) => _model.GroupId = value)" />
+                </Authorized>
+                <NotAuthorized>
+                    <GroupPicker InputId="group"
+                                 ShowCreateHint="false"
+                                 Value="_model.GroupId"
+                                 ValueChanged="@((int? value) => _model.GroupId = value)" />
+                </NotAuthorized>
+            </AuthorizeView>
             <div class="form-text">
                 Only the group's students are expected to submit it.
             </div>
@@ -75,15 +87,29 @@ else
         </div>
 
         <div class="mb-3">
-            <label for="editorUrl" class="form-label">Google Forms · Automatic sync</label>
-            <input id="editorUrl" class="form-control" type="url" maxlength="2048"
-                   placeholder="https://docs.google.com/forms/d/.../edit"
-                   @bind="_model.GoogleEditorUrl" @bind:event="oninput" />
-            <div class="form-text">
-                <a href="/settings/google-forms" target="_blank" rel="noopener" data-enhance-nav="false">Connect with Google</a>
-                once, then paste the editor link. Students receive only the responder link.
-                Use verified emails and publish the form before sharing.
-            </div>
+            @* Automatic sync reads the form through the teacher's own Google
+               account, so only the teacher links one. *@
+            <AuthorizeView Roles="Teacher" Context="auth">
+                <Authorized>
+                    <label for="editorUrl" class="form-label">Google Forms · Automatic sync</label>
+                    <input id="editorUrl" class="form-control" type="url" maxlength="2048"
+                           placeholder="https://docs.google.com/forms/d/.../edit"
+                           @bind="_model.GoogleEditorUrl" @bind:event="oninput" />
+                    <div class="form-text">
+                        <a href="/settings/google-forms" target="_blank" rel="noopener" data-enhance-nav="false">Connect with Google</a>
+                        once, then paste the editor link. Students receive only the responder link.
+                        Use verified emails and publish the form before sharing.
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    @if (!string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
+                    {
+                        <div class="form-text">
+                            The teacher linked a Google Form for automatic sync. It stays linked.
+                        </div>
+                    }
+                </NotAuthorized>
+            </AuthorizeView>
             @if (string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
             {
                 <label for="formUrl" class="form-label mt-3">Responder link only (optional)</label>
@@ -255,7 +281,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -324,7 +350,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

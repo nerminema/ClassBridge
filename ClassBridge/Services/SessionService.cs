@@ -41,7 +41,11 @@ public sealed class SessionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        // Reading is open to assistants too, for their own groups only.
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         var query = context.ClassSessions
             .AsNoTracking()
@@ -49,7 +53,8 @@ public sealed class SessionService
             .Where(session =>
                 session.WorkspaceId == workspaceId &&
                 session.StartsAtUtc >= fromUtc &&
-                session.StartsAtUtc < toUtc);
+                session.StartsAtUtc < toUtc &&
+                (all || groups.Contains(session.GroupId ?? 0)));
 
         if (groupId is > 0)
         {

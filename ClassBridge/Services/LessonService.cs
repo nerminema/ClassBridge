@@ -47,13 +47,17 @@ public sealed class LessonService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         var query = context.Lessons
             .AsNoTracking()
             .Where(lesson =>
                 lesson.WorkspaceId == workspaceId &&
-                !lesson.IsArchived);
+                !lesson.IsArchived &&
+                (all || groups.Contains(lesson.GroupId ?? 0)));
 
         if (groupId is > 0)
         {
@@ -92,9 +96,10 @@ public sealed class LessonService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var item = await FindItemAsync(context, scope.WorkspaceId, id);
 
-        return await FindItemAsync(context, workspaceId, id);
+        return item is null || !scope.Covers(item.GroupId) ? null : item;
     }
 
     public async Task<LessonListItem> CreateLessonAsync(
@@ -106,8 +111,11 @@ public sealed class LessonService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
+        // Assistants make lessons, and set their price, for their own groups.
+        scope.EnsureCovers(input.GroupId);
         await GroupAccess.EnsureGroupAsync(context, workspaceId, input.GroupId);
         await ValidateSessionAsync(context, workspaceId, input);
 
@@ -186,7 +194,8 @@ public sealed class LessonService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         var lesson = await context.Lessons
             .FirstOrDefaultAsync(item =>
@@ -194,10 +203,12 @@ public sealed class LessonService
                 item.WorkspaceId == workspaceId &&
                 !item.IsArchived);
 
-        if (lesson is null)
+        if (lesson is null || !scope.Covers(lesson.GroupId))
         {
             return null;
         }
+
+        scope.EnsureCovers(input.GroupId);
 
         // An unchanged group may stay even if it was archived since.
         if (lesson.GroupId != input.GroupId)
@@ -353,37 +364,5 @@ public sealed class LessonService
         return string.IsNullOrWhiteSpace(value)
             ? null
             : value.Trim();
-    }
-
-    // Same rule as StudentService: only the teacher who owns the
-    // workspace. Replace with a shared helper once Sherif defines
-    // memberships for assistants.
-    private static async Task<int> GetWorkspaceIdAsync(
-        ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
     }
 }

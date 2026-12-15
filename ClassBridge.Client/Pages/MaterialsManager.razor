@@ -7,7 +7,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using System.Text.Json
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 @implements IAsyncDisposable
 
 @inject ILessonGateway LessonGateway
@@ -268,7 +268,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _loadError = "Sign in with an authorized Teacher account.";
+            _loadError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (KeyNotFoundException)
         {
@@ -377,7 +377,7 @@ else
                     break;
 
                 case 401 or 403:
-                    _error = "Sign in with an authorized Teacher account.";
+                    _error = "Only the teacher, or an assistant of its group, can open this.";
                     break;
 
                 case 404:
@@ -555,7 +555,7 @@ else
         {
             ValidationException => exception.Message,
             UnauthorizedAccessException =>
-                "Sign in with an authorized Teacher account.",
+                "Only the teacher, or an assistant of its group, can open this.",
             KeyNotFoundException => "The item was not found.",
             _ => fallback + " Please try again."
         };

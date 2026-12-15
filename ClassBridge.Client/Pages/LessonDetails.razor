@@ -4,7 +4,7 @@
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject ILessonGateway LessonGateway
 
@@ -202,7 +202,7 @@ else if (_lesson is not null)
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

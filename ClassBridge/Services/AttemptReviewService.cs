@@ -298,25 +298,17 @@ public sealed class AttemptReviewService
         ClaimsPrincipal user,
         int attemptId)
     {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (userId is null || !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        var workspaceId = await context.Workspaces
-            .Where(w => w.IsActive && w.OwnerUserId == userId &&
-                        w.Members.Any(m => m.UserId == userId && m.IsActive))
-            .OrderBy(w => w.Id)
-            .Select(w => (int?)w.Id)
-            .FirstOrDefaultAsync()
-            ?? throw new UnauthorizedAccessException();
+        // The teacher, or an assistant of the quiz's group.
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         return await context.QuizAttempts
             .Include(a => a.Quiz)
             .Include(a => a.Student)
             .Include(a => a.Answers)
-            .FirstOrDefaultAsync(a => a.Id == attemptId && a.WorkspaceId == workspaceId);
+            .FirstOrDefaultAsync(a => a.Id == attemptId && a.WorkspaceId == workspaceId &&
+                                      (all || groups.Contains(a.Quiz.GroupId ?? 0)));
     }
 }

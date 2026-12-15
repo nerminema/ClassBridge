@@ -68,12 +68,13 @@ public static class PortalNavigation
         new("Grades", "Academic reports", "report", "/reports/academic", Teacher, FullPageLoad: true),
         new("Grades", "Monthly report generator", "report", "/reports/monthly", Teacher, FullPageLoad: true),
 
-        new("Assessments", "Assignments", "homework", "/assignments", Teacher),
-        new("Assessments", "Quizzes", "quiz", "/quizzes", Teacher, ["/attempts"]),
+        // Assistants share these with the teacher for the groups they assist.
+        new("Assessments", "Assignments", "homework", "/assignments", Staff),
+        new("Assessments", "Quizzes", "quiz", "/quizzes", Staff, ["/attempts"]),
         new("Assessments", "Attendance", "attendance", "/attendance", Staff),
         new("Assessments", "Attendance summary", "report", "/attendance/summary", Staff),
 
-        new("Lessons and materials", "Learning materials", "materials", "/lessons", Teacher),
+        new("Lessons and materials", "Learning materials", "materials", "/lessons", Staff),
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
         new("Lessons and materials", "Terms", "calendar", "/terms", Teacher),
 

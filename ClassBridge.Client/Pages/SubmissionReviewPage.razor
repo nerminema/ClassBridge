@@ -6,7 +6,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject ISubmissionGateway SubmissionGateway
 
@@ -233,7 +233,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _loadError = "Sign in with an authorized Teacher account.";
+            _loadError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -278,7 +278,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _saveError = "Sign in with an authorized Teacher account.";
+            _saveError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

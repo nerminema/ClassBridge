@@ -9,7 +9,7 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/lessons/{lessonId:int}/bank")]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class QuestionBankImportController : ControllerBase
 {

@@ -42,7 +42,10 @@ public sealed class QuizService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         var now = DateTime.UtcNow;
 
@@ -50,7 +53,8 @@ public sealed class QuizService
             .AsNoTracking()
             .Where(quiz =>
                 quiz.WorkspaceId == workspaceId &&
-                !quiz.IsArchived);
+                !quiz.IsArchived &&
+                (all || groups.Contains(quiz.GroupId ?? 0)));
 
         if (groupId is > 0)
         {
@@ -125,17 +129,17 @@ public sealed class QuizService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
 
         var quiz = await context.Quizzes
             .AsNoTracking()
             .Include(item => item.Group)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
-                item.WorkspaceId == workspaceId &&
+                item.WorkspaceId == scope.WorkspaceId &&
                 !item.IsArchived);
 
-        return quiz is null ? null : ToDetails(quiz);
+        return quiz is null || !scope.Covers(quiz.GroupId) ? null : ToDetails(quiz);
     }
 
     public async Task<QuizDetails> CreateQuizAsync(
@@ -147,9 +151,11 @@ public sealed class QuizService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         Validate(request);
+        scope.EnsureCovers(NormalizeGroupId(request.GroupId));
 
         await GroupAccess.EnsureGroupAsync(
             context,
@@ -180,7 +186,8 @@ public sealed class QuizService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         Validate(request);
 
@@ -190,10 +197,12 @@ public sealed class QuizService
                 item.WorkspaceId == workspaceId &&
                 !item.IsArchived);
 
-        if (quiz is null)
+        if (quiz is null || !scope.Covers(quiz.GroupId))
         {
             return null;
         }
+
+        scope.EnsureCovers(NormalizeGroupId(request.GroupId));
 
         // An unchanged group may stay even if it was archived since.
         if (quiz.GroupId != NormalizeGroupId(request.GroupId))
@@ -292,36 +301,5 @@ public sealed class QuizService
         }
 
         return QuizStatus.Available;
-    }
-
-    private static async Task<int> GetWorkspaceIdAsync(
-        ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as StudentService: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
     }
 }

@@ -9,7 +9,7 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/attempts/{attemptId:int}/review")]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AttemptReviewController : ControllerBase
 {

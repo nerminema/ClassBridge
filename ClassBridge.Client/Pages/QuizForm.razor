@@ -5,9 +5,10 @@
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IQuizGateway QuizGateway
 @inject IQuizQuestionGateway QuestionGateway
@@ -54,10 +55,21 @@ else
 
         <div class="mb-3">
             <label for="group" class="form-label">Group</label>
-            <GroupPicker InputId="group"
-                         EmptyLabel="All students in my workspace"
-                         Value="_model.GroupId"
-                         ValueChanged="@((int? value) => _model.GroupId = value)" />
+            @* Only the teacher makes work for the whole workspace. *@
+            <AuthorizeView Roles="Teacher" Context="auth">
+                <Authorized>
+                    <GroupPicker InputId="group"
+                                 EmptyLabel="All students in my workspace"
+                                 Value="_model.GroupId"
+                                 ValueChanged="@((int? value) => _model.GroupId = value)" />
+                </Authorized>
+                <NotAuthorized>
+                    <GroupPicker InputId="group"
+                                 ShowCreateHint="false"
+                                 Value="_model.GroupId"
+                                 ValueChanged="@((int? value) => _model.GroupId = value)" />
+                </NotAuthorized>
+            </AuthorizeView>
             <div class="form-text">
                 Only the group's students are expected to take it.
             </div>
@@ -325,7 +337,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -407,7 +419,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

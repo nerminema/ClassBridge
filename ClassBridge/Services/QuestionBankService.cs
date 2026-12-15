@@ -25,7 +25,7 @@ public sealed class QuestionBankService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         var lesson = await context.Lessons
             .AsNoTracking()
@@ -83,7 +83,7 @@ public sealed class QuestionBankService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         return await FindDetailsAsync(
             context,
@@ -102,7 +102,7 @@ public sealed class QuestionBankService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         Validate(request);
 
@@ -176,7 +176,7 @@ public sealed class QuestionBankService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         Validate(request);
 
@@ -224,7 +224,7 @@ public sealed class QuestionBankService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, lessonId);
 
         var existing = await context.QuestionBankItems
             .FirstOrDefaultAsync(item =>
@@ -357,34 +357,10 @@ public sealed class QuestionBankService
         };
     }
 
+    // The teacher, or an assistant of the lesson's group.
     private static async Task<int> GetWorkspaceIdAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as the other services: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
-    }
+        ClaimsPrincipal user,
+        int lessonId) =>
+        (await StaffAccess.ForLessonAsync(context, user, lessonId)).WorkspaceId;
 }

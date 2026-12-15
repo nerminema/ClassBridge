@@ -10,7 +10,7 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/assignments")]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AssignmentsController : ControllerBase
 {

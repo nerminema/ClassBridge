@@ -9,7 +9,9 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/sessions")]
-[Authorize(Roles = AppRoles.Teacher)]
+// Assistants may only list their groups' sessions (to link a lesson to
+// one); every other action is the teacher's.
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class SessionsController : ControllerBase
 {
@@ -39,6 +41,7 @@ public class SessionsController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
+    [Authorize(Roles = AppRoles.Teacher)]
     public Task<IActionResult> GetSession(int id)
     {
         return RunAsync(async () =>
@@ -50,6 +53,7 @@ public class SessionsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = AppRoles.Teacher)]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> CreateSession(
         [FromBody] SaveSessionRequest request)
@@ -65,6 +69,7 @@ public class SessionsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = AppRoles.Teacher)]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> UpdateSession(
         int id,
@@ -82,6 +87,7 @@ public class SessionsController : ControllerBase
     }
 
     [HttpPost("{id:int}/cancel")]
+    [Authorize(Roles = AppRoles.Teacher)]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> CancelSession(
         int id,

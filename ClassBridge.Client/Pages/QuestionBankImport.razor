@@ -7,7 +7,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IQuestionBankImportGateway ImportGateway
 
@@ -349,7 +349,7 @@ Answer: Water vapour rises, cools and condenses into tiny drops.
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

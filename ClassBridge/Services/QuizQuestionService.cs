@@ -24,7 +24,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         return await BuildResponseAsync(context, workspaceId, quizId);
     }
@@ -37,7 +37,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         return await FindDetailsAsync(
             context,
@@ -56,7 +56,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         Validate(request);
 
@@ -113,7 +113,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         Validate(request);
 
@@ -160,7 +160,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         var existing = await context.QuizQuestions
             .Include(question => question.Options)
@@ -193,7 +193,7 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var workspaceId = await GetWorkspaceIdAsync(context, user, quizId);
 
         var questions = await context.QuizQuestions
             .Where(question =>
@@ -239,9 +239,9 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ForQuizAsync(context, user, quizId);
 
-        return await AvailableItems(context, workspaceId, quizId)
+        return await AvailableItems(context, scope, quizId)
             .GroupBy(item => new
             {
                 item.LessonId,
@@ -279,7 +279,8 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ForQuizAsync(context, user, quizId);
+        var workspaceId = scope.WorkspaceId;
 
         var quizExists = await context.Quizzes.AnyAsync(quiz =>
             quiz.Id == quizId &&
@@ -293,7 +294,7 @@ public sealed class QuizQuestionService
 
         await EnsureUnlockedAsync(context, quizId);
 
-        var available = await AvailableItems(context, workspaceId, quizId)
+        var available = await AvailableItems(context, scope, quizId)
             .Where(item => item.LessonId == request.LessonId)
             .Select(item => item.Id)
             .ToArrayAsync();
@@ -346,13 +347,27 @@ public sealed class QuizQuestionService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
 
         var finished = context.QuizAttempts.Where(attempt =>
             attempt.WorkspaceId == workspaceId &&
             !attempt.Quiz.IsArchived &&
             (attempt.Status == AttemptStatus.Graded ||
              attempt.Status == AttemptStatus.AwaitingMarking));
+
+        // An assistant sees only their own groups.
+        if (!scope.IsOwner)
+        {
+            groupIds = groupIds is { Count: > 0 }
+                ? groupIds.Intersect(scope.GroupIds).ToList()
+                : scope.GroupIds;
+
+            if (groupIds.Count == 0)
+            {
+                return [];
+            }
+        }
 
         // No groups chosen means the whole workspace.
         if (groupIds is { Count: > 0 })
@@ -454,16 +469,22 @@ public sealed class QuizQuestionService
             .ToList();
     }
 
+    // An assistant draws only on the banks of their groups' lessons.
     private static IQueryable<QuestionBankItem> AvailableItems(
         ApplicationDbContext context,
-        int workspaceId,
+        StaffScope scope,
         int? quizId)
     {
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
+
         return context.QuestionBankItems
             .Where(item =>
                 item.WorkspaceId == workspaceId &&
                 !item.IsArchived &&
                 !item.Lesson.IsArchived &&
+                (all || groups.Contains(item.Lesson.GroupId ?? 0)) &&
                 (quizId == null || !context.QuizQuestions.Any(question =>
                     question.QuizId == quizId &&
                     question.WorkspaceId == workspaceId &&
@@ -671,34 +692,10 @@ public sealed class QuizQuestionService
         };
     }
 
+    // The teacher, or an assistant of the quiz's group.
     private static async Task<int> GetWorkspaceIdAsync(
         ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as StudentService: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
-    }
+        ClaimsPrincipal user,
+        int quizId) =>
+        (await StaffAccess.ForQuizAsync(context, user, quizId)).WorkspaceId;
 }

@@ -37,7 +37,7 @@ public class GroupsController : ControllerBase
     }
 
     [HttpGet("options")]
-    [Authorize(Roles = AppRoles.Teacher)]
+    [Authorize(Roles = AppRoles.Staff)]
     public Task<IActionResult> GetOptions()
     {
         return RunAsync(async () =>

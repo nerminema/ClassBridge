@@ -23,7 +23,8 @@ public sealed class QuizAttemptService
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetWorkspaceIdAsync(context, user);
+        // The teacher, or an assistant of the quiz's group.
+        var workspaceId = (await StaffAccess.ForQuizAsync(context, user, quizId)).WorkspaceId;
 
         var quiz = await context.Quizzes
             .AsNoTracking()
@@ -204,34 +205,4 @@ public sealed class QuizAttemptService
                percent >= attempt.PassingPercent;
     }
 
-    private static async Task<int> GetWorkspaceIdAsync(
-        ApplicationDbContext context,
-        ClaimsPrincipal user)
-    {
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (user.Identity?.IsAuthenticated != true ||
-            string.IsNullOrWhiteSpace(userId) ||
-            !user.IsInRole(AppRoles.Teacher))
-        {
-            throw new UnauthorizedAccessException();
-        }
-
-        // Same rule as StudentService: the teacher's first active
-        // owned workspace.
-        var workspaceId = await context.Workspaces
-            .Where(workspace =>
-                workspace.IsActive &&
-                workspace.OwnerUserId == userId &&
-                workspace.Members.Any(member =>
-                    member.UserId == userId &&
-                    member.IsActive))
-            .OrderBy(workspace => workspace.Id)
-            .Select(workspace => (int?)workspace.Id)
-            .FirstOrDefaultAsync();
-
-        return workspaceId
-            ?? throw new UnauthorizedAccessException(
-                "No accessible workspace was found.");
-    }
 }

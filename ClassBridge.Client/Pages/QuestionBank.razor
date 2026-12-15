@@ -6,7 +6,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IQuestionBankGateway BankGateway
 
@@ -495,7 +495,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _loadError = "Sign in with an authorized Teacher account.";
+            _loadError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -522,7 +522,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _pageError = "Sign in with an authorized Teacher account.";
+            _pageError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -696,7 +696,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _formError = "Sign in with an authorized Teacher account.";
+            _formError = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {

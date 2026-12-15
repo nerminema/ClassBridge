@@ -4,7 +4,7 @@
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IQuizAttemptGateway AttemptGateway
 
@@ -51,6 +51,94 @@ else
         <span class="badge bg-primary">In progress: @_data.InProgressCount</span>
         <span class="badge bg-secondary">Not started: @_data.NotStartedCount</span>
         <span class="badge bg-danger">Failed: @_data.FailedCount</span>
+    </div>
+
+    @* Marks the submitted attempts again with the current rules: first a
+       check of what would change, then the teacher applies it. *@
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Review and re-mark</h2>
+            <p class="text-muted mb-3">
+                Marks every submitted attempt again with the current questions,
+                includes and marking rules. Written answers you marked yourself
+                keep your mark unless the question has includes.
+            </p>
+
+            @if (_remarkError is not null)
+            {
+                <div class="alert alert-danger" role="alert">@_remarkError</div>
+            }
+
+            @if (_remark is null)
+            {
+                <button type="button" class="btn btn-outline-primary" disabled="@_remarking" @onclick="() => RemarkAsync(false)">
+                    @(_remarking ? "Checking..." : "Check the marks")
+                </button>
+            }
+            else if (_remark.Applied)
+            {
+                <div class="alert alert-success mb-0" role="status">
+                    @($"Re-marked: {_remark.Changes.Count} attempt(s) changed.")
+                </div>
+            }
+            else if (_remark.Changes.Count == 0)
+            {
+                <div class="alert alert-info mb-0" role="status">
+                    @($"All {_remark.Checked} submitted attempt(s) already have the right marks.")
+                </div>
+            }
+            else
+            {
+                <p class="fw-semibold">@($"{_remark.Changes.Count} of {_remark.Checked} attempt(s) would change:")</p>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th scope="col">Student</th>
+                                <th scope="col">Attempt</th>
+                                <th scope="col">Now</th>
+                                <th scope="col">After re-marking</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var change in _remark.Changes)
+                            {
+                                <tr @key="change.AttemptId">
+                                    <td>
+                                        <a href="attempts/@change.AttemptId/review">@change.StudentName</a>
+                                        @if (change.Published)
+                                        {
+                                            <span class="badge bg-secondary ms-1">Published</span>
+                                        }
+                                    </td>
+                                    <td>@change.AttemptNumber</td>
+                                    <td>@ScoreText(change.OldScore, change.MaxScore)</td>
+                                    <td class="fw-semibold">@ScoreText(change.NewScore, change.MaxScore)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (_remark.Changes.Any(change => change.Published))
+                {
+                    <p class="small text-muted">
+                        Students already see the marks labelled published. Their new
+                        marks show at once, and the change is kept in the grade history.
+                    </p>
+                }
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary" disabled="@_remarking" @onclick="() => RemarkAsync(true)">
+                        @(_remarking ? "Saving..." : "Apply the new marks")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_remarking" @onclick="() => _remark = null">
+                        Cancel
+                    </button>
+                </div>
+            }
+        </div>
     </div>
 
     <div class="row g-2 mb-3">
@@ -231,7 +319,7 @@ else
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Sign in with an authorized Teacher account.";
+            _error = "Only the teacher, or an assistant of its group, can open this.";
         }
         catch (Exception)
         {
@@ -242,6 +330,51 @@ else
             _loading = false;
         }
     }
+
+    private QuizRemarkResult? _remark;
+    private bool _remarking;
+    private string? _remarkError;
+
+    private async Task RemarkAsync(bool apply)
+    {
+        if (_remarking)
+        {
+            return;
+        }
+
+        _remarking = true;
+        _remarkError = null;
+
+        try
+        {
+            _remark = await AttemptGateway.RemarkAsync(QuizId, apply);
+
+            if (_remark is null)
+            {
+                _remarkError = "This quiz was not found.";
+            }
+            else if (apply)
+            {
+                // The table below shows the new marks.
+                _data = await AttemptGateway.GetAttemptsAsync(QuizId) ?? _data;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _remarkError = "Only the teacher, or an assistant of its group, can open this.";
+        }
+        catch (Exception)
+        {
+            _remarkError = "Unable to re-mark the quiz. Please try again.";
+        }
+        finally
+        {
+            _remarking = false;
+        }
+    }
+
+    private static string ScoreText(decimal? score, decimal max) =>
+        score is { } value ? $"{value:0.##} / {max:0.##}" : "Awaiting marking";
 
     private void Toggle(int studentId)
     {

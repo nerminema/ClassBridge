@@ -9,7 +9,7 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/quizzes")]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class QuizPublishController : ControllerBase
 {

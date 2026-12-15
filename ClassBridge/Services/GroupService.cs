@@ -97,18 +97,23 @@ public sealed class GroupService
     }
 
     // Active groups of the teacher's workspace, for the group pickers.
+    // An assistant gets only the groups they assist.
     public async Task<List<GroupOption>> GetOptionsAsync(ClaimsPrincipal user)
     {
         await using var context =
             await _contextFactory.CreateDbContextAsync();
 
-        var workspaceId = await GetTeacherWorkspaceIdAsync(context, user);
+        var scope = await StaffAccess.ResolveAsync(context, user);
+        var workspaceId = scope.WorkspaceId;
+        var all = scope.IsOwner;
+        var groups = scope.GroupIds;
 
         return await context.Groups
             .AsNoTracking()
             .Where(group =>
                 group.WorkspaceId == workspaceId &&
-                !group.IsArchived)
+                !group.IsArchived &&
+                (all || groups.Contains(group.Id)))
             .OrderBy(group => group.Name)
             .Select(group => new GroupOption
             {

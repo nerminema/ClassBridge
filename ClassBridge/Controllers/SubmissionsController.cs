@@ -9,7 +9,7 @@ namespace ClassBridge.Controllers;
 
 [ApiController]
 [Route("api/assignments/{assignmentId:int}/submissions")]
-[Authorize(Roles = AppRoles.Teacher)]
+[Authorize(Roles = AppRoles.Staff)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class SubmissionsController : ControllerBase
 {

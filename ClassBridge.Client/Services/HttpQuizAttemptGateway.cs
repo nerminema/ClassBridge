@@ -36,4 +36,28 @@ public sealed class HttpQuizAttemptGateway : IQuizAttemptGateway
             ?? throw new InvalidOperationException(
                 "The server returned an empty response.");
     }
+
+    public async Task<QuizRemarkResult?> RemarkAsync(int quizId, bool apply)
+    {
+        using var response = await _httpClient.PostAsync(
+            $"api/quizzes/{quizId}/attempts/remark?apply={(apply ? "true" : "false")}",
+            null);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (response.StatusCode is HttpStatusCode.Unauthorized
+            or HttpStatusCode.Forbidden)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<QuizRemarkResult>()
+            ?? throw new InvalidOperationException(
+                "The server returned an empty response.");
+    }
 }
