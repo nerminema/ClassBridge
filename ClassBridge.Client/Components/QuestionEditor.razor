@@ -1,0 +1,553 @@
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using Microsoft.AspNetCore.Components.Forms
+
+<EditForm Model="_form" OnValidSubmit="SaveAsync">
+    <DataAnnotationsValidator />
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            @_error
+        </div>
+    }
+
+    <div class="row">
+        <div class="col-12 col-md-8 mb-3">
+            <label for="qtype-@_id" class="form-label">
+                Question type
+            </label>
+            <select id="qtype-@_id"
+                    class="form-select"
+                    value="@_form.Type"
+                    @onchange="OnTypeChanged">
+                @foreach (var type in Enum.GetValues<QuestionType>())
+                {
+                    <option value="@type">@TypeName(type)</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-12 col-md-4 mb-3">
+            <label for="points-@_id" class="form-label">Points</label>
+            <InputNumber id="@($"points-{_id}")"
+                         class="form-control"
+                         @bind-Value="_form.Points" />
+            <ValidationMessage For="() => _form.Points" />
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label for="qtext-@_id" class="form-label">Question</label>
+        <InputTextArea id="@($"qtext-{_id}")"
+                       @ref="_questionBox"
+                       class="form-control"
+                       rows="3"
+                       maxlength="4000"
+                       dir="auto"
+                       @bind-Value="_form.Text" />
+        <ValidationMessage For="() => _form.Text" />
+    </div>
+
+    @switch (_form.Type)
+    {
+        case QuestionType.SingleChoice:
+        case QuestionType.MultipleChoice:
+            <p class="form-label">
+                Choices
+                (@(_form.Type == QuestionType.SingleChoice
+                                                ? "tick the one correct choice"
+                                                : "tick every correct choice"))
+            </p>
+
+            @for (var i = 0; i < _form.Options.Count; i++)
+            {
+                var option = _form.Options[i];
+                var index = i;
+
+                <div class="input-group mb-2" @key="option">
+                    <div class="input-group-text">
+                        <input type="checkbox"
+                               class="form-check-input mt-0"
+                               checked="@option.IsCorrect"
+                               @onchange="e => SetCorrect(index, (bool)e.Value!)" />
+                    </div>
+                    <input class="form-control"
+                           placeholder="Choice text"
+                           maxlength="1000"
+                           dir="auto"
+                           @bind="option.Text"
+                           @bind:event="oninput" />
+                    <button type="button"
+                            class="btn btn-outline-danger"
+                            @onclick="() => RemoveOption(index)">
+                        Remove
+                    </button>
+                </div>
+            }
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary mb-3"
+                    disabled="@(_form.Options.Count >= 6)"
+                    @onclick="AddOption">
+                Add a choice
+            </button>
+            break;
+
+        case QuestionType.TrueFalse:
+            <div class="mb-3">
+                <label for="tf-@_id" class="form-label">
+                    Correct answer
+                </label>
+                <select id="tf-@_id"
+                        class="form-select"
+                        value="@(_form.Options.Count > 0 && _form.Options[0].IsCorrect ? "True" : "False")"
+                        @onchange='e => SetTrueFalse(e.Value?.ToString() == "True")'>
+                    <option value="True">True</option>
+                    <option value="False">False</option>
+                </select>
+            </div>
+            break;
+
+        case QuestionType.FillBlank:
+            <p class="form-label">
+                Accepted answers (case and extra spaces are ignored)
+            </p>
+            <p class="form-text mt-0">
+                Tick "includes is enough" to accept any answer that has the word,
+                or is close to the sentence.
+            </p>
+
+            @for (var i = 0; i < _form.Options.Count; i++)
+            {
+                var option = _form.Options[i];
+                var index = i;
+
+                <div class="input-group mb-2" @key="option">
+                    <input class="form-control"
+                           placeholder="Accepted answer"
+                           maxlength="990"
+                           dir="auto"
+                           @bind="option.Text"
+                           @bind:event="oninput" />
+                    <label class="input-group-text gap-2">
+                        <input type="checkbox"
+                               class="form-check-input mt-0"
+                               checked="@_includes.Contains(option)"
+                               @onchange="e => SetIncludes(option, (bool)e.Value!)" />
+                        <span>Includes is enough</span>
+                    </label>
+                    <button type="button"
+                            class="btn btn-outline-danger"
+                            @onclick="() => RemoveOption(index)">
+                        Remove
+                    </button>
+                </div>
+            }
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary mb-3"
+                    disabled="@(_form.Options.Count >= 10)"
+                    @onclick="AddOption">
+                Add an answer
+            </button>
+            break;
+
+        case QuestionType.Matching:
+            <p class="form-label">Pairs (left side and right side)</p>
+
+            @for (var i = 0; i < _form.Options.Count; i++)
+            {
+                var option = _form.Options[i];
+                var index = i;
+
+                <div class="input-group mb-2" @key="option">
+                    <input class="form-control"
+                           placeholder="Left side"
+                           maxlength="1000"
+                           dir="auto"
+                           @bind="option.Text"
+                           @bind:event="oninput" />
+                    <input class="form-control"
+                           placeholder="Right side"
+                           maxlength="1000"
+                           dir="auto"
+                           @bind="option.MatchText"
+                           @bind:event="oninput" />
+                    <button type="button"
+                            class="btn btn-outline-danger"
+                            @onclick="() => RemoveOption(index)">
+                        Remove
+                    </button>
+                </div>
+            }
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary mb-3"
+                    disabled="@(_form.Options.Count >= 10)"
+                    @onclick="AddOption">
+                Add a pair
+            </button>
+            break;
+
+        case QuestionType.Ordering:
+            <p class="form-label">
+                Items in the correct order (they will be shuffled for the student)
+            </p>
+
+            @for (var i = 0; i < _form.Options.Count; i++)
+            {
+                var option = _form.Options[i];
+                var index = i;
+
+                <div class="input-group mb-2" @key="option">
+                    <span class="input-group-text">@(index + 1)</span>
+                    <input class="form-control"
+                           placeholder="Item"
+                           maxlength="1000"
+                           dir="auto"
+                           @bind="option.Text"
+                           @bind:event="oninput" />
+                    <button type="button"
+                            class="btn btn-outline-danger"
+                            @onclick="() => RemoveOption(index)">
+                        Remove
+                    </button>
+                </div>
+            }
+
+            <button type="button"
+                    class="btn btn-sm btn-outline-secondary mb-3"
+                    disabled="@(_form.Options.Count >= 10)"
+                    @onclick="AddOption">
+                Add an item
+            </button>
+            break;
+
+        case QuestionType.Written:
+            <div class="mb-3">
+                <label for="model-@_id" class="form-label">
+                    Model answer (optional, visible to you only)
+                </label>
+                <InputTextArea id="@($"model-{_id}")"
+                               class="form-control"
+                               rows="3"
+                               maxlength="4000"
+                               dir="auto"
+                               @bind-Value="_form.ModelAnswer" />
+                <ValidationMessage For="() => _form.ModelAnswer" />
+            </div>
+
+            <fieldset class="mb-3">
+                <legend class="form-label fs-6">
+                    Words or sentences the answer must include
+                </legend>
+                <p class="form-text mt-0">
+                    Optional. Each one found in the answer earns an equal share of
+                    the points: with 2 includes on a 2 point question, each is
+                    worth 1 point. Small spelling mistakes are accepted, and a
+                    longer sentence only has to be close. Put a word in quotes,
+                    like "alkane", when it must be spelled exactly. Without
+                    includes, you mark the answer yourself.
+                </p>
+
+                @for (var i = 0; i < _terms.Count; i++)
+                {
+                    var term = _terms[i];
+                    var index = i;
+
+                    <div class="input-group mb-2" @key="term">
+                        <span class="input-group-text">@(index + 1)</span>
+                        <input class="form-control"
+                               placeholder="Word or sentence"
+                               aria-label="Word or sentence"
+                               maxlength="1000"
+                               dir="auto"
+                               @bind="term.Text"
+                               @bind:event="oninput" />
+                        <button type="button"
+                                class="btn btn-outline-danger"
+                                @onclick="() => _terms.Remove(term)">
+                            Remove
+                        </button>
+                    </div>
+                }
+
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        @onclick="() => _terms.Add(new Term())">
+                    Add an include
+                </button>
+            </fieldset>
+            break;
+    }
+
+    <ValidationMessage For="() => _form.Options" />
+
+    <div class="d-flex gap-2">
+        <button type="submit"
+                class="btn btn-primary"
+                disabled="@_busy">
+            @(_busy ? "Saving..." : (Question is null ? "Add question" : "Save changes"))
+        </button>
+
+        @if (Question is not null)
+        {
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    disabled="@_busy"
+                    @onclick="OnCancel">
+                Cancel edit
+            </button>
+        }
+    </div>
+</EditForm>
+
+@code {
+    // The question being edited, or null to add a new one. Give the editor a
+    // @key so that another question gets a fresh editor.
+    [Parameter]
+    public QuestionDetails? Question { get; set; }
+
+    // Returns false when the quiz or the question is gone.
+    [Parameter, EditorRequired]
+    public Func<SaveQuestionRequest, Task<bool>> OnSave { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private sealed class Term
+    {
+        public string Text { get; set; } = string.Empty;
+    }
+
+    // Two editors can be open at once, so their field ids differ.
+    private readonly string _id = Guid.NewGuid().ToString("N")[..6];
+
+    private SaveQuestionRequest _form = new();
+    private List<Term> _terms = [];
+
+    // Fill in the blank answers for which including the text is enough.
+    private readonly HashSet<QuestionOptionDto> _includes = [];
+
+    private InputTextArea? _questionBox;
+    private bool _busy;
+    private string? _error;
+
+    protected override void OnInitialized() => Load(Question);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Brings the editor into view when Edit was pressed further up.
+        if (firstRender && Question is not null &&
+            _questionBox?.Element is { } element)
+        {
+            await element.FocusAsync();
+        }
+    }
+
+    private void Load(QuestionDetails? question)
+    {
+        _includes.Clear();
+        _terms = [];
+        _error = null;
+
+        if (question is null)
+        {
+            _form = new SaveQuestionRequest { Type = QuestionType.SingleChoice };
+            ResetOptions();
+            return;
+        }
+
+        var (text, terms) = IncludeLines.Split(question.ModelAnswer);
+
+        _terms = terms.Select(term => new Term { Text = term }).ToList();
+        _form = new SaveQuestionRequest
+        {
+            Type = question.Type,
+            Text = question.Text,
+            Points = question.Points,
+            ModelAnswer = text,
+            Options = question.Options
+                .Select(option => new QuestionOptionDto
+                {
+                    Text = option.Text,
+                    MatchText = option.MatchText,
+                    IsCorrect = option.IsCorrect
+                })
+                .ToList()
+        };
+
+        if (question.Type == QuestionType.FillBlank)
+        {
+            foreach (var option in _form.Options)
+            {
+                if (IncludeLines.TermOf(option.Text) is { Length: > 0 } term)
+                {
+                    option.Text = term;
+                    _includes.Add(option);
+                }
+            }
+        }
+    }
+
+    // What is saved: the include fields become lines of the answer again.
+    private SaveQuestionRequest BuildRequest() => new()
+    {
+        Type = _form.Type,
+        Text = _form.Text,
+        Points = _form.Points,
+        ModelAnswer = _form.Type == QuestionType.Written
+            ? IncludeLines.Join(_form.ModelAnswer, _terms.Select(term => term.Text))
+            : null,
+        Options = _form.Options
+            .Select(option => new QuestionOptionDto
+            {
+                Text = _form.Type == QuestionType.FillBlank && _includes.Contains(option)
+                    ? IncludeLines.Line(option.Text)
+                    : option.Text,
+                MatchText = option.MatchText,
+                IsCorrect = option.IsCorrect
+            })
+            .ToList()
+    };
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            if (await OnSave(BuildRequest()) && Question is null)
+            {
+                Load(null);
+            }
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Sign in with an authorized Teacher account.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the question. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ResetOptions()
+    {
+        _includes.Clear();
+        _form.Options = _form.Type switch
+        {
+            QuestionType.SingleChoice or QuestionType.MultipleChoice =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto { IsCorrect = true },
+                    new QuestionOptionDto()
+                },
+            QuestionType.TrueFalse =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto { Text = "True", IsCorrect = true },
+                    new QuestionOptionDto { Text = "False" }
+                },
+            QuestionType.FillBlank =>
+                new List<QuestionOptionDto> { new QuestionOptionDto() },
+            QuestionType.Matching or QuestionType.Ordering =>
+                new List<QuestionOptionDto>
+                {
+                    new QuestionOptionDto(),
+                    new QuestionOptionDto()
+                },
+            _ => new List<QuestionOptionDto>()
+        };
+    }
+
+    private void OnTypeChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<QuestionType>(e.Value?.ToString(), out var type))
+        {
+            _form.Type = type;
+            ResetOptions();
+            _error = null;
+        }
+    }
+
+    private void AddOption()
+    {
+        _form.Options.Add(new QuestionOptionDto());
+    }
+
+    private void RemoveOption(int index)
+    {
+        if (index >= 0 && index < _form.Options.Count)
+        {
+            _includes.Remove(_form.Options[index]);
+            _form.Options.RemoveAt(index);
+        }
+    }
+
+    private void SetIncludes(QuestionOptionDto option, bool isChecked)
+    {
+        if (isChecked)
+        {
+            _includes.Add(option);
+        }
+        else
+        {
+            _includes.Remove(option);
+        }
+    }
+
+    private void SetCorrect(int index, bool isChecked)
+    {
+        if (_form.Type == QuestionType.SingleChoice)
+        {
+            for (var i = 0; i < _form.Options.Count; i++)
+            {
+                _form.Options[i].IsCorrect = isChecked && i == index;
+            }
+        }
+        else
+        {
+            _form.Options[index].IsCorrect = isChecked;
+        }
+    }
+
+    private void SetTrueFalse(bool trueIsCorrect)
+    {
+        _form.Options = new List<QuestionOptionDto>
+        {
+            new QuestionOptionDto { Text = "True", IsCorrect = trueIsCorrect },
+            new QuestionOptionDto { Text = "False", IsCorrect = !trueIsCorrect }
+        };
+    }
+
+    public static string TypeName(QuestionType type)
+    {
+        return type switch
+        {
+            QuestionType.SingleChoice => "Single choice",
+            QuestionType.MultipleChoice => "Multiple choice",
+            QuestionType.TrueFalse => "True or false",
+            QuestionType.FillBlank => "Fill in the blank",
+            QuestionType.Matching => "Matching",
+            QuestionType.Ordering => "Ordering",
+            QuestionType.Written => "Written",
+            _ => type.ToString()
+        };
+    }
+}

@@ -425,8 +425,9 @@ else
                                            @bind-Value="_form.ModelAnswer" />
                             <ValidationMessage For="() => _form.ModelAnswer" />
                             <div class="form-text">
-                                In a quiz, answers close to the model answer get
-                                full marks automatically. To decide which words
+                                In a quiz, each line of the model answer becomes an
+                                include, and each one found in the student's answer
+                                earns a share of the points. To decide which words
                                 matter yourself, add a line
                                 <code>include: word</code> for each one.
                             </div>

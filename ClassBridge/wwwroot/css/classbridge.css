@@ -178,6 +178,11 @@ input[type=range]{accent-color:var(--teal)}
 .cb-tab.active::after{transform:scaleX(1)}
 .cb-tab:active{transform:scale(.97)}
 @media (hover:hover){.cb-tab:hover{color:var(--ink)}}
+/* A tab's name and its arrow are two targets; the list still opens under the name. */
+.cb-tabpair{display:flex;position:relative}
+.cb-tabs .cb-tabpair>.cb-tab{padding-inline-end:4px}
+.cb-tabs .cb-tabpair .cb-drop{position:static}
+.cb-tabs .cb-tab-more{padding-inline:6px 12px}
 .cb-drop{position:relative}
 .cb-drop>summary{list-style:none;cursor:pointer}
 .cb-drop>summary::-webkit-details-marker{display:none}

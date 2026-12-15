@@ -31,6 +31,9 @@ public class Quiz
 
     public bool IsPublished { get; set; }
 
+    // Who marks written answers and when results are published.
+    public ClassBridge.Client.Contracts.QuizMarking Marking { get; set; }
+
     public bool IsArchived { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

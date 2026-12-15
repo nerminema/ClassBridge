@@ -1,0 +1,15 @@
+/* The whole row opens the quiz's questions; the last cell keeps its own buttons. */
+.quiz-row{cursor:pointer;transition:transform var(--dur-ui) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out)}
+.quiz-title{font-weight:600;color:inherit;text-decoration:none}
+.quiz-actions{cursor:default;width:1%;white-space:nowrap}
+.icon-action{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:34px}
+/* The row under the pointer lifts off the table and gets an outline. */
+@media(hover:hover){
+.quiz-row:hover{position:relative;z-index:1;transform:translateY(-3px);background:var(--surface);outline:2px solid var(--teal);outline-offset:-2px;box-shadow:0 12px 22px -8px rgb(15 23 42/.28)}
+.quiz-row:hover>td{background-color:var(--tint)}
+.quiz-row:hover .quiz-title{color:var(--teal);text-decoration:underline}
+:root.theme-dark .quiz-row:hover{outline-color:#FBBF24;box-shadow:0 14px 26px -8px rgb(0 0 0/.75)}
+:root.theme-dark .quiz-row:hover .quiz-title{color:#FBBF24}
+}
+.quiz-row:has(.quiz-title:focus-visible){outline:2px solid var(--teal);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){.quiz-row:hover{transform:none}}

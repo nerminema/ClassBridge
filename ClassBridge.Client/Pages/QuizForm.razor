@@ -96,8 +96,7 @@ else
                            Type="InputDateType.DateTimeLocal"
                            @bind-Value="UntilLocal" />
                 <div class="form-text">
-                    Times are in your local time (Cairo). Results are
-                    published automatically when the quiz closes.
+                    Times are in your local time (Cairo).
                 </div>
                 <ValidationMessage For="() => _model.AvailableUntilUtc" />
             </div>
@@ -135,6 +134,28 @@ else
                              class="form-control"
                              @bind-Value="_model.PassingPercent" />
                 <ValidationMessage For="() => _model.PassingPercent" />
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label for="marking" class="form-label">Marking and results</label>
+            <InputSelect id="marking"
+                         class="form-select"
+                         @bind-Value="_model.Marking">
+                <option value="@QuizMarking.Teacher">I mark written answers; results are published when the quiz closes</option>
+                <option value="@QuizMarking.AutoOnSubmit">Mark automatically and show each student the result as soon as they submit</option>
+                <option value="@QuizMarking.AutoAtClose">Mark automatically and publish the results when the quiz closes</option>
+            </InputSelect>
+            <ValidationMessage For="() => _model.Marking" />
+            <div class="form-text">
+                @if (_model.Marking == QuizMarking.Teacher)
+                {
+                    @:Written answers with includes are marked for you; the others wait for you to mark them.
+                }
+                else
+                {
+                    @:Written answers are marked from their includes, or from the lines of the model answer when there are none. Nothing waits for you, and the marks cannot be changed afterwards.
+                }
             </div>
         </div>
 
@@ -184,20 +205,12 @@ else
             </fieldset>
         }
 
-        <div class="form-check mb-4">
-            <InputCheckbox id="published"
-                           class="form-check-input"
-                           @bind-Value="_model.IsPublished" />
-            <label for="published" class="form-check-label">
-                Published (visible to students)
-            </label>
-        </div>
-
-        <div class="d-flex gap-2">
+        @* Publishing happens on the next step, after the questions are in. *@
+        <div class="d-flex gap-2 mt-4">
             <button type="submit"
                     class="btn btn-primary"
                     disabled="@_saving">
-                @(_saving ? "Saving..." : "Save")
+                @(_saving ? "Saving..." : "Next: questions")
             </button>
 
             <a href="quizzes" class="btn btn-outline-secondary">
@@ -305,7 +318,8 @@ else
                     DurationMinutes = quiz.DurationMinutes,
                     MaxAttempts = quiz.MaxAttempts,
                     PassingPercent = quiz.PassingPercent,
-                    IsPublished = quiz.IsPublished
+                    IsPublished = quiz.IsPublished,
+                    Marking = quiz.Marking
                 };
             }
         }
@@ -361,6 +375,9 @@ else
                     _notFound = true;
                     return;
                 }
+
+                Navigation.NavigateTo($"/quizzes/{Id}/questions");
+                return;
             }
             else
             {
@@ -374,18 +391,15 @@ else
                     return;
                 }
 
+                // A new quiz is a draft until it is published on the next step.
+                _model.IsPublished = false;
+
                 var created = await QuizGateway.CreateQuizAsync(_model);
 
-                if (Chosen is not null)
-                {
-                    Navigation.NavigateTo(await AddQuestionsAsync(created.Id)
-                        ? $"/quizzes/{created.Id}/questions"
-                        : $"/quizzes/{created.Id}/questions?bank=failed");
-                    return;
-                }
+                Navigation.NavigateTo(Chosen is null || await AddQuestionsAsync(created.Id)
+                    ? $"/quizzes/{created.Id}/questions"
+                    : $"/quizzes/{created.Id}/questions?bank=failed");
             }
-
-            Navigation.NavigateTo("/quizzes");
         }
         catch (ValidationException exception)
         {

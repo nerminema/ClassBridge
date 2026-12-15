@@ -202,6 +202,14 @@ public sealed class QuizPublishService
                 issues.AddRange(results.Select(result =>
                     $"Question {i + 1}: {result.ErrorMessage}"));
             }
+
+            // Automatic marking needs something to compare written answers with.
+            if (quiz.Marking != QuizMarking.Teacher &&
+                question.Type == QuestionType.Written &&
+                AttemptReviewService.TermsForMarking(question.ModelAnswer, automatic: true).Count == 0)
+            {
+                issues.Add($"Question {i + 1}: automatic marking needs a model answer or includes.");
+            }
         }
 
         return issues;
@@ -220,7 +228,8 @@ public sealed class QuizPublishService
             DurationMinutes = quiz.DurationMinutes,
             MaxAttempts = quiz.MaxAttempts,
             PassingPercent = quiz.PassingPercent,
-            IsPublished = quiz.IsPublished
+            IsPublished = quiz.IsPublished,
+            Marking = quiz.Marking
         };
     }
 

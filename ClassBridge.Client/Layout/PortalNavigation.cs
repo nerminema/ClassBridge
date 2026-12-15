@@ -51,6 +51,9 @@ public static class PortalNavigation
         new("Home", "Home", "dashboard", "/student/dashboard", Student),
         new("Home", "Home", "dashboard", "/parent/dashboard", Parent, ["/parent/children", "/parent/links"]),
 
+        new("Workspace", "Dashboard", "dashboard", "/teacher/dashboard", Teacher, ["/teacher/assessments"]),
+        new("Workspace", "Dashboard", "dashboard", "/assistant/dashboard", Assistant),
+
         new("Groups", "Teaching groups", "groups", "/groups", Staff, ["/join"]),
         new("Groups", "Subjects", "materials", "/subjects", Teacher),
         new("Groups", "Staff", "students", "/staff", Teacher),
@@ -73,9 +76,6 @@ public static class PortalNavigation
         new("Lessons and materials", "Learning materials", "materials", "/lessons", Teacher),
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
         new("Lessons and materials", "Terms", "calendar", "/terms", Teacher),
-
-        new("Workspace", "Dashboard", "dashboard", "/teacher/dashboard", Teacher, ["/teacher/assessments"]),
-        new("Workspace", "Dashboard", "dashboard", "/assistant/dashboard", Assistant),
 
         new("My learning", "Groups and materials", "materials", "/student/groups", Student,
             ["/groups", "/join", "/student/lessons"]),

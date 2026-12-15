@@ -204,6 +204,14 @@ public sealed class QuizService
                 NormalizeGroupId(request.GroupId));
         }
 
+        // Marks already given must follow the rule they were given under.
+        if (quiz.Marking != request.Marking &&
+            await context.QuizAttempts.AnyAsync(attempt => attempt.QuizId == quiz.Id))
+        {
+            throw new ValidationException(
+                "Students have already taken this quiz, so its marking can no longer be changed.");
+        }
+
         Apply(quiz, request);
         quiz.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -236,6 +244,7 @@ public sealed class QuizService
         quiz.MaxAttempts = request.MaxAttempts;
         quiz.PassingPercent = request.PassingPercent;
         quiz.IsPublished = request.IsPublished;
+        quiz.Marking = request.Marking;
     }
 
     // Zero or less means "all students in the workspace".
@@ -256,7 +265,8 @@ public sealed class QuizService
             DurationMinutes = quiz.DurationMinutes,
             MaxAttempts = quiz.MaxAttempts,
             PassingPercent = quiz.PassingPercent,
-            IsPublished = quiz.IsPublished
+            IsPublished = quiz.IsPublished,
+            Marking = quiz.Marking
         };
     }
 

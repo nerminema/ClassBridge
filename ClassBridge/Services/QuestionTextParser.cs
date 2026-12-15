@@ -11,7 +11,11 @@ namespace ClassBridge.Services;
 //   B) Aswan
 //   Answer: A
 //
-// Works with Arabic documents too (س1، الإجابة:).
+// Works with Arabic documents too. There "س" starts a question and "ج" gives
+// its answer, with or without a number (س: / ج:, س1) / ج1)، س/ / ج/):
+//
+//   س: ما هي عاصمة مصر؟
+//   ج: القاهرة
 internal static partial class QuestionTextParser
 {
     public sealed class Parsed
@@ -38,6 +42,19 @@ internal static partial class QuestionTextParser
         RegexOptions.IgnoreCase)]
     private static partial Regex NumberedLine();
 
+    // "س:", "س/", "س1)", "س 2 -", "سؤال:" or "السؤال الأول:". Without a number a
+    // dash counts only before a word, so that "س - 3 = 0" stays ordinary maths.
+    [GeneratedRegex(@"^\s*(?:(?:ال)?سـ*ؤال|سـ*)\s*(?:(?<n>\d{1,3})\s*(?:[.):/\\\-–،：؛]+(?!\d)|(?=\s+\D))|(?:(?:ال[أا]ول|ال[تث]اني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)\s*)?(?:[.):/\\：؛]|[\-–](?=\s*\p{L}{2})))\s*(?<text>.*)$")]
+    private static partial Regex QuestionMark();
+
+    // "ج:", "ج/", "ج1)", "جـ:" or "جواب:" at the start of a line.
+    [GeneratedRegex(@"^\s*(?:ال)?ج(?:ـ*|واب)\s*(?<n>\d{1,3})?\s*(?<sign>[.):/\\\-–：؛])\s*(?<text>.*)$")]
+    private static partial Regex AnswerMark();
+
+    // "س: ... ج: ..." written on one line.
+    [GeneratedRegex(@"(?<=[\s.?؟!])جـ*\s*\d{0,3}\s*[:：/]\s*")]
+    private static partial Regex AnswerMarkInside();
+
     [GeneratedRegex(@"^\s*(?<mark>\*)?\s*[(\[]?(?<letter>[A-Ha-h]|[أاإبجدهو]ـ?)\s*[)\](.:\-–]\s*(?<text>\S.*)$")]
     private static partial Regex ChoiceLine();
 
@@ -63,7 +80,7 @@ internal static partial class QuestionTextParser
     [GeneratedRegex(@"^[(\[]?(?:[A-Ha-h]|[أاإبجدهو])[)\].]?(?:\s*(?:,|،|;|&|\||/|\+|and|و|\s)\s*[(\[]?(?:[A-Ha-h]|[أاإبجدهو])[)\].]?)*$")]
     private static partial Regex LettersOnly();
 
-    [GeneratedRegex(@"_{3,}|\.{5,}|…{2,}")]
+    [GeneratedRegex(@"_{3,}|ـ{3,}|\.{5,}|…{2,}")]
     private static partial Regex Blank();
 
     public static Result Parse(string text)
@@ -72,12 +89,17 @@ internal static partial class QuestionTextParser
             .Replace("\r\n", "\n")
             .Replace('\r', '\n')
             .Split('\n')
-            .Select(line => WesternDigits(line).Trim())
+            .Select(line => Clean(line).Trim())
             .ToList();
 
         var drafts = new List<Draft>();
         var skipped = 0;
-        var numbered = lines.Any(line =>
+        var marks = lines.Select(line => QuestionMark().Match(line)).Where(m => m.Success).ToList();
+        var marked = marks.Count > 0;
+
+        // With a bare "س:" the marks separate the questions, so numbered lines
+        // under them are part of a question or an answer.
+        var numbered = marks.All(m => m.Groups["n"].Success) && lines.Any(line =>
             NumberedLine().Match(line) is { Success: true } match &&
             match.Groups["n"].Value is "1" or "01");
 
@@ -97,7 +119,21 @@ internal static partial class QuestionTextParser
                 continue;
             }
 
-            if (numbered)
+            if (marked && QuestionMark().Match(line) is { Success: true } mark)
+            {
+                current = new Draft
+                {
+                    Line = index + 1,
+                    Number = mark.Groups["n"].Success
+                        ? int.Parse(mark.Groups["n"].Value)
+                        : (current?.Number ?? 0) + 1,
+                    Marked = true
+                };
+
+                drafts.Add(current);
+                line = mark.Groups["text"].Value.Trim();
+            }
+            else if (numbered)
             {
                 var match = NumberedLine().Match(line);
 
@@ -124,7 +160,15 @@ internal static partial class QuestionTextParser
                     line = match.Groups["text"].Value.Trim();
                 }
             }
-            else if (StartsUnnumbered(line, current, afterGap))
+            else if (marked && current is null)
+            {
+                // A title above the first "س".
+                skipped++;
+                continue;
+            }
+            else if (marked
+                ? current!.HasAnswer && afterGap && EndsAsQuestion(line) && !AnswerMark().IsMatch(line)
+                : StartsUnnumbered(line, current, afterGap))
             {
                 current = new Draft { Line = index + 1 };
                 drafts.Add(current);
@@ -147,7 +191,7 @@ internal static partial class QuestionTextParser
         return new Result(
             questions,
             skipped > 0
-                ? $"{skipped} line(s) above the first numbered question " +
+                ? $"{skipped} line(s) above the first question " +
                   "were left out (titles or instructions)."
                 : null);
     }
@@ -188,6 +232,7 @@ internal static partial class QuestionTextParser
         }
 
         if (AnswerLabel().Match(line) is { Success: true, Index: 0 } ||
+            AnswerMark().IsMatch(line) ||
             PointsLine().IsMatch(line) ||
             IsNextChoice(line, current))
         {
@@ -209,7 +254,19 @@ internal static partial class QuestionTextParser
             return;
         }
 
+        if (!draft.HasAnswer && AnswerMark().Match(line) is { Success: true } mark &&
+            IsAnswerMark(mark, line, draft))
+        {
+            Answered(draft, mark.Groups["text"].Value, line);
+            return;
+        }
+
         var label = AnswerLabel().Match(line);
+
+        if (!label.Success && draft.Marked)
+        {
+            label = AnswerMarkInside().Match(line);
+        }
 
         if (label.Success && !draft.HasAnswer)
         {
@@ -220,9 +277,7 @@ internal static partial class QuestionTextParser
                 AddLine(draft, before);
             }
 
-            draft.HasAnswer = true;
-            draft.Answer = line[(label.Index + label.Length)..].Trim();
-            draft.LastLength = line.Length;
+            Answered(draft, line[(label.Index + label.Length)..], line);
             return;
         }
 
@@ -235,6 +290,11 @@ internal static partial class QuestionTextParser
 
         if (IsNextChoice(line, draft))
         {
+            if (draft.Choices.Count == 0)
+            {
+                draft.ChoiceSign = Sign(line);
+            }
+
             foreach (var choice in SplitChoices(line, draft.Choices.Count))
             {
                 draft.Choices.Add(choice);
@@ -264,6 +324,35 @@ internal static partial class QuestionTextParser
 
         draft.LastLength = line.Length;
     }
+
+    private static void Answered(Draft draft, string answer, string line)
+    {
+        draft.HasAnswer = true;
+        draft.Answer = answer.Trim();
+        draft.LastLength = line.Length;
+    }
+
+    // "ج" is also the third Arabic choice (أ، ب، ج).
+    private static bool IsAnswerMark(Match mark, string line, Draft draft)
+    {
+        if (!IsNextChoice(line, draft))
+        {
+            // "ج)" on its own is an answer only under a "س".
+            return draft.Marked || mark.Groups["sign"].Value is ":" or "：" or "/";
+        }
+
+        // Written like the other choices, it is the third one, unless it only
+        // names choices above it, as "ج: ب" does.
+        return Sign(line) != draft.ChoiceSign ||
+               draft.Marked && LettersOnly().IsMatch(mark.Groups["text"].Value.Trim()) &&
+               ChosenIndexes(draft, mark.Groups["text"].Value.Trim()).Count > 0;
+    }
+
+    // What follows the letter of a choice line: ")" in "أ)", ":" in "أ:".
+    private static char Sign(string line) =>
+        line.TrimStart('*', ' ', '(', '[').TrimStart("ABCDEFGHabcdefghأاإبجدهوـ ".ToCharArray()) is [var first, ..]
+            ? first
+            : ' ';
 
     private static string Join(string text, string line, int lastLength)
     {
@@ -381,7 +470,7 @@ internal static partial class QuestionTextParser
         var start = lines.FindLastIndex(line => AnswerKeyHeading().IsMatch(line));
 
         return start > 0 &&
-               lines.Skip(start + 1).Any(line => NumberedLine().IsMatch(line))
+               lines.Skip(start + 1).Any(line => KeyLine(line).Success)
             ? start
             : -1;
     }
@@ -396,7 +485,7 @@ internal static partial class QuestionTextParser
 
         foreach (var line in lines.Skip(from).Where(line => line.Length > 0))
         {
-            var match = NumberedLine().Match(line);
+            var match = KeyLine(line);
 
             if (match.Success)
             {
@@ -420,6 +509,12 @@ internal static partial class QuestionTextParser
             lastLength = line.Length;
         }
     }
+
+    // "1. ..." or "ج1: ..." in the answers at the end.
+    private static Match KeyLine(string line) =>
+        AnswerMark().Match(line) is { Success: true } mark && mark.Groups["n"].Success
+            ? mark
+            : NumberedLine().Match(line);
 
     // ---- one question ----
 
@@ -577,10 +672,11 @@ internal static partial class QuestionTextParser
     }
 
     private static bool? TrueOrFalse(string text) =>
-        text.Trim().TrimEnd('.').ToLowerInvariant() switch
+        string.Concat(text.Where(c => c is not (>= 'ً' and <= 'ْ')))
+            .Trim().Trim('(', ')', '.').Trim().ToLowerInvariant() switch
         {
-            "true" or "t" or "صح" or "صواب" or "صحيح" or "صحيحة" => true,
-            "false" or "f" or "خطأ" or "خطا" or "غلط" or "خاطئة" => false,
+            "true" or "t" or "صح" or "صواب" or "صحيح" or "صحيحة" or "صحيحه" or "✓" or "✔" or "√" => true,
+            "false" or "f" or "خطأ" or "خطا" or "غلط" or "خاطئ" or "خاطئة" or "خاطئه" or "✗" or "✘" or "×" => false,
             _ => null
         };
 
@@ -597,9 +693,15 @@ internal static partial class QuestionTextParser
     private static decimal Amount(Match match) =>
         decimal.Parse(match.Groups["n"].Value, CultureInfo.InvariantCulture);
 
-    private static string WesternDigits(string line) =>
-        string.Concat(line.Select(letter =>
-            letter is >= '٠' and <= '٩' ? (char)('0' + letter - '٠') : letter));
+    // Western digits, and without the invisible direction marks that Word and
+    // PDF files put around Arabic.
+    private static string Clean(string line) =>
+        string.Concat(line
+            .Where(letter => letter is not ('‎' or '‏' or '؜' or '﻿'
+                or (>= '‪' and <= '‮') or (>= '⁦' and <= '⁩')))
+            .Select(letter =>
+                letter is >= '٠' and <= '٩' ? (char)('0' + letter - '٠') :
+                letter is >= '۰' and <= '۹' ? (char)('0' + letter - '۰') : letter));
 
     private sealed record Choice(string Text, bool IsCorrect);
 
@@ -608,6 +710,11 @@ internal static partial class QuestionTextParser
         public int Line { get; init; }
 
         public int Number { get; init; }
+
+        // Opened by "س".
+        public bool Marked { get; init; }
+
+        public char ChoiceSign { get; set; }
 
         public string Text { get; set; } = string.Empty;
 

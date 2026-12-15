@@ -3,6 +3,22 @@ using ClassBridge.Client.Services;
 
 namespace ClassBridge.Client.Contracts;
 
+// Who marks written answers and when students see their results.
+public enum QuizMarking
+{
+    // Written answers without includes wait for the teacher; results are
+    // published by the teacher or when the quiz closes.
+    Teacher = 0,
+
+    // Everything is marked by the computer and each student sees the
+    // result as soon as they submit.
+    AutoOnSubmit = 1,
+
+    // Everything is marked by the computer; results are published when
+    // the quiz closes.
+    AutoAtClose = 2
+}
+
 public sealed class QuizDetails
 {
     public int Id { get; set; }
@@ -26,6 +42,8 @@ public sealed class QuizDetails
     public decimal PassingPercent { get; set; }
 
     public bool IsPublished { get; set; }
+
+    public QuizMarking Marking { get; set; }
 }
 
 public sealed class SaveQuizRequest : IValidatableObject
@@ -64,9 +82,18 @@ public sealed class SaveQuizRequest : IValidatableObject
 
     public bool IsPublished { get; set; }
 
+    public QuizMarking Marking { get; set; } = QuizMarking.Teacher;
+
     public IEnumerable<ValidationResult> Validate(
         ValidationContext validationContext)
     {
+        if (!Enum.IsDefined(Marking))
+        {
+            yield return new ValidationResult(
+                "Choose how the quiz is marked.",
+                new[] { nameof(Marking) });
+        }
+
         if (AvailableUntilUtc <= AvailableFromUtc)
         {
             yield return new ValidationResult(

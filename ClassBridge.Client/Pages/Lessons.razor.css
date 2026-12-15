@@ -1,0 +1,12 @@
+/* The whole card opens the lesson; the buttons sit above that link. */
+.lesson-card{transition:border-color var(--dur-ui) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out),transform var(--dur-ui) var(--ease-out)}
+/* The lesson under the pointer lifts off the list; pressing it sets it back down a little. */
+@media(hover:hover){
+.lesson-card:hover{border-color:var(--teal);transform:translateY(-4px);box-shadow:0 14px 28px -8px rgb(15 23 42/.22),0 4px 10px -4px rgb(15 23 42/.14)}
+:root.theme-dark .lesson-card:hover{border-color:#FBBF24;box-shadow:0 16px 30px -8px rgb(0 0 0/.75),0 0 0 1px #FBBF24}
+}
+.lesson-card:has(.stretched-link:active){transform:translateY(-1px) scale(.995);transition-duration:var(--dur-press)}
+@media(prefers-reduced-motion:reduce){.lesson-card:hover,.lesson-card:has(.stretched-link:active){transform:none}}
+.lesson-card:has(.stretched-link:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+.lesson-actions a{position:relative;z-index:2}
+.icon-action{display:inline-flex;align-items:center;justify-content:center;min-width:44px}

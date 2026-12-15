@@ -108,6 +108,86 @@ Check(arabic.Count == 3 && Right(arabic[0].Request) == "القاهرة", "Arabic
 Check(arabic[1].Request.ModelAnswer == "يتبخر الماء ثم يتكثف ثم يسقط المطر", "Arabic model answer");
 Check(Right(arabic[2].Request) == "True", "Arabic true or false");
 
+// "س" asks and "ج" answers.
+var short1 = Parse("""
+    اختبار العلوم
+
+    س: ما هي عاصمة مصر؟
+    ج: القاهرة
+    س/ ما الكوكب الأحمر؟
+    ج/ المريخ
+    س١: أي مما يلي من الثدييات؟
+    أ) الحوت
+    ب) القرش
+    ج) التمساح
+    ج: أ
+    س ٢: الشمس تشرق من الغرب
+    ج: خطأ
+    س 3 - ما ناتج ٥ × ٦ ؟ ج: ٣٠
+    س: عاصمة فرنسا هي ______
+    ج: باريس
+    السؤال الأول: ما وحدة قياس القوة؟
+
+    ج: النيوتن
+    س) اختر كل الأعداد الزوجية
+    أ) ٢
+    ب) ٣
+    ج) ٤
+    ج: أ، ج
+    س: ما قيمة س إذا كان س - ٣ = ٠ ؟
+    ج: س = ٣
+    س. اذكر حالات المادة
+    ج:
+    ١- صلبة
+    ٢- سائلة
+    """);
+Check(short1.Count == 10, $"س/ج: ten questions ({short1.Count})");
+Check(short1.All(q => q is { HasAnswer: true, Problem: null }), "س/ج: every question has its answer");
+Check(short1[0].Request is { Text: "ما هي عاصمة مصر؟", ModelAnswer: "القاهرة" }, "س: and ج:");
+Check(short1[1].Request.ModelAnswer == "المريخ", "س/ and ج/");
+Check(Right(short1[2].Request) == "الحوت" && short1[2].Request.Options.Count == 3, "ج) is a choice, ج: the answer");
+Check(Right(short1[3].Request) == "False", "Arabic false");
+Check(short1[4].Request is { Text: "ما ناتج 5 × 6 ؟", ModelAnswer: "30" }, "Question and answer on one line");
+Check(short1[5].Request.Type == QuestionType.FillBlank && Right(short1[5].Request) == "باريس", "Arabic blank");
+Check(short1[6].Request is { Text: "ما وحدة قياس القوة؟", ModelAnswer: "النيوتن" }, "Numbered in words, empty line before ج");
+Check(Right(short1[7].Request) == "2|4", "Two correct Arabic choices");
+Check(short1[8].Request.ModelAnswer == "س = 3", "س inside maths is not a new question");
+Check(short1[9].Request.ModelAnswer == "1- صلبة\n2- سائلة", "List as an answer under ج:");
+
+var short2 = Parse("""
+    سؤال 1: اختر الإجابة
+    أ- أحمر
+    ب- أزرق
+    ج: ب
+    س2) كم عدد القارات؟
+    ج2) سبعة
+    س:
+    ما أطول نهر في العالم؟
+    جـ: النيل
+    س: اختر العاصمة
+    أ) طنطا
+    ب) القاهرة
+    ج: ب
+    س: اختر اللون
+    أ- أحمر
+    ب- أخضر
+    ج- أزرق
+    جواب: ج
+    ‏س: هل الماء سائل؟‏
+    ‏ج: (صح)
+    """);
+Check(short2.Count == 6 && short2.All(q => q is { HasAnswer: true, Problem: null }), $"س/ج: second set ({short2.Count})");
+Check(Right(short2[0].Request) == "أزرق" && short2[0].Request.Options.Count == 2, "ج: ب under two dashed choices is the answer");
+Check(short2[1].Request is { Text: "كم عدد القارات؟", ModelAnswer: "سبعة" }, "س2) and ج2)");
+Check(short2[2].Request is { Text: "ما أطول نهر في العالم؟", ModelAnswer: "النيل" }, "س alone on its line, جـ");
+Check(Right(short2[3].Request) == "القاهرة", "Two choices then ج: letter");
+Check(Right(short2[4].Request) == "أزرق" && short2[4].Request.Options.Count == 3, "ج- is the third choice");
+Check(Right(short2[5].Request) == "True", "Invisible direction marks, (صح)");
+
+var shortKey = Parse("س1: ما أكبر كوكب؟\nس2: ما أصغر كوكب؟\n\nالإجابات\nج1: المشتري\nج2: عطارد");
+Check(shortKey.Count == 2 && shortKey[0].Request.ModelAnswer == "المشتري" && shortKey[1].Request.ModelAnswer == "عطارد", "ج answers at the end");
+Check(Parse("1. اختر\nأ) س\nب) ص\nج) ع\nالإجابة: ج") is [{ Request.Options.Count: 3 } third] && Right(third.Request) == "ع", "Choice ج without س marks");
+
 var key = Parse("1. First?\n2. Second?\nA) x\nB) y\n\nAnswers\n1. One\n2. B");
 Check(key.Count == 2 && key[0].Request.ModelAnswer == "One" && Right(key[1].Request) == "y", "Answer key at the end");
 
@@ -127,13 +207,75 @@ Check(!Close("Water vapour does not rise, cool or condense into tiny drops", clo
 Check(Close("Paris", "The capital of France is Paris", "What is the capital of France?"), "Words of the question not needed");
 Check(!Close("The capital of France", "The capital of France is Paris", "What is the capital of France?"), "Repeating the question is not an answer");
 Check(!Close("It boils at 90 degrees celsius", "It boils at 100 degrees celsius"), "Wrong number");
-Check(Close("it is osmosis", "osmosis") && !Close("osmotic", "osmosis") && !Close("alkene", "alkane"), "Single words stay strict");
+Check(Close("it is osmosis", "osmosis") && !Close("osmotic", "osmosis") && !Close("mitosis", "meiosis"), "Different words stay different");
+
+// Spelling mistakes.
+Check(Close("it is osmosys", "osmosis") && Close("by evaportaion", "evaporation") && Close("photosinthesis", "photosynthesis"), "One or two wrong letters");
+Check(Close("the proccess of osmosis", "process") && Close("the proces of osmosis", "process"), "Doubled or missing letter");
+Check(!Close("the procces of osmosis", "process"), "Two mistakes in a short word are too many");
+Check(Close("alkene", "alkane") && !Close("alkene", "\"alkane\"") && Close("an alkane", "\"alkane\""), "Quotes make a word exact");
+Check(!Close("bell", "cell") && !Close("cat", "car") && !Close("16", "15"), "First letter, short words and numbers stay exact");
+Check(Close("water vapor rises, cols and condenses into tiny drops", clouds), "Typos in a sentence");
+Check(Close("البناء الضؤئي", "البناء الضوئي") && Close("عملية التبخير", "التبخر"), "Arabic spelling mistakes");
+Check(!Close("cycle of watr", "water cycle"), "Typos keep the word order");
+
+// The two cases from the teacher's screenshot.
+const string x = "ما قيمة س إذا كان س - 3 = 0 ؟";
+Check(Close("3", "س = 3", x) && Close("س=3", "س = 3", x) && Close("س - 3 = 0 إذن س = ٣", "س = 3", x), "x = 3 answered as 3");
+Check(!Close("35", "س = 3", x) && !Close("س = 35", "س = 3", x) && !Close("-3", "س = 3", x) && !Close("", "س = 3", x), "Wrong values for x = 3");
+Check(Close("x = -2.5", "x = -2.5") && !Close("2.5", "x = -2.5"), "Negative values");
+var states = AnswerMatcher.TermsOf(AnswerMatcher.WithInclude("1- صلبة\n2- سائلة\n3- غازية", 4000));
+Check(states.SequenceEqual(new[] { "صلبة", "سائلة", "غازية" }), "List numbers left out of includes: " + string.Join("|", states));
+Check(AnswerMatcher.TermsOf("include: 1- صلبة\ninclude: 2) سائلة\ninclude: 1.5 litres").SequenceEqual(new[] { "صلبة", "سائلة", "1.5 litres" }), "List numbers in saved includes");
+Check(Mark(1, "include: 1- صلبة\ninclude: 2- سائلة\ninclude: 3- غازية", "صلب و سائل و غاز") == 1, "صلب و سائل و غاز gets full marks");
+Check(Mark(1, "include: 1- صلبة\ninclude: 2- سائلة\ninclude: 3- غازية", "صلب وسائل") == 0.66m, "Two of three states");
+const string cycleAnswer = "تتبخر ثم تتكثف على شكل سحب ثم تمطر";
+Check(Close(cycleAnswer, "يتبخر") && Close(cycleAnswer, "يتكثف") && Close(cycleAnswer, "مطر"), "Arabic verb forms: تتبخر for يتبخر, تمطر for مطر");
+Check(Mark(1, "include: يتبخر\ninclude: مطر\ninclude: يتكثف", cycleAnswer) == 1, "The water cycle answer gets full marks");
+Check(Close("نتبخر", "يتبخر") && Close("أتبخر", "يتبخر") && Close("التبخر", "يتبخر"), "Other persons and the noun");
+Check(!Close("تمر", "مطر") && !Close("يكتب", "يتبخر") && !Close("تسقط", "يتكثف"), "Different Arabic words stay different");
+Check(Close("الطاقات المتجددة", "الطاقة المتجددة") && !Close("غزال", "غازية"), "Arabic word endings");
 Check(!Close("15", "5") && Close("it is 5 cm", "5") && !Close("I know", "no") && !Close("text", "x"), "Short answers are whole words");
 Check(!Close("cycle of water", "water cycle"), "Two words stay as written");
 Check(!Close("velocity is x < 5 metres", "velocity is x > 5 metres"), "Signs are not ignored");
 Check(Close("الماء يتبخر ويتكثف ثم يسقط المطر", "يتبخر الماء ثم يتكثف ثم يسقط المطر"), "Arabic close answer");
 Check(!Close("الماء لا يتبخر ثم يتكثف ثم يسقط المطر", "يتبخر الماء ثم يتكثف ثم يسقط المطر"), "Arabic opposite answer");
 Check(AnswerMatcher.WithInclude("One\nTwo", 4000) == "One\nTwo\ninclude: One\ninclude: Two", "Include lines added");
+
+// A share of the points for each include found.
+decimal? Mark(decimal points, string model, string answer) => AttemptReviewService.AutoScoreWritten(
+    new QuizQuestion { Type = QuestionType.Written, Text = "Explain.", Points = points, ModelAnswer = model },
+    new QuizAnswerData { Text = answer });
+Check(Mark(2, "include: evaporation\ninclude: condensation", "evaporation and condensation") == 2, "Both includes: full marks");
+Check(Mark(2, "include: evaporation\ninclude: condensation", "only evaporaton") == 1, "One of two includes: half: " + Mark(2, "include: evaporation\ninclude: condensation", "only evaporaton"));
+Check(Mark(2, "include: evaporation\ninclude: condensation", "rain") == 0, "No include found: zero");
+Check(Mark(1, "include: solid\ninclude: liquid\ninclude: gas", "solid") == 0.33m, "A third of a point, not rounded up");
+Check(Mark(1, "Model answer only", "anything") is null, "No includes: the teacher marks it");
+
+// Marking modes, on an attempt with a written question without includes.
+QuizAttempt Closed(QuizMarking marking, string model, string answer)
+{
+    var question = new QuizQuestion { Id = 1, Type = QuestionType.Written, Text = "Name the states.", Points = 3, ModelAnswer = model };
+    var attempt = new QuizAttempt { Status = AttemptStatus.InProgress, MaxScore = 3 };
+    attempt.Answers.Add(new QuizAttemptAnswer { QuestionId = 1,
+        AnswerJson = JsonSerializer.Serialize(new QuizAnswerData { Text = answer }, JsonSerializerOptions.Web) });
+    StudentWorkService.CloseAttempt(attempt, [question], DateTime.UtcNow, DateTime.UtcNow, marking);
+    return attempt;
+}
+const string statesModel = "1- صلبة\n2- سائلة\n3- غازية";
+Check(Closed(QuizMarking.Teacher, statesModel, "صلب") is { Status: AttemptStatus.AwaitingMarking, PublishedAtUtc: null }, "Teacher marking: no includes waits");
+Check(Closed(QuizMarking.AutoAtClose, statesModel, "صلب و سائل") is { Status: AttemptStatus.Graded, Score: 2, PublishedAtUtc: null }, "Automatic: model answer lines, published at close");
+Check(Closed(QuizMarking.AutoOnSubmit, statesModel, "صلب و سائل و غاز") is { Status: AttemptStatus.Graded, Score: 3, PublishedAtUtc: not null }, "Automatic: published on submit");
+Check(Closed(QuizMarking.AutoOnSubmit, "", "anything") is { Status: AttemptStatus.Graded, Score: 0 }, "Automatic: nothing to compare gets zero");
+
+// The editor's include fields: split from the answer and put back.
+var split = IncludeLines.Split("Plants use light.\r\nINCLUDE: *sunlight*\r\ninclude: food\r\ninclude:\r\nSecond line");
+Check(split.Text == "Plants use light.\nSecond line" && split.Terms.SequenceEqual(new[] { "sunlight", "food" }), "Include lines split out");
+var joined = IncludeLines.Join(split.Text, new[] { "sunlight", " include: water ", "", "sunlight" });
+Check(joined == "Plants use light.\nSecond line\ninclude: sunlight\ninclude: water", "Include fields joined: " + joined);
+Check(AnswerMatcher.TermsOf(joined).SequenceEqual(new[] { "sunlight", "water" }), "Joined lines are what marking reads");
+Check(IncludeLines.Join("  ", new[] { " " }) is null && IncludeLines.Join(null, new[] { "cell" }) == "include: cell", "Includes without a model answer");
+Check(IncludeLines.Split(null) is { Text: "", Terms.Count: 0 }, "No model answer");
 Check(AnswerMatcher.WithInclude("Text\ninclude: word", 4000) == "Text\ninclude: word", "The teacher's own include lines kept");
 Check(AnswerMatcher.WithInclude(new string('a', 3000), 4000)!.Length == 3000, "Too long stays for the teacher");
 Check(AnswerMatcher.AsInclude("Paris", 1000) == "include: Paris" && AnswerMatcher.AsInclude("15", 1000) == "15", "Fill in the blank include");
@@ -289,18 +431,12 @@ await Answer(quiz, students[2], q => q.Type == QuestionType.FillBlank ? null : "
 await Answer(second, students[0], q => q.Type == QuestionType.FillBlank ? "Rome" : Good(q));
 var attempts = await db.QuizAttempts.AsNoTracking().Where(a => a.WorkspaceId == school.Id).OrderBy(a => a.Id).ToListAsync();
 Check(attempts[0] is { Status: AttemptStatus.Graded, Score: 6 }, "Close answers marked without the teacher");
-Check(attempts[2].Status == AttemptStatus.AwaitingMarking, "Other answers wait for the teacher");
-var missed = await quizzes.GetMostMissedAsync(teacher, 5);
-Check(missed.Count == 1 && missed[0] is { WrongCount: 3, AnswerCount: 4, QuizCount: 2, BankNumber: 7, LessonTitle: "Water cycle" },
+Check(attempts[2] is { Status: AttemptStatus.Graded, Score: 0 }, "Answers with no include found get zero without the teacher");
+var missed = await quizzes.GetMostMissedAsync(teacher, 10);
+Check(missed.Count == 6 && missed[0] is { WrongCount: 3, AnswerCount: 4, QuizCount: 2, BankNumber: 7, LessonTitle: "Water cycle" },
     "Most missed question, over two quizzes, with its lesson: " + JsonSerializer.Serialize(missed));
 Check((await quizzes.GetMostMissedAsync(stranger, 5)).Count == 0, "Another teacher sees nothing");
 await Refused<ValidationException>(() => quizzes.AddFromBankAsync(teacher, quiz.Id, Pick(1)), "Locked after the first attempt");
-
-var review = new AttemptReviewService(factory);
-var waiting = (await review.GetAsync(teacher, attempts[2].Id))!;
-await review.SaveAsync(teacher, attempts[2].Id, new SaveMarksRequest
-    { Marks = waiting.Answers.Where(a => a.NeedsMark).Select(a => new AnswerMark { QuestionId = a.QuestionId, Points = 0 }).ToList() });
-Check((await quizzes.GetMostMissedAsync(teacher, 10)).Count == 6, "Written answers counted once marked");
 
 Console.WriteLine($"{passes} passed, {failures} failed");
 Environment.ExitCode = failures == 0 ? 0 : 1;

@@ -6,8 +6,9 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 
-@* The row of tabs. A tab with several pages drops them down over the current page.
-   The drop-downs are plain <details>; js/cb-ui.js closes them. *@
+@* The row of tabs. A tab with several pages opens the first one, and its arrow drops
+   the list down over the current page. The drop-downs are plain <details>;
+   js/cb-ui.js closes them. *@
 <nav class="cb-tabs @(User.IsInRole("Teacher") ? "is-teacher" : null)" aria-label="Main navigation" data-cb-nav>
     @foreach (var menu in Menus)
     {
@@ -23,18 +24,25 @@
         }
         else
         {
-            <details class="cb-drop" name="cb-menu" @key="(menu.Key, Navigation.Uri)">
-                <summary class="cb-tab @(isActive ? "active" : null)">
+            @* The name opens the menu's first page; the arrow lists the others. *@
+            <div class="cb-tabpair" @key="(menu.Key, Navigation.Uri)">
+                <a class="cb-tab @(isActive ? "active" : null)" href="@items[0].Route"
+                   aria-current="@(ReferenceEquals(items[0], Active) ? "page" : null)"
+                   data-enhance-nav="@(items[0].FullPageLoad ? "false" : null)">
                     <span>@menu.Key</span>
-                    <PortalIcon Name="chevron" Size="14" />
-                </summary>
-                <div class="cb-pop">
-                    @foreach (var item in items)
-                    {
-                        <NavLinkItem Item="item" Active="@ReferenceEquals(item, Active)" />
-                    }
-                </div>
-            </details>
+                </a>
+                <details class="cb-drop" name="cb-menu">
+                    <summary class="cb-tab cb-tab-more" aria-label="More pages" title="More pages">
+                        <PortalIcon Name="chevron" Size="14" />
+                    </summary>
+                    <div class="cb-pop">
+                        @foreach (var item in items)
+                        {
+                            <NavLinkItem Item="item" Active="@ReferenceEquals(item, Active)" />
+                        }
+                    </div>
+                </details>
+            </div>
         }
     }
 </nav>

@@ -1598,6 +1598,9 @@ namespace ClassBridge.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
 
+                    b.Property<int>("Marking")
+                        .HasColumnType("int");
+
                     b.Property<int?>("MaxAttempts")
                         .HasColumnType("int");
 

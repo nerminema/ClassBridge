@@ -92,12 +92,14 @@ else if (_result is not null)
     {
         @foreach (var lesson in _result.Items)
         {
-            <div class="card mb-3" @key="lesson.Id">
+            @* The title's stretched link makes the whole card open the lesson. *@
+            <div class="card mb-3 lesson-card" @key="lesson.Id">
                 <div class="card-body">
                     <div class="d-flex flex-wrap justify-content-between gap-2">
                         <div>
                             <h2 class="h5 mb-1">
-                                @lesson.Title
+                                <a class="stretched-link text-reset text-decoration-none"
+                                   href="@($"/lessons/{lesson.Id}")">@lesson.Title</a>
                                 @if (lesson.EffectivePriceEgp > 0)
                                 {
                                     <span class="badge bg-warning-subtle text-warning-emphasis fs-6 fw-normal ms-1">
@@ -118,15 +120,17 @@ else if (_result is not null)
                             </div>
                         </div>
 
-                        <div class="d-flex flex-wrap gap-2 align-items-start">
-                            <a class="btn btn-sm btn-outline-secondary"
-                               href="@($"/lessons/{lesson.Id}")">
-                                View
+                        <div class="d-flex flex-wrap gap-2 align-items-start lesson-actions">
+                            <a class="btn btn-sm btn-outline-secondary icon-action"
+                               href="@($"/lessons/{lesson.Id}")"
+                               aria-label="View" title="View">
+                                <ClassBridge.Client.Components.Portal.PortalIcon Name="view" Size="18" />
                             </a>
 
-                            <a class="btn btn-sm btn-outline-primary"
-                               href="@($"/lessons/{lesson.Id}/edit")">
-                                Edit
+                            <a class="btn btn-sm btn-outline-primary icon-action"
+                               href="@($"/lessons/{lesson.Id}/edit")"
+                               aria-label="Edit" title="Edit">
+                                <ClassBridge.Client.Components.Portal.PortalIcon Name="edit" Size="18" />
                             </a>
 
                             <a class="btn btn-sm btn-outline-primary"

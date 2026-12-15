@@ -734,7 +734,7 @@ public sealed class StudentWorkService
             ApplyAnswers(context, attempt, questions, request);
         }
 
-        CloseAttempt(attempt, questions, now < deadline ? now : deadline, now);
+        CloseAttempt(attempt, questions, now < deadline ? now : deadline, now, quiz.Marking);
 
         await context.SaveChangesAsync();
 
@@ -907,7 +907,7 @@ public sealed class StudentWorkService
 
             if (now > deadline + Grace)
             {
-                CloseAttempt(attempt, questions, deadline, now);
+                CloseAttempt(attempt, questions, deadline, now, quiz.Marking);
                 changed = true;
             }
         }
@@ -920,15 +920,18 @@ public sealed class StudentWorkService
         return changed;
     }
 
-    // Closes the attempt and marks what a computer can mark. Same rules as
-    // the teacher's marking screen: all or nothing per question, written
-    // answers wait for the teacher, an attempt with none is graded now.
+    // Closes the attempt and marks what a computer can mark: all or nothing
+    // per question, written answers by their includes. On a teacher-marked
+    // quiz, written answers without includes wait for the teacher; on an
+    // automatic one nothing waits, and AutoOnSubmit publishes at once.
     internal static void CloseAttempt(
         QuizAttempt attempt,
         List<QuizQuestion> questions,
         DateTime submittedAtUtc,
-        DateTime now)
+        DateTime now,
+        QuizMarking marking = QuizMarking.Teacher)
     {
+        var automatic = marking != QuizMarking.Teacher;
         decimal total = 0;
         var needsMarking = false;
 
@@ -946,9 +949,9 @@ public sealed class StudentWorkService
 
             if (question.Type == QuestionType.Written)
             {
-                // Full marks when the answer has every "include:" word,
-                // otherwise it waits for the teacher.
-                if (AttemptReviewService.AutoScoreWritten(question, data)
+                // A share of the marks for each "include:" found; without
+                // include lines it waits for the teacher.
+                if (AttemptReviewService.AutoScoreWritten(question, data, automatic)
                     is { } written)
                 {
                     answer.PointsAwarded = written;
@@ -981,6 +984,12 @@ public sealed class StudentWorkService
         attempt.Status = AttemptStatus.Graded;
         attempt.Score = total;
         attempt.GradedAtUtc = now;
+
+        // The student sees the result straight away.
+        if (marking == QuizMarking.AutoOnSubmit)
+        {
+            attempt.PublishedAtUtc ??= now;
+        }
     }
 
     // ---- answers ----

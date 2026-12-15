@@ -207,20 +207,41 @@ public sealed class AttemptReviewService
         return correct ? question.Points : 0;
     }
 
-    // Written questions: when the model answer has "include:" lines and
-    // the student's text matches every one of them, the answer gets full
-    // marks without anyone marking it. Null means it needs a person (no
-    // include lines, or one of them is not matched).
+    // Written questions with "include:" lines are marked without anyone:
+    // each include found in the student's text is worth an equal share of
+    // the points (2 includes on a 2 point question: 1 point each). Null
+    // means there are no include lines, so the teacher marks it.
+    // On an automatically marked quiz, a written question without includes
+    // is marked against the lines of its model answer, and one with
+    // nothing to compare gets zero, so no answer waits for the teacher.
     internal static decimal? AutoScoreWritten(
         QuizQuestion question,
-        QuizAnswerData data)
+        QuizAnswerData data,
+        bool automatic = false)
     {
-        var terms = AnswerMatcher.TermsOf(question.ModelAnswer);
+        var terms = TermsForMarking(question.ModelAnswer, automatic);
 
-        return terms.Count > 0 && terms.All(term =>
-                AnswerMatcher.Matches(data.Text, term, question.Text))
+        if (terms.Count == 0)
+        {
+            return automatic ? 0 : null;
+        }
+
+        var found = terms.Count(term =>
+            AnswerMatcher.Matches(data.Text, term, question.Text));
+
+        // Marks have at most 2 decimals; a share is never rounded up.
+        return found == terms.Count
             ? question.Points
-            : null;
+            : Math.Round(question.Points * found / terms.Count, 2, MidpointRounding.ToZero);
+    }
+
+    internal static List<string> TermsForMarking(string? modelAnswer, bool automatic)
+    {
+        var terms = AnswerMatcher.TermsOf(modelAnswer);
+
+        return terms.Count > 0 || !automatic
+            ? terms
+            : AnswerMatcher.TermsOf(AnswerMatcher.WithInclude(modelAnswer, int.MaxValue));
     }
 
     private static string Normalize(string? text) =>
@@ -251,7 +272,12 @@ public sealed class AttemptReviewService
 
         return question.Type switch
         {
-            QuestionType.Written => question.ModelAnswer ?? string.Empty,
+            // The model answer, then each include as "✓ word" instead of
+            // the raw "include:" lines.
+            QuestionType.Written => string.Join("\n",
+                new[] { IncludeLines.Split(question.ModelAnswer).Text }
+                    .Where(text => text.Length > 0)
+                    .Concat(AnswerMatcher.TermsOf(question.ModelAnswer).Select(term => "✓ " + term))),
             QuestionType.Matching => string.Join("\n", options.Select(o => $"{o.Text} = {o.MatchText}")),
             QuestionType.Ordering or QuestionType.FillBlank =>
                 string.Join("\n", options.Select(o => o.Text)),

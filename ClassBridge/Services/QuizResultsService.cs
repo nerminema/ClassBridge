@@ -156,7 +156,8 @@ public sealed class QuizResultsService
                 attempt,
                 questions,
                 StudentWorkService.DeadlineOf(attempt.StartedAtUtc, quiz),
-                now);
+                now,
+                quiz.Marking);
         }
 
         await context.SaveChangesAsync();

@@ -31,10 +31,25 @@ else if (_submitted is not null || _attempt.Status != AttemptStatus.InProgress)
 
     <div class="alert alert-success" style="max-width: 640px" role="status">
         <h2 class="h5">Your answers were submitted</h2>
-        <p class="mb-0">
-            Your teacher will publish your result when it is ready. You can see
-            it on the quiz page.
-        </p>
+        @if (_submitted is { ResultPublished: true, Score: { } score })
+        {
+            @* Automatically marked quizzes show the result at once. *@
+            <p class="mb-1 fs-5 fw-semibold">
+                @($"Your mark: {score:0.##} / {_submitted.MaxScore:0.##}")
+            </p>
+            @if (_submitted.Passed is { } passed)
+            {
+                <p class="mb-1">@(passed ? "You passed this quiz." : "You did not pass this quiz.")</p>
+            }
+            <p class="mb-0">Your result is also on the quiz page.</p>
+        }
+        else
+        {
+            <p class="mb-0">
+                Your teacher will publish your result when it is ready. You can see
+                it on the quiz page.
+            </p>
+        }
     </div>
 
     <div class="d-flex gap-2">
