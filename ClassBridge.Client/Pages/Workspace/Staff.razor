@@ -184,7 +184,6 @@
             await LoadAsync();
         }
     }
-
     private IEnumerable<StaffMemberItem> Filtered =>
         string.IsNullOrWhiteSpace(_search)
             ? _staff ?? []

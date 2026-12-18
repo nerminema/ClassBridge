@@ -56,9 +56,9 @@ public static class PortalNavigation
 
         new("Groups", "Teaching groups", "groups", "/groups", Staff, ["/join"]),
         new("Groups", "Subjects", "materials", "/subjects", Teacher),
-        new("Groups", "Staff", "students", "/staff", Teacher),
 
         new("Members", "Students", "students", "/students", Teacher),
+        new("Members", "Staff", "students", "/staff", Teacher),
         new("Members", "Parents", "students", "/parents", Teacher),
         new("Members", "Parent links", "approval", "/parents/links", Teacher),
 

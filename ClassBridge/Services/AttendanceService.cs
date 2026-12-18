@@ -747,7 +747,9 @@ public class AttendanceService
                     recipients.Add(parentId);
                 }
 
-                if (status == AttendanceStatus.Absent && student.UserId is not null)
+                // The student hears about an absence or a late arrival too.
+                if (status is AttendanceStatus.Absent or AttendanceStatus.Late &&
+                    student.UserId is not null)
                 {
                     recipients.Add(student.UserId);
                 }
@@ -789,6 +791,19 @@ public class AttendanceService
                 if (!string.IsNullOrWhiteSpace(teacherId))
                 {
                     recipients.Add(teacherId);
+                }
+
+                // The group's assistants follow attendance too.
+                if (session.GroupId is { } sessionGroup)
+                {
+                    recipients.AddRange(await context.GroupMembers
+                        .AsNoTracking()
+                        .Where(member =>
+                            member.GroupId == sessionGroup &&
+                            member.Role == GroupRole.Assistant &&
+                            member.Status == GroupMemberStatus.Active)
+                        .Select(member => member.UserId)
+                        .ToListAsync(cancellationToken));
                 }
 
                 if (student.UserId is not null &&

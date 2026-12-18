@@ -18,7 +18,7 @@ public sealed record MonthlySummary(string School, string Zone, DateOnly Month, 
 }
 
 public sealed record MonthlyPreview(MonthlySummary Report, string? Recipient, string Token, bool Published);
-public sealed record MonthlyReceipt(int WorkspaceId, string ParentId, int Id);
+public sealed record MonthlyReceipt(int WorkspaceId, string ParentId, int Id, string? ChildId = null, string? Month = null);
 public sealed record PublishedReport(int Id, DateTime PublishedUtc, MonthlySummary Report);
 
 public sealed partial class WorkspaceService
@@ -111,7 +111,7 @@ public sealed partial class WorkspaceService
         catch (DbUpdateConcurrencyException) { throw Error(409, refresh); }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
         { throw Error(409, refresh); }
-        return new(id, item.ParentId, item.Id);
+        return new(id, item.ParentId, item.Id, item.ChildId, month.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public async Task<List<PublishedReport>> ParentPublicationsAsync(ClaimsPrincipal user, int? reportId)

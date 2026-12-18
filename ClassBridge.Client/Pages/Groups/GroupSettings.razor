@@ -82,39 +82,6 @@ else
         </div>
     </EditForm>
 
-    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="link-heading">
-        <h2 id="link-heading" class="h5">Group link</h2>
-        <p class="text-muted">
-            Send this link to students.
-            @(Group.BillingInterval == BillingInterval.PerLesson
-                ? "They join for free and buy lessons inside the group."
-                : $"When they open it and pay {BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)} they join the group.")
-        </p>
-
-        @if (Group.JoinPath is not null)
-        {
-            var link = Navigation.ToAbsoluteUri(Group.JoinPath).ToString();
-
-            <div class="input-group mb-2">
-                <input type="text"
-                       class="form-control"
-                       readonly
-                       aria-label="Group link"
-                       value="@link" />
-                <button type="button" class="btn btn-outline-primary" @onclick="() => CopyLinkAsync(link)">
-                    @(_copied ? "Copied" : "Copy")
-                </button>
-            </div>
-
-            <div>
-                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="RegenerateLinkAsync">
-                    Create a new link
-                </button>
-                <span class="form-text ms-2">The old link stops working.</span>
-            </div>
-        }
-    </section>
-
     <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="earnings-heading">
         <h2 id="earnings-heading" class="h5">Earnings</h2>
 
@@ -200,7 +167,6 @@ else
     private bool _busy;
     private bool _saved;
     private string? _error;
-    private bool _copied;
     private GroupEarnings? _earnings;
     private string? _earningsError;
 
@@ -230,50 +196,6 @@ else
         catch (Exception)
         {
             _earningsError = "Unable to load the earnings.";
-        }
-    }
-
-    private async Task CopyLinkAsync(string link)
-    {
-        try
-        {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
-            _copied = true;
-        }
-        catch (Exception)
-        {
-            // The browser refused (or the page is not interactive yet).
-            // The link is still in the box to copy by hand.
-            _copied = false;
-        }
-    }
-
-    private async Task RegenerateLinkAsync()
-    {
-        if (!await JS.InvokeAsync<bool>(
-                "CB.confirm",
-                "Create a new link? The old link will stop working."))
-        {
-            return;
-        }
-
-        _busy = true;
-        _saved = false;
-        _copied = false;
-        _error = null;
-
-        try
-        {
-            await Groups.RegenerateJoinLinkAsync(Id);
-            await OnParametersSetAsync();
-        }
-        catch (Exception)
-        {
-            _error = "Unable to create a new link. Please try again.";
-        }
-        finally
-        {
-            _busy = false;
         }
     }
 

@@ -72,9 +72,22 @@ background-color:#FBBF24;border-color:#FBBF24;color:#121212}
 .theme-dark .nav-links a:hover,.theme-dark .cb-nav-link:hover,.theme-dark .cb-tabs .cb-nav-link:hover,
 .theme-dark .cb-search-panel a:hover,.theme-dark .cb-spot-tile:hover{background-color:#FBBF24;border-color:#FBBF24;color:#121212}
 /* A top-menu item fills a rounded shape inside its full-height tap area. */
-.theme-dark .cb-tab{isolation:isolate;border-radius:var(--r-md)}
-.theme-dark .cb-tab:hover{color:#121212}
-.theme-dark .cb-tab:hover::before{content:"";position:absolute;z-index:-1;inset:7px 2px;border-radius:var(--r-md);background:#FBBF24}
+/* Icons in a highlighted item take the text colour instead of vanishing
+   into the fill (light: white on teal, dark: dark on amber). */
+.cb-nav-link:hover svg,.cb-spot-tile:hover svg,.cb-search-panel a:hover svg{color:inherit}
+/* The shape is the whole tab box (14px padding each side), so the label and
+   its arrow always sit centred in it. Light theme: teal; dark theme: amber. */
+.cb-tab{isolation:isolate;border-radius:var(--r-md)}
+.cb-tabs .cb-tab:hover{color:var(--on-spot)}
+.cb-tabs .cb-tab:hover::before{content:"";position:absolute;z-index:-1;inset:7px 0;border-radius:var(--r-md);background:var(--spot)}
+.cb-tabs .cb-tab:hover svg{color:var(--on-spot)}
+/* A menu is a name plus its arrow: they light up as one shape. */
+.cb-tabs .cb-tabpair{isolation:isolate;border-radius:var(--r-md)}
+.cb-tabs .cb-tabpair:hover::before{content:"";position:absolute;z-index:-1;inset:7px 0;border-radius:var(--r-md);background:var(--spot)}
+.cb-tabs .cb-tabpair .cb-tab:hover::before{content:none}
+.cb-tabs .cb-tabpair:hover .cb-tab,.cb-tabs .cb-tabpair:hover .cb-tab svg{color:var(--on-spot)}
+.theme-dark .cb-tabs .cb-tab:hover,.theme-dark .cb-tabs .cb-tabpair:hover .cb-tab,.theme-dark .cb-tabs .cb-tabpair:hover .cb-tab svg{color:#121212}
+.theme-dark .cb-tabs .cb-tab:hover::before,.theme-dark .cb-tabs .cb-tabpair:hover::before{background:#FBBF24}
 .theme-dark .cb-tab:hover svg,.theme-dark .cb-nav-link:hover svg,.theme-dark .cb-search-panel a:hover svg,.theme-dark .theme-btn:hover .i-sun{color:#121212}
 .theme-dark .cb-icon-button:hover .dot{background:#121212;color:#FBBF24}
 .theme-dark .cb-account-toggle:hover{box-shadow:0 0 0 2px #FBBF24}

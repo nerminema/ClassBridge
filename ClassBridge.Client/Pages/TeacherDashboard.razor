@@ -30,9 +30,10 @@
         </Hello>
     }
 
+    <div class="cb-dash @(groups.Count > 0 ? "has-rail" : null)">
     @if (groups.Count > 0)
     {
-        <div class="cb-seg align-self-start" role="group" aria-label="Show stats for">
+        <div class="cb-seg cb-seg-side" role="group" aria-label="Show stats for">
             <button type="button" aria-pressed="@(chosen.Count == 0 ? "true" : "false")" @onclick="ShowAll">All groups</button>
             @foreach (var group in groups)
             {
@@ -42,6 +43,7 @@
         </div>
     }
 
+    <div class="cb-dash-main">
     @if (!AssessmentsOnly)
     {
         <div class="cb-today" style="--n:3" role="group" aria-label="Workspace overview">
@@ -122,6 +124,8 @@
             <ClassBridge.Client.Components.Quizzes.MissedQuestionsChart Questions="data.Missed" />
         }
     </section>
+    </div>
+    </div>
 </div>
 
 @code {

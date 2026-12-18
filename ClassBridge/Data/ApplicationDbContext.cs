@@ -42,6 +42,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Notification> Notifications => Set<Notification>();
 
+    public DbSet<NotificationMarker> NotificationMarkers =>
+        Set<NotificationMarker>();
+
     public DbSet<NotificationPreference> NotificationPreferences =>
         Set<NotificationPreference>();
 

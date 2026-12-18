@@ -1,18 +1,45 @@
-.missed{margin:0}
+.missed{margin:0;--h:260px;--pitch:56px}
 h4{font-size:18px;line-height:28px;font-weight:600;margin:0}
-p{font-size:14px;line-height:22px;color:var(--text-muted);margin:4px 0 12px}
-ol{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-li{border-radius:var(--r-md);padding:6px 10px;margin:0 -10px;transition:background-color var(--dur-ui) var(--ease-out)}
-@media(hover:hover){li:hover{background:var(--tint)}}
-.text{color:var(--text);font-size:15px;line-height:24px;font-weight:500;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.source{color:var(--text-muted);font-size:13px;line-height:20px;margin:2px 0 4px;overflow-wrap:anywhere}
+figcaption p{font-size:14px;line-height:22px;color:var(--text-muted);margin:4px 0 12px}
+ol{list-style:none;margin:0;padding:0}
+
+/* two axes and thin stems with a circle on top, close together */
+.chart{direction:ltr;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;padding-top:12px}
+.yaxis{position:relative;height:var(--h);min-width:2.5rem}
+.yaxis span{position:absolute;inset-inline-end:0;transform:translateY(50%);font-size:12px;line-height:16px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.plot,.xrow{width:calc(var(--n) * var(--pitch) + 24px);max-width:100%}
+.plot{position:relative;height:var(--h);border-inline-start:2px solid var(--border-strong);border-bottom:2px solid var(--border-strong)}
+.cols{position:absolute;inset:0;padding-inline:12px;display:grid;grid-template-columns:repeat(var(--n),minmax(0,var(--pitch)))}
+.col{position:relative;height:100%;display:flex;justify-content:center}
+.stem{position:absolute;bottom:0;width:3px;border-radius:2px 2px 0 0;background:var(--teal);transform-origin:50% 100%;animation:rise .6s var(--ease-out) both}
+
+/* the circle sits on the top of the stem */
+.pt{position:absolute;inset-inline:0;height:0;display:flex;justify-content:center;z-index:1}
+.pt:hover,.pt:focus-within{z-index:5}
+.dot{position:absolute;bottom:-8px;width:16px;height:16px;padding:0;border-radius:50%;border:0;background:var(--teal);cursor:pointer;transition:transform var(--dur-ui) var(--ease-out);animation:pop .6s var(--ease-out) both}
+@media(hover:hover){.dot:hover{transform:scale(1.3)}}
+.dot:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+
+/* what the question is */
+.tip{display:none;position:absolute;top:16px;width:max-content;max-width:min(320px,70vw);padding:10px 12px;border-radius:var(--r-md);background:var(--surface,#fff);border:1px solid var(--border-strong);box-shadow:var(--shadow-pop);text-align:start}
+.pt:hover .tip,.pt:focus-within .tip{display:block}
+.pt.start .tip{inset-inline-start:calc(50% - 20px)}
+.pt.end .tip{inset-inline-end:calc(50% - 20px)}
+.pt.mid .tip{left:50%;translate:-50% 0}
+html[dir=rtl] .pt.mid .tip{left:auto;right:50%;translate:50% 0}
+.text{color:var(--text);font-size:15px;line-height:24px;font-weight:500;overflow-wrap:anywhere}
+.source{color:var(--text-muted);font-size:13px;line-height:20px;margin:4px 0;overflow-wrap:anywhere}
 .source a{color:var(--teal);font-weight:600;text-decoration:none}
 .source a:hover{text-decoration:underline}
-.plot{display:flex;align-items:center;gap:12px}
-.track{flex:1 1 auto;min-width:0;border-inline-start:1px solid var(--border-strong)}
-.bar{height:12px;min-width:3px;background:var(--teal);border-start-end-radius:4px;border-end-end-radius:4px;transform-origin:0 50%;animation:grow .6s var(--ease-out) both}
-html[dir=rtl] .bar{transform-origin:100% 50%}
-@keyframes grow{from{transform:scaleX(0)}}
-.value{flex:0 0 8rem;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.value{color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
 .value strong{color:var(--text);font-size:15px}
-@media(forced-colors:active){.bar{background:CanvasText}}
+
+/* rank and counts under every stem */
+.xrow{grid-column:2;display:grid;padding-inline:12px;grid-template-columns:repeat(var(--n),minmax(0,var(--pitch)));margin-top:6px}
+.xrow li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:16px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.xrow strong{color:var(--text);font-size:13px}
+
+@keyframes rise{from{transform:scaleY(0)}}
+@keyframes pop{from{transform:scale(0)}}
+@media(prefers-reduced-motion:reduce){.stem,.dot{animation:none}}
+@media(forced-colors:active){.stem,.dot{background:CanvasText}}

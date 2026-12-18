@@ -182,7 +182,7 @@ input[type=range]{accent-color:var(--teal)}
 .cb-tabpair{display:flex;position:relative}
 .cb-tabs .cb-tabpair>.cb-tab{padding-inline-end:4px}
 .cb-tabs .cb-tabpair .cb-drop{position:static}
-.cb-tabs .cb-tab-more{padding-inline:6px 12px}
+.cb-tabs .cb-tab-more{padding-inline:6px 14px}
 .cb-drop{position:relative}
 .cb-drop>summary{list-style:none;cursor:pointer}
 .cb-drop>summary::-webkit-details-marker{display:none}
@@ -298,7 +298,10 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .is-spot>.cb-spot-side{order:-1;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-auto-rows:84px;gap:8px}
 .cb-spot-tile{gap:4px;padding:4px;font-size:11px;line-height:14px}
 .cb-spot-tile span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
-.is-spot .cb-spot-body{padding:12px 2px}}
+.is-spot .cb-spot-body{padding:12px 2px}
+/* On a phone the page itself scrolls; the framed section does not get its own scrollbar. */
+.cb-frame.is-spot{height:auto;min-height:0}
+.is-spot .cb-spot-body{overflow:visible}}
 @media print{.cb-frame.is-spot,.is-spot>.cb-spot-main,.is-spot .cb-spot-body{display:block;height:auto;min-height:0;overflow:visible;margin:0;padding:0;background:none}.cb-spot-head,.cb-spot-side{display:none!important}}
 .cb-page-footer{width:100%;max-width:1240px;margin-inline:auto;padding:0 32px 24px;font-size:13px;color:var(--text-muted)}
 .cb-page-footer span{margin-inline-start:12px}
@@ -433,6 +436,14 @@ a.cb-row:active{background:var(--teal-soft)}
 .cb-seg>*:active{transform:scale(.97)}
 @media (hover:hover){.cb-seg>*:hover{color:var(--ink)}}
 .cb-seg>:is([aria-pressed=true],[aria-current=page]){background:var(--teal-soft);color:var(--teal-soft-ink)}
+.cb-dash{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
+.cb-dash-main{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-content:start;min-width:0}
+.cb-seg-side{align-self:start;max-width:100%}
+@media (min-width:900px){
+ .cb-dash.has-rail{grid-template-columns:230px minmax(0,1fr)}
+ .cb-seg-side{position:sticky;top:16px;flex-direction:column;gap:6px;padding:8px;overflow:visible;border-radius:var(--r-lg,14px)}
+ .cb-seg-side>*{min-height:52px;padding:0 18px;font-size:16px;white-space:normal;text-align:start;overflow-wrap:anywhere}
+}
 .num{font-variant-numeric:tabular-nums}
 
 /* confirm dialog (CB.confirm) */
@@ -484,9 +495,14 @@ a.cb-row:active{background:var(--teal-soft)}
 .cb-page-footer{display:none}
 .cb-home{gap:24px}
 .cb-panel{padding:16px}
-.cb-today{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(78%,300px);overflow-x:auto;scroll-snap-type:x proximity;margin-inline:-16px;padding:2px 16px 6px;scrollbar-width:none;overscroll-behavior-x:contain;scroll-padding-inline:16px}
-.cb-today::-webkit-scrollbar{display:none}
-.cb-today>*{scroll-snap-align:start}}
+/* Every overview card is on screen at once: two small cards per row, the next session across both. */
+.cb-today{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cb-today>.is-highlight{grid-column:1/-1;padding:14px 16px}
+.cb-today .cb-tcard:not(.is-highlight){padding:12px 14px;gap:2px}
+.cb-today .cb-tcard small{gap:6px;font-size:13px;line-height:18px}
+.cb-today .cb-tcard .big{font-size:26px;line-height:32px}
+.cb-today .cb-tcard .big.is-text{font-size:18px;line-height:26px}
+.cb-today .cb-tcard .btn{margin-top:6px;min-height:40px}}
 
 @media (max-width:700px){
 .cb-metric-grid{gap:12px}
@@ -502,6 +518,34 @@ a.cb-row:active{background:var(--teal-soft)}
 @media (max-width:430px){.cb-search{min-width:44px}.cb-search:not(:focus-within) label{padding-inline:11px;gap:0}.cb-search:not(:focus-within) input::placeholder{color:transparent}.cb-search:focus-within{position:absolute;inset-inline:16px;z-index:2}}
 @media (max-width:480px){.cb-header .cb-brand{display:none}.cb-topbar,.cb-topbar-right{gap:4px}}
 @media (max-width:359px){.cb-topbar,.cb-topbar-right{gap:0}.cb-topbar .theme-btn{display:none}}
+/* Small phones: the tabs wrap onto as many rows as they need, so every one is fully visible.
+   The bar scrolls away with the page and the menus open right under it. */
+@media (max-width:640px){
+.cb-header{position:relative}
+.cb-tabs{flex-wrap:wrap;overflow:visible;gap:0 2px;min-height:0;padding-block:2px}
+.cb-tab{min-height:44px;padding:0 9px;font-size:14px}
+.cb-tab::after{inset-inline:9px}
+.cb-tabs .cb-tabpair>.cb-tab{padding-inline-end:2px}
+.cb-tabs .cb-tab-more{padding-inline:4px 9px}
+.cb-tabs .cb-pop,.cb-topbar .cb-pop{top:var(--cb-pop-top,118px);max-height:calc(100dvh - var(--cb-pop-top,118px) - 12px)}
+.cb-content .sticky-top{top:0}}
+/* Phones: tables become one card per row, labelled by cb-mobile.js. */
+@media (max-width:600px){
+.cb-stack{display:block;border:0;background:none}
+.cb-stack thead{display:none}
+.cb-stack tbody,.cb-stack tr{display:block}
+.cb-stack tr{margin-bottom:10px;padding:4px 0;border:1px solid var(--line)!important;border-radius:var(--r-md);background:var(--surface)}
+.cb-stack td{display:flex;align-items:baseline;justify-content:space-between;gap:14px;min-width:0!important;padding:7px 14px!important;border:0!important;text-align:end;overflow-wrap:anywhere;background:none!important}
+.cb-stack td[data-label]::before{content:attr(data-label);flex:none;max-width:42%;color:var(--text-muted);font-weight:600;font-size:13px;line-height:20px;text-align:start}
+.cb-stack td[colspan]{display:block;text-align:center}
+.cb-stack td:empty{display:none}
+.cb-stack td{white-space:normal!important}
+.cb-stack td .cb-toolbar{justify-content:flex-end}
+:is(.table-responsive,.cb-table-wrap):has(>.cb-stack){overflow:visible}
+.cb-content pre{overflow-x:auto}
+.modal-dialog{margin:8px}
+.cb-dialog{padding:18px}
+}
 /* Phones never zoom into a field when its text is at least 16px. */
 @media (pointer:coarse){.form-control-sm,.form-select-sm{font-size:16px;min-height:44px}.nav-tabs .nav-link{min-height:44px}}
 

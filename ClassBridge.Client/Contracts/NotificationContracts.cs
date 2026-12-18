@@ -7,7 +7,13 @@ public enum NotificationType
     Attendance = 2,
     Message = 3,
     Complaint = 4,
-    System = 5
+    System = 5,
+    Quiz = 6,
+    Homework = 7,
+    Session = 8,
+    Payment = 9,
+    Report = 10,
+    StudentAlert = 11
 }
 
 public enum NotificationFilter

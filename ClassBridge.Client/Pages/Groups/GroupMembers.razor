@@ -10,6 +10,7 @@
 @inherits GroupPageBase
 
 @inject IJSRuntime JS
+@inject IStaffAccountGateway Accounts
 
 <PageTitle>@(Group?.Name ?? "Group") - Members - ClassBridge</PageTitle>
 
@@ -118,7 +119,82 @@ else
                         }
                     </div>
                 </div>
+
+                @if (Group.JoinPath is not null)
+                {
+                    var link = Navigation.ToAbsoluteUri(Group.JoinPath).ToString();
+
+                    <div class="col-12">
+                        <label for="group-link" class="form-label">Group link</label>
+
+                        <div class="input-group mb-2">
+                            <input id="group-link"
+                                   type="text"
+                                   class="form-control"
+                                   readonly
+                                   value="@link" />
+                            <button type="button" class="btn btn-outline-primary" @onclick="() => CopyLinkAsync(link)">
+                                @(_copied ? "Copied" : "Copy")
+                            </button>
+                        </div>
+
+                        <div class="form-text mb-2">
+                            Send this link to students.
+                            @(Group.BillingInterval == BillingInterval.PerLesson
+                                ? "They join for free and buy lessons inside the group."
+                                : $"When they open it and pay {BillingCycle.PriceText(Group.BillingInterval, Group.JoinFeeEgp)} they join the group.")
+                        </div>
+
+                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_busy" @onclick="RegenerateLinkAsync">
+                            Create a new link
+                        </button>
+                        <span class="form-text ms-2">The old link stops working.</span>
+                    </div>
+                }
             </div>
+        </details>
+    }
+
+    @if (_created is not null)
+    {
+        <div class="alert alert-success" role="status">
+            <p class="mb-1">Account created for <bdi data-no-tr>@_created.Name</bdi> and added to this group. Share these sign-in details now; the password is shown only once.</p>
+            <p class="mb-1"><span>Email</span>: <code data-no-tr>@_created.Email</code></p>
+            <p class="mb-2"><span>Temporary password</span>: <code data-no-tr>@_created.TemporaryPassword</code></p>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _created = null">Done</button>
+        </div>
+    }
+
+    @if (IsTeacher && !Group.IsArchived)
+    {
+        <details class="card card-body mb-3">
+            <summary class="fw-bold">Create an assistant account</summary>
+
+            <p class="form-text mt-2 mb-2">
+                Make an assistant account now and add it to this group. They sign in with
+                the temporary password and must choose their own.
+            </p>
+
+            <form class="row g-3" style="max-width: 56rem" @onsubmit="CreateAssistantAsync" @onsubmit:preventDefault>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="new-name">Full name</label>
+                    <input id="new-name" class="form-control" maxlength="100" required autocomplete="off"
+                           @bind="_new.FullName" disabled="@_busy" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="new-email">Email</label>
+                    <input id="new-email" class="form-control" type="email" maxlength="256" required autocomplete="off"
+                           @bind="_new.Email" disabled="@_busy" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="new-password">Temporary password</label>
+                    <input id="new-password" class="form-control" type="text" maxlength="100" autocomplete="off"
+                           placeholder="Leave empty to generate" @bind="_new.Password" disabled="@_busy" />
+                </div>
+                <div class="col-12">
+                    <button class="btn btn-primary" type="submit" disabled="@_busy">Create account</button>
+                </div>
+            </form>
         </details>
     }
 
@@ -324,6 +400,87 @@ else
     private bool _busy;
     private string? _error;
     private string? _message;
+    private bool _copied;
+    private CreateStaffAccountRequest _new = new();
+
+    private async Task CopyLinkAsync(string link)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+            _copied = true;
+        }
+        catch (Exception)
+        {
+            // The browser refused; the link is still in the box to copy by hand.
+            _copied = false;
+        }
+    }
+
+    private async Task RegenerateLinkAsync()
+    {
+        if (!await JS.InvokeAsync<bool>(
+                "CB.confirm",
+                "Create a new link? The old link will stop working."))
+        {
+            return;
+        }
+
+        _busy = true;
+        _copied = false;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await Groups.RegenerateJoinLinkAsync(Id);
+            await RefreshGroupAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to create a new link. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+    private CreatedStaffAccount? _created;
+
+    // Creates the account and puts it straight into this group.
+    private async Task CreateAssistantAsync()
+    {
+        _busy = true;
+        _error = null;
+        _message = null;
+        _created = null;
+
+        try
+        {
+            _new.AllGroups = false;
+            _new.GroupIds = [Id];
+            _created = await Accounts.CreateAsync(_new);
+            _new = new();
+
+            await ReloadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Only the group's teacher can create assistants.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to create the account. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     // Only staff can see banned members.
     private IEnumerable<string> Filters =>

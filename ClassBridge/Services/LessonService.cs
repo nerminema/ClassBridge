@@ -159,6 +159,41 @@ public sealed class LessonService
             .Select(member => member.UserId)
             .ToListAsync();
 
+        // A confirmed parent is told the lesson needs payment too.
+        var parentLinks = await context.Users
+            .AsNoTracking()
+            .Where(user =>
+                studentIds.Contains(user.Id) &&
+                user.ParentUserId != null &&
+                user.ParentLinkStatus == ParentLinks.Confirmed)
+            .Select(user => new { Child = user.Id, Parent = user.ParentUserId!, user.FullName })
+            .ToListAsync();
+
+        foreach (var family in parentLinks.GroupBy(link => link.Parent))
+        {
+            try
+            {
+                var children = string.Join(", ", family.Select(link =>
+                    string.IsNullOrWhiteSpace(link.FullName) ? "your child" : link.FullName));
+
+                await _notifications.CreateAsync(
+                    workspaceId,
+                    family.Key,
+                    NotificationType.Payment,
+                    $"New lesson, payment required: {lesson.Title}",
+                    $"{lesson.GroupName}: {children} can open this new lesson after paying " +
+                    $"{lesson.EffectivePriceEgp:0.##} EGP.",
+                    "/parent/payments");
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Could not notify a parent about lesson {LessonId}.",
+                    lesson.Id);
+            }
+        }
+
         foreach (var studentId in studentIds)
         {
             try

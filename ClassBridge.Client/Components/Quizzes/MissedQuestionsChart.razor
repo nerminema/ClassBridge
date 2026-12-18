@@ -3,60 +3,119 @@
 <figure class="missed">
     <figcaption>
         <h4>Most missed questions</h4>
-        <p>Number of wrong answers, all quizzes. Unanswered counts as wrong.</p>
+        <p>Share of students who answered wrong, all quizzes. Unanswered counts as wrong. Hover a circle to see the question.</p>
     </figcaption>
 
-    @if (Questions.Count == 0)
+    @if (_rows.Count == 0)
     {
         <p>No wrong answers yet. They appear here once students finish a quiz.</p>
     }
     else
     {
-        <ol>
-            @foreach (var question in Questions)
-            {
-                <li @key="question" title="@Tip(question)">
-                    <div class="text" dir="auto">@question.Text</div>
-                    <div class="source">
-                        @if (question.LessonId is { } lessonId)
-                        {
-                            <span>Lesson: <a href="@($"/lessons/{lessonId}/bank")">@question.LessonTitle</a> (question @question.BankNumber)</span>
-                        }
-                        else
-                        {
-                            <span>Not linked to a lesson</span>
-                        }
-                        <span>
-                            · <a href="@($"/quizzes/{question.QuizId}/attempts")">@question.QuizTitle</a>@(question.QuizCount > 1 ? $" and {question.QuizCount - 1} more" : null)
-                        </span>
-                    </div>
-                    <div class="plot">
-                        <div class="track">
-                            <div class="bar" style="width:@Width(question)%"></div>
-                        </div>
-                        <span class="value">
-                            <strong>@question.WrongCount</strong> of @question.AnswerCount (@Percent(question)%)
-                        </span>
-                    </div>
-                </li>
-            }
-        </ol>
+        <div class="chart" style="--n:@_rows.Count">
+            <div class="yaxis" aria-hidden="true">
+                @for (var step = 0; step <= 4; step++)
+                {
+                    <span style="bottom:@(step * 25)%">@(_yMax * step / 4)%</span>
+                }
+            </div>
+
+            <div class="plot">
+                <ol class="cols">
+                    @for (var index = 0; index < _rows.Count; index++)
+                    {
+                        var row = _rows[index];
+                        var question = row.Question;
+
+                        <li class="col" @key="question">
+                            <div class="stem" style="height:@Height(row)%"></div>
+
+                            <div class="pt @Align(index)" style="bottom:@Height(row)%">
+                                <button type="button" class="dot" aria-label="@Tip(row)"></button>
+
+                                <div class="tip" role="tooltip">
+                                    <div class="text" dir="auto">@question.Text</div>
+                                    <div class="source">
+                                        @if (question.LessonId is { } lessonId)
+                                        {
+                                            <span>Lesson: <a href="@($"/lessons/{lessonId}/bank")">@question.LessonTitle</a> (question @question.BankNumber)</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Not linked to a lesson</span>
+                                        }
+                                        <span>
+                                            · <a href="@($"/quizzes/{question.QuizId}/attempts")">@question.QuizTitle</a>@(question.QuizCount > 1 ? $" and {question.QuizCount - 1} more" : null)
+                                        </span>
+                                    </div>
+                                    <div class="value">
+                                        <strong>@question.WrongCount</strong> of @question.AnswerCount wrong (@row.Percent%)
+                                    </div>
+                                </div>
+                            </div>
+                        </li>
+                    }
+                </ol>
+            </div>
+
+            <ol class="xrow" aria-hidden="true">
+                @for (var index = 0; index < _rows.Count; index++)
+                {
+                    <li>
+                        <strong>#@(index + 1)</strong>
+                        <span>@_rows[index].Question.WrongCount/@_rows[index].Question.AnswerCount</span>
+                    </li>
+                }
+            </ol>
+        </div>
     }
 </figure>
 
 @code {
+    private sealed record Row(MissedQuestion Question, double Exact)
+    {
+        public int Percent => (int)Math.Round(Exact);
+    }
+
     [Parameter, EditorRequired]
     public IReadOnlyList<MissedQuestion> Questions { get; set; } = [];
 
-    // Bars share one scale that starts at zero.
-    private string Width(MissedQuestion question) =>
-        (100.0 * question.WrongCount / Questions.Max(item => item.WrongCount))
-        .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private List<Row> _rows = [];
 
-    private static int Percent(MissedQuestion question) =>
-        (int)Math.Round(100.0 * question.WrongCount / question.AnswerCount);
+    // The top of the graph: the highest share, rounded up to a clean step.
+    private int _yMax = 100;
 
-    private static string Tip(MissedQuestion question) =>
-        $"{question.Text}\n{question.WrongCount} wrong of " +
-        $"{question.AnswerCount} answers ({Percent(question)}%)";
+    protected override void OnParametersSet()
+    {
+        // Most missed first: the higher the share, the higher the circle.
+        _rows = Questions
+            .Where(question => question.AnswerCount > 0)
+            .Select(question => new Row(question, 100.0 * question.WrongCount / question.AnswerCount))
+            .OrderByDescending(row => row.Exact)
+            .ThenByDescending(row => row.Question.WrongCount)
+            .ToList();
+
+        var highest = _rows.Count == 0 ? 0 : _rows.Max(row => row.Exact);
+        _yMax = Math.Clamp((int)Math.Ceiling(highest / 20.0) * 20, 20, 100);
+    }
+
+    private string Height(Row row) =>
+        (100.0 * row.Exact / _yMax).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    // The note opens towards the middle, so it never runs off the card.
+    private string Align(int index)
+    {
+        var count = _rows.Count;
+
+        if (count < 3)
+        {
+            return count == 2 ? (index == 0 ? "start" : "end") : "mid";
+        }
+
+        return index < count / 3.0 ? "start" : index >= count * 2 / 3.0 ? "end" : "mid";
+    }
+
+    private static string Tip(Row row) =>
+        $"{row.Question.Text}. {row.Question.WrongCount} wrong of " +
+        $"{row.Question.AnswerCount} answers ({row.Percent}%)";
 }

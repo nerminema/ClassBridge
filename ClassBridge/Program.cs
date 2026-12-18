@@ -106,6 +106,7 @@ builder.Services.AddSingleton(sp => new FormsReader(sp.GetRequiredService<IHttpC
 TeacherGoogle.Register(builder.Services, builder.Configuration);
 builder.Services.AddHostedService<GoogleFormsSync>();
 builder.Services.AddHostedService<SubscriptionReminderService>();
+builder.Services.AddHostedService<NotificationScheduleService>();
 builder.Services.AddScoped<StudentWorkService>();
 builder.Services.AddScoped<StudentProgressService>();
 builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();

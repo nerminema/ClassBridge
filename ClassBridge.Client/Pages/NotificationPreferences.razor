@@ -188,6 +188,12 @@ else
             NotificationType.Message => "Messages",
             NotificationType.Complaint => "Complaints",
             NotificationType.System => "System",
+            NotificationType.Quiz => "Quizzes",
+            NotificationType.Homework => "Homework",
+            NotificationType.Session => "Sessions",
+            NotificationType.Payment => "Payments",
+            NotificationType.Report => "Reports",
+            NotificationType.StudentAlert => "Student alerts",
             _ => "General"
         };
     }
@@ -206,6 +212,18 @@ else
                 "Complaint updates and resolutions.",
             NotificationType.System =>
                 "Important account and system notices.",
+            NotificationType.Quiz =>
+                "New, upcoming and closed quizzes.",
+            NotificationType.Homework =>
+                "New homework and homework due soon.",
+            NotificationType.Session =>
+                "New, changed and cancelled sessions.",
+            NotificationType.Payment =>
+                "Payments, renewals, earnings and unpaid students.",
+            NotificationType.Report =>
+                "Monthly reports that are published or ready to publish.",
+            NotificationType.StudentAlert =>
+                "Students who are removed, banned, or need attention.",
             _ => "Other updates."
         };
     }

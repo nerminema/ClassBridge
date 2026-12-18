@@ -53,9 +53,25 @@ public sealed class MonthlyModel(WorkspaceService workspace, NotificationService
             Notice = "Published to the parent portal. Notifications follow the parent’s preferences.";
             try
             {
-                await notifications.CreateAsync(receipt.WorkspaceId, receipt.ParentId, NotificationType.General,
-                    "Monthly report available", "Sign in to ClassBridge and open Teacher reports to review the latest publication.",
+                var period = receipt.Month ?? "the month";
+                await notifications.CreateAsync(receipt.WorkspaceId, receipt.ParentId, NotificationType.Report,
+                    $"Monthly report available: {period}", $"The {period} report for your child is ready. Open it to see the grades, attendance and the teacher's note.",
                     $"/family/reports/{receipt.Id}");
+
+                // The student is told too; a missing student notice never fails the publication.
+                if (!string.IsNullOrEmpty(receipt.ChildId))
+                {
+                    try
+                    {
+                        await notifications.CreateAsync(receipt.WorkspaceId, receipt.ChildId, NotificationType.Report,
+                            $"Your monthly report is ready: {period}", $"Your {period} report was published for your parent. You can review your results in your reports.",
+                            "/student/reports");
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Student notification failed for publication {Id}", receipt.Id);
+                    }
+                }
             }
             catch (Exception ex)
             {
