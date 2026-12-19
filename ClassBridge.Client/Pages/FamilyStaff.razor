@@ -1,0 +1,165 @@
+@page "/parent/teachers"
+@using System.ComponentModel.DataAnnotations
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Parent")]
+@inject IConversationGateway Conversations
+@inject NavigationManager Nav
+
+<PageTitle>Teachers and assistants - ClassBridge</PageTitle>
+<PortalPageHeader Title="Teachers and assistants" Section="Communication"
+                  Description="The teacher and assistants of each group your children are in. Write to any of them." />
+
+@if (_groups is null && _error is null)
+{
+    <p role="status">Loading…</p>
+}
+else if (_error is not null)
+{
+    <div class="alert alert-warning" role="alert">@_error</div>
+}
+else if (_groups!.Count == 0)
+{
+    <PortalEmptyState Icon="students" Title="No groups yet"
+                      Description="Once your child is linked to you and joins a group, their teacher and assistants appear here." />
+}
+else
+{
+    @foreach (var group in _groups)
+    {
+        <PortalPanel Title="@group.GroupName" @key="group.GroupId">
+            <ChildContent>
+                <p class="fs-meta">
+                    <span>Subject: @if (group.SubjectName is null) { <b>None</b> } else { <b data-no-tr>@group.SubjectName</b> }</span>
+                    <span>@(group.Children.Count == 1 ? "Child:" : "Children:") <b data-no-tr>@string.Join(", ", group.Children)</b></span>
+                </p>
+
+                <ul class="fs-people">
+                    @foreach (var person in group.Staff)
+                    {
+                        var key = $"{group.GroupId}:{person.UserId}";
+                        <li @key="key">
+                            <div class="fs-row">
+                                <span class="fs-avatar" aria-hidden="true" data-no-tr>@Initials(person.Name)</span>
+                                <span class="fs-name">
+                                    <b data-no-tr>@person.Name</b>
+                                    <small class="fs-role @(person.Role == "Teacher" ? "is-teacher" : "")">@(person.Role == "Teacher" ? "Teacher" : "Assistant")</small>
+                                </span>
+                                @if (person.ConversationId is { } id)
+                                {
+                                    <a class="cb-button" href="@($"/conversations/{id}")">Open messages</a>
+                                }
+                                else if (_open != key)
+                                {
+                                    <button type="button" class="cb-button" @onclick="() => Open(key)">Message</button>
+                                }
+                            </div>
+
+                            @if (_open == key && person.ConversationId is null)
+                            {
+                                <form class="fs-compose" @onsubmit="() => SendAsync(person)" @onsubmit:preventDefault>
+                                    <label class="form-label" for="@($"msg-{key}")">@($"Message to {person.Name}")</label>
+                                    <textarea id="@($"msg-{key}")" class="form-control" rows="3"
+                                              maxlength="@ConversationLimits.MaxMessageLength"
+                                              @bind="_message" @bind:event="oninput"></textarea>
+                                    @if (_sendError is not null)
+                                    {
+                                        <p class="text-danger small mb-0" role="alert">@_sendError</p>
+                                    }
+                                    <div class="d-flex gap-2">
+                                        <button type="submit" class="cb-button" disabled="@(_sending || string.IsNullOrWhiteSpace(_message))">
+                                            @(_sending ? "Sending…" : "Send")
+                                        </button>
+                                        <button type="button" class="cb-button is-secondary" disabled="@_sending" @onclick="Close">Cancel</button>
+                                    </div>
+                                </form>
+                            }
+                        </li>
+                    }
+                </ul>
+            </ChildContent>
+        </PortalPanel>
+    }
+}
+
+@code {
+    private List<FamilyStaffGroup>? _groups;
+    private string? _error;
+
+    private string? _open;
+    private string _message = string.Empty;
+    private string? _sendError;
+    private bool _sending;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _groups = await Conversations.GetFamilyStaffAsync();
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load your children's teachers. Refresh to try again.";
+        }
+    }
+
+    private void Open(string key)
+    {
+        _open = key;
+        _message = string.Empty;
+        _sendError = null;
+    }
+
+    private void Close()
+    {
+        _open = null;
+        _sendError = null;
+    }
+
+    private async Task SendAsync(FamilyStaffMember person)
+    {
+        if (_sending || string.IsNullOrWhiteSpace(_message))
+        {
+            return;
+        }
+
+        _sending = true;
+        _sendError = null;
+
+        try
+        {
+            var conversation = await Conversations.MessageStaffAsync(new StartConversationRequest
+            {
+                RecipientUserId = person.UserId,
+                Message = _message
+            });
+
+            Nav.NavigateTo($"/conversations/{conversation.Id}");
+        }
+        catch (ValidationException exception)
+        {
+            _sendError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _sendError = "Unable to send the message. Please try again.";
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+
+    private static string Initials(string name)
+    {
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0 => "?",
+            1 => parts[0][..1].ToUpperInvariant(),
+            _ => (parts[0][..1] + parts[^1][..1]).ToUpperInvariant()
+        };
+    }
+}

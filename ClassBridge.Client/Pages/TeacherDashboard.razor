@@ -33,12 +33,19 @@
     <div class="cb-dash @(groups.Count > 0 ? "has-rail" : null)">
     @if (groups.Count > 0)
     {
-        <div class="cb-seg cb-seg-side" role="group" aria-label="Show stats for">
+        @* The name shows that one group; the circle beside it adds or removes it, to see several together. *@
+        <div class="cb-seg cb-seg-side cb-groups" role="group" aria-label="Show stats for">
             <button type="button" aria-pressed="@(chosen.Count == 0 ? "true" : "false")" @onclick="ShowAll">All groups</button>
             @foreach (var group in groups)
             {
-                <button type="button" data-no-tr @key="group.Id" aria-pressed="@(chosen.Contains(group.Id) ? "true" : "false")"
-                        @onclick="() => Toggle(group.Id)">@group.Name</button>
+                var on = chosen.Contains(group.Id);
+                <div class="cb-g-row @(on ? "is-on" : null)" @key="group.Id">
+                    <button type="button" class="cb-g-name" data-no-tr aria-pressed="@(on ? "true" : "false")"
+                            @onclick="() => Only(group.Id)">@group.Name</button>
+                    <button type="button" class="cb-g-pick" role="checkbox" aria-checked="@(on ? "true" : "false")"
+                            aria-label="@($"Choose several groups: {group.Name}")" title="Choose several groups"
+                            @onclick="() => Toggle(group.Id)"></button>
+                </div>
             }
         </div>
     }
@@ -170,6 +177,16 @@
         return Load();
     }
 
+    // Tapping a group's name shows that group alone.
+    private Task Only(int groupId)
+    {
+        if (chosen.Count == 1 && chosen.Contains(groupId)) return Task.CompletedTask;
+        chosen.Clear();
+        chosen.Add(groupId);
+        return Load();
+    }
+
+    // The circle beside a name adds the group to the ones shown, or takes it away.
     private Task Toggle(int groupId)
     {
         if (!chosen.Remove(groupId)) chosen.Add(groupId);

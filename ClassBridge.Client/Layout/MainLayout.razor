@@ -92,12 +92,21 @@
     </header>
 
     <main id="main-content" class="cb-content" tabindex="-1">
+        @if (ShowBack)
+        {
+            @* js/cb-back.js goes one page back in the browser history, or home when there is none. *@
+            <button type="button" class="cb-back" data-cb-back data-home="@Home" aria-label="Go back" title="Go back">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
+                <span>Back</span>
+            </button>
+        }
         <AuthorizeView Roles="Student">
             <ClassBridge.Client.Components.Groups.SubscriptionAlerts />
         </AuthorizeView>
-        @* A teacher's menu section fills the window, the rest of its menu beside it.
-           The wrappers stay on every page so moving around never rebuilds @Body. *@
-        <div class="cb-frame @(spot is null ? null : "is-spot")" data-view="@(teacher ? spot?.Route ?? "" : null)">
+        @* A menu section fills the window, the rest of its menu beside it as a
+           side rail (teacher and student). The wrappers stay on every page so
+           moving around never rebuilds @Body. *@
+        <div class="cb-frame @(spot is null ? null : "is-spot")" data-view="@(spotEnabled ? spot?.Route ?? "" : null)">
             <section class="cb-spot-main" data-flip="@spot?.Route">
                 @if (spot is not null)
                 {
@@ -143,7 +152,27 @@
     [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
 
     private ClaimsPrincipal? user;
-    private bool teacher;
+
+    // The signed-in user's home page; no back button is needed there.
+    private string Home => user?.Identity?.IsAuthenticated == true
+        ? PortalNavigation.DashboardFor(user)
+        : "/";
+
+    private bool ShowBack
+    {
+        get
+        {
+            if (user?.Identity?.IsAuthenticated != true) return false;
+            var path = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+            return !path.Equals(Home, StringComparison.OrdinalIgnoreCase) && path != "/";
+        }
+    }
+
+    // The teacher and the student have several separate pages per menu
+    // (Assessments, My learning, ...), so one fills the window with its
+    // siblings as a side rail. The parent's "dashboard" pages are really one
+    // component with its own tabs, and nobody else's menus need this.
+    private bool spotEnabled;
     private PortalNavigationItem? spot;
     private List<PortalNavigationItem> others = [];
 
@@ -160,10 +189,11 @@
 
     private void FindSpot()
     {
-        teacher = user?.IsInRole("Teacher") == true;
+        spotEnabled = user is not null &&
+            (user.IsInRole("Teacher") || user.IsInRole("Student"));
         spot = null;
         others = [];
-        if (!teacher) return;
+        if (!spotEnabled) return;
         var open = PortalNavigation.ActiveItem(user!, Navigation.ToBaseRelativePath(Navigation.Uri));
         if (open is null || open.Menu is PortalNavigation.ChatMenu or PortalNavigation.AccountMenu) return;
         others = PortalNavigation.ForUser(user!).Where(i => i.Menu == open.Menu && i != open).ToList();

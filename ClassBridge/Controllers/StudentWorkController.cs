@@ -69,6 +69,23 @@ public class StudentWorkController : ControllerBase
             // Never let the browser guess a different type.
             Response.Headers["X-Content-Type-Options"] = "nosniff";
 
+            // Lesson videos only stream into the page's player: no
+            // download, and no opening the address in a tab of its own.
+            // (Sec-Fetch-Dest is "video" for the player, "document" for a tab.)
+            if (file.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+            {
+                var dest = Request.Headers["Sec-Fetch-Dest"].ToString();
+
+                if (dest is "document" or "iframe" or "embed" or "object")
+                {
+                    await file.Content.DisposeAsync();
+                    return NotFound();
+                }
+
+                Response.Headers.CacheControl = "no-store";
+                return File(file.Content, file.ContentType, enableRangeProcessing: true);
+            }
+
             // Only safe, viewable types may be shown in the browser.
             // Range requests let lesson videos stream and seek.
             if (inline && MaterialsController.IsViewable(file.ContentType))

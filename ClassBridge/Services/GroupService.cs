@@ -68,7 +68,10 @@ public sealed class GroupService
                         member.Group.Members.Count(item =>
                             item.Status == GroupMemberStatus.Active &&
                             item.Role == GroupRole.Student &&
-                            item.PaidUntilUtc > now)
+                            item.PaidUntilUtc > now),
+                    JoinPath = member.Group.OwnerUserId == userId && !member.Group.IsArchived
+                        ? "/join/" + member.Group.JoinToken
+                        : null
                 },
                 member.Group.RenewalDay
             })
@@ -448,6 +451,154 @@ public sealed class GroupService
         await context.SaveChangesAsync();
 
         return await GetGroupAsync(user, groupId);
+    }
+
+    // Group settings → "Copy materials to a new group" (the owner only): for the
+    // same course in another term or year. The new group gets the subject,
+    // description and price, and a copy of every open lesson with its files.
+    // Quizzes, homework, sessions, members and dates are not copied. The files
+    // themselves are shared, not duplicated (see MaterialService.DeleteAsync).
+    public async Task<GroupDetails?> CopyGroupAsync(
+        ClaimsPrincipal user,
+        int groupId,
+        CopyGroupRequest request)
+    {
+        var userId = GetUserId(user);
+        var name = request.Name?.Trim() ?? string.Empty;
+
+        if (name.Length == 0)
+            throw new ValidationException("Group name is required.");
+        if (name.Length > 100)
+            throw new ValidationException("Group name cannot exceed 100 characters.");
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var source = await context.Groups
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == groupId);
+
+        if (source is null)
+        {
+            return null;
+        }
+
+        if (source.OwnerUserId != userId)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        string? termName = null;
+
+        if (request.TermId is { } termId)
+        {
+            termName = await context.AcademicTerms
+                .Where(term => term.Id == termId &&
+                    term.WorkspaceId == source.WorkspaceId &&
+                    !term.IsArchived)
+                .Select(term => term.Name)
+                .FirstOrDefaultAsync()
+                ?? throw new ValidationException("Choose a term from this workspace.");
+        }
+
+        var lessons = await context.Lessons
+            .AsNoTracking()
+            .Where(lesson => lesson.GroupId == groupId && !lesson.IsArchived)
+            .OrderBy(lesson => lesson.Id)
+            .Select(lesson => new
+            {
+                lesson.Title,
+                lesson.Summary,
+                lesson.PriceEgp,
+                Materials = lesson.Materials
+                    .OrderBy(material => material.Id)
+                    .Select(material => new
+                    {
+                        material.Title,
+                        material.FileName,
+                        material.ContentType,
+                        material.SizeBytes,
+                        material.StoredFileName,
+                        material.IsPublished,
+                        material.PublishedAtUtc
+                    })
+                    .ToList()
+            })
+            .ToListAsync();
+
+        var now = DateTime.UtcNow;
+
+        var group = new Group
+        {
+            WorkspaceId = source.WorkspaceId,
+            OwnerUserId = userId,
+            Name = name,
+            Description = source.Description,
+            SubjectId = source.SubjectId,
+            TermId = request.TermId,
+            JoinFeeEgp = source.JoinFeeEgp,
+            BillingInterval = source.BillingInterval,
+            RenewalDay = source.RenewalDay,
+            MinStudentsForPayout = GroupPricing.DefaultMinStudents,
+            JoinToken = GroupBilling.NewJoinToken()
+        };
+
+        group.Members.Add(new GroupMember
+        {
+            UserId = userId,
+            Role = GroupRole.Teacher,
+            Status = GroupMemberStatus.Active
+        });
+
+        context.Groups.Add(group);
+
+        foreach (var lesson in lessons)
+        {
+            var copy = new Lesson
+            {
+                WorkspaceId = source.WorkspaceId,
+                Group = group,
+                Title = lesson.Title,
+                Summary = lesson.Summary,
+                PriceEgp = lesson.PriceEgp
+            };
+
+            foreach (var material in lesson.Materials)
+            {
+                copy.Materials.Add(new LessonMaterial
+                {
+                    WorkspaceId = source.WorkspaceId,
+                    Title = material.Title,
+                    FileName = material.FileName,
+                    ContentType = material.ContentType,
+                    SizeBytes = material.SizeBytes,
+                    StoredFileName = material.StoredFileName,
+                    IsPublished = material.IsPublished,
+                    // Kept as it was, so the copy is not announced as new.
+                    PublishedAtUtc = material.IsPublished ? material.PublishedAtUtc ?? now : null,
+                    UploadedAtUtc = now,
+                    UploadedByUserId = userId
+                });
+            }
+
+            context.Lessons.Add(copy);
+        }
+
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await context.SaveChangesAsync();
+
+        WorkspaceAudit.Add(context, source.WorkspaceId, user, "group.copy", "Group",
+            Id(group.Id), group.Name,
+            Join($"copied from {source.Name}",
+                $"{lessons.Count} lesson(s)",
+                $"{lessons.Sum(lesson => lesson.Materials.Count)} file(s)",
+                termName is null ? null : "term " + termName));
+
+        await context.SaveChangesAsync();
+        await AddWorkspaceAssistantsAsync(context, source.WorkspaceId, group.Id);
+        await transaction.CommitAsync();
+
+        return await GetGroupAsync(user, group.Id);
     }
 
     // G6 Members. Filter: all, teacher, assistant, student, banned.

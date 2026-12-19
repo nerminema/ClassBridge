@@ -105,6 +105,7 @@ public sealed class NotificationScheduleService(
             ("quizzes", run.QuizzesAsync),
             ("homework", run.HomeworkAsync),
             ("sessions", run.SessionsAsync),
+            ("materials", run.MaterialsAsync),
             ("payments", run.PaymentsAsync),
             ("dues", run.DuesAsync),
             ("removals", run.RemovalsAsync)
@@ -671,6 +672,86 @@ public sealed class NotificationScheduleService(
                             ? $" Lessons in this group are paid one by one (usually {Egp(session.JoinFeeEgp)} each)."
                             : string.Empty),
                         "/parent/payments");
+                }
+            }
+        }
+
+        // --- lesson files: newly published videos, PDFs and other files ---
+
+        public async Task MaterialsAsync()
+        {
+            var materials = await db.LessonMaterials
+                .AsNoTracking()
+                .Where(material =>
+                    material.IsPublished &&
+                    material.PublishedAtUtc > Recent &&
+                    !material.Lesson.IsArchived)
+                .OrderBy(material => material.Id)
+                .Take(Cap)
+                .Select(material => new
+                {
+                    material.Id,
+                    material.LessonId,
+                    material.Title,
+                    material.ContentType,
+                    material.Lesson.WorkspaceId,
+                    material.Lesson.GroupId,
+                    LessonTitle = material.Lesson.Title,
+                    GroupName = material.Lesson.Group != null ? material.Lesson.Group.Name : null
+                })
+                .ToListAsync(ct);
+
+            // Several files put up on one lesson at once are one notice.
+            foreach (var lesson in materials.GroupBy(material => material.LessonId))
+            {
+                var first = lesson.First();
+                var link = $"/student/lessons/{first.LessonId}";
+
+                foreach (var student in await StudentsAsync(first.WorkspaceId, first.GroupId))
+                {
+                    var fresh = new List<(int Id, string Title, string ContentType)>();
+
+                    foreach (var material in lesson)
+                    {
+                        if (!await sender.HasAsync($"material:{material.Id}:", student))
+                        {
+                            fresh.Add((material.Id, material.Title, material.ContentType));
+                        }
+                    }
+
+                    if (fresh.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var where = first.GroupName is null
+                        ? $"In the lesson \"{first.LessonTitle}\"."
+                        : $"{first.GroupName}, in the lesson \"{first.LessonTitle}\".";
+
+                    var title = fresh.Count == 1
+                        ? (fresh[0].ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+                            ? $"New video: {fresh[0].Title}"
+                            : $"New file: {fresh[0].Title}")
+                        : $"{fresh.Count} new files: {first.LessonTitle}";
+
+                    var sent = await sender.OnceAsync(
+                        $"material:{fresh[0].Id}:", student, first.WorkspaceId,
+                        NotificationType.Announcement,
+                        title,
+                        fresh.Count == 1
+                            ? where
+                            : where + " " + string.Join(", ", fresh.Select(item => item.Title)) + ".",
+                        link);
+
+                    if (!sent)
+                    {
+                        continue;
+                    }
+
+                    foreach (var item in fresh.Skip(1))
+                    {
+                        await sender.SkipAsync($"material:{item.Id}:", student);
+                    }
                 }
             }
         }

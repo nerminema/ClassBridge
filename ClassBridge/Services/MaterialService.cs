@@ -291,8 +291,14 @@ public sealed class MaterialService
         context.LessonMaterials.Remove(material);
         await context.SaveChangesAsync();
 
+        // A group copied from another one shares its files; keep the file
+        // while any other material still points at it.
+        var shared = await context.LessonMaterials.AnyAsync(item =>
+            item.WorkspaceId == workspaceId &&
+            item.StoredFileName == material.StoredFileName);
+
         // The row is gone; a leftover file is harmless, so ignore errors.
-        _files.TryDelete(key);
+        if (!shared) _files.TryDelete(key);
 
         return true;
     }

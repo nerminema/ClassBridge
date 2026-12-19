@@ -81,6 +81,35 @@ public class StartConversationRequest
     public string Message { get; set; } = string.Empty;
 }
 
+// The "Teachers and assistants" page for parents: one group a child is in.
+public class FamilyStaffGroup
+{
+    public int GroupId { get; set; }
+
+    public string GroupName { get; set; } = string.Empty;
+
+    public string? SubjectName { get; set; }
+
+    // The parent's children in this group.
+    public List<string> Children { get; set; } = [];
+
+    // The teacher first, then the assistants.
+    public List<FamilyStaffMember> Staff { get; set; } = [];
+}
+
+public class FamilyStaffMember
+{
+    public string UserId { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    // Teacher or Assistant.
+    public string Role { get; set; } = string.Empty;
+
+    // The parent's conversation with them, when there is one.
+    public int? ConversationId { get; set; }
+}
+
 public class SendMessageRequest
 {
     [Required(ErrorMessage = "Message is required.")]

@@ -34,7 +34,7 @@ public static class PortalNavigation
     private const string Family = "Student,Parent";
 
     // The order here is the order of the tabs and of the entries inside them.
-    // Assistants get no Messages or Complaints: the server does not serve them yet.
+    // Assistants answer messages parents send them; they get no Complaints yet.
     public static readonly IReadOnlyList<PortalNavigationItem> Items =
     [
         new("Overview", "Overview", "dashboard", "/admin", Admin),
@@ -56,6 +56,7 @@ public static class PortalNavigation
 
         new("Groups", "Teaching groups", "groups", "/groups", Staff, ["/join"]),
         new("Groups", "Subjects", "materials", "/subjects", Teacher),
+        new("Groups", "Terms", "calendar", "/terms", Teacher),
 
         new("Members", "Students", "students", "/students", Teacher),
         new("Members", "Staff", "students", "/staff", Teacher),
@@ -76,7 +77,6 @@ public static class PortalNavigation
 
         new("Lessons and materials", "Learning materials", "materials", "/lessons", Staff),
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
-        new("Lessons and materials", "Terms", "calendar", "/terms", Teacher),
 
         new("My learning", "Groups and materials", "materials", "/student/groups", Student,
             ["/groups", "/join", "/student/lessons"]),
@@ -90,10 +90,11 @@ public static class PortalNavigation
         new("Follow-up", "Payments", "payments", "/parent/payments", Parent),
         new("Follow-up", "Reports", "report", "/parent/reports", Parent, ["/family/reports"]),
 
+        new("Communication", "Teachers and assistants", "students", "/parent/teachers", Parent),
         new("Communication", "Messages", "message", "/conversations", Family),
         new("Communication", "Complaints", "report", "/complaints", Family),
 
-        new(ChatMenu, "Messages", "message", "/conversations", Teacher),
+        new(ChatMenu, "Messages", "message", "/conversations", Staff),
         new(ChatMenu, "Complaints", "report", "/complaints", Teacher),
         new(ChatMenu, "Announcements", "announcement", "/announcements", Teacher),
 

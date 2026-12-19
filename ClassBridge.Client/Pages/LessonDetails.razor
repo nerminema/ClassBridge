@@ -76,6 +76,48 @@ else if (_lesson is not null)
         </div>
     </div>
 
+    @* The open file (the first video, to begin with) sits above the list. *@
+    @if (_selected is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header">@_selected.Title</div>
+            <div class="card-body p-0">
+                @switch (GetViewerKind(_selected.FileName))
+                {
+                    case ViewerKind.Frame:
+                        <iframe title="@_selected.Title"
+                                src="/api/materials/@_selected.Id/download?inline=true"
+                                class="w-100 border-0"
+                                style="height: 75vh;"></iframe>
+                        break;
+
+                    case ViewerKind.Video:
+                        @* data-auto-ar (cb-video.js): the box takes the file's own resolution once it loads, like YouTube's player. *@
+                        <div class="ld-video" data-auto-ar>
+                            <video controls preload="metadata"
+                                   src="/api/materials/@_selected.Id/download?inline=true">
+                                Your browser cannot play this video. Use Download instead.
+                            </video>
+                        </div>
+                        break;
+
+                    case ViewerKind.Image:
+                        <img alt="@_selected.Title"
+                             src="/api/materials/@_selected.Id/download?inline=true"
+                             class="img-fluid d-block mx-auto" />
+                        break;
+
+                    default:
+                        <p class="p-3 mb-0">
+                            A preview is not available for this file type.
+                            Use Download to open it.
+                        </p>
+                        break;
+                }
+            </div>
+        </div>
+    }
+
     <h2 class="h5">Materials (@_lesson.Materials.Count)</h2>
 
     @if (_lesson.Materials.Count == 0)
@@ -85,7 +127,7 @@ else if (_lesson is not null)
     else
     {
         <ul class="list-group mb-4">
-            @foreach (var material in _lesson.Materials)
+            @foreach (var material in InOrder)
             {
                 <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
                     @key="material.Id">
@@ -132,44 +174,6 @@ else if (_lesson is not null)
             }
         </ul>
     }
-
-    @if (_selected is not null)
-    {
-        <div class="card">
-            <div class="card-header">@_selected.Title</div>
-            <div class="card-body p-0">
-                @switch (GetViewerKind(_selected.FileName))
-                {
-                    case ViewerKind.Frame:
-                        <iframe title="@_selected.Title"
-                                src="/api/materials/@_selected.Id/download?inline=true"
-                                class="w-100 border-0"
-                                style="height: 75vh;"></iframe>
-                        break;
-
-                    case ViewerKind.Video:
-                        <video controls preload="metadata" class="w-100 d-block bg-black" style="max-height: 75vh;"
-                               src="/api/materials/@_selected.Id/download?inline=true">
-                            Your browser cannot play this video. Use Download instead.
-                        </video>
-                        break;
-
-                    case ViewerKind.Image:
-                        <img alt="@_selected.Title"
-                             src="/api/materials/@_selected.Id/download?inline=true"
-                             class="img-fluid d-block mx-auto" />
-                        break;
-
-                    default:
-                        <p class="p-3 mb-0">
-                            A preview is not available for this file type.
-                            Use Download to open it.
-                        </p>
-                        break;
-                }
-            </div>
-        </div>
-    }
 }
 
 @code {
@@ -180,6 +184,11 @@ else if (_lesson is not null)
     private MaterialListItem? _selected;
     private bool _loading = true;
     private string? _error;
+
+    // Videos first, then the files (PDFs and the rest), each in upload order.
+    private IEnumerable<MaterialListItem> InOrder =>
+        (_lesson?.Materials ?? [])
+            .OrderBy(item => MaterialLimits.IsPlayableVideo(item.FileName) ? 0 : 1);
 
     private enum ViewerKind
     {
@@ -198,6 +207,10 @@ else if (_lesson is not null)
             if (_lesson is null)
             {
                 _error = "Lesson not found.";
+            }
+            else
+            {
+                _selected = InOrder.FirstOrDefault(item => MaterialLimits.IsPlayableVideo(item.FileName));
             }
         }
         catch (UnauthorizedAccessException)

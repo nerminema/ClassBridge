@@ -80,6 +80,15 @@ public sealed class ServerGroupGateway : IGroupGateway
             ?? throw new KeyNotFoundException("Group not found.");
     }
 
+    public async Task<GroupDetails> CopyGroupAsync(int id, CopyGroupRequest request)
+    {
+        return await _groupService.CopyGroupAsync(
+                await GetUserAsync(),
+                id,
+                request)
+            ?? throw new KeyNotFoundException("Group not found.");
+    }
+
     public async Task<List<GroupMemberItem>> GetMembersAsync(
         int groupId,
         string? filter,

@@ -14,6 +14,12 @@ public interface IConversationGateway
     Task<ConversationDetails> StartConversationAsync(
         StartConversationRequest request);
 
+    // Parents: the teachers and assistants of their children's groups.
+    Task<List<FamilyStaffGroup>> GetFamilyStaffAsync();
+
+    // Parents: write to one of them (opens the conversation if needed).
+    Task<ConversationDetails> MessageStaffAsync(StartConversationRequest request);
+
     Task<ConversationMessageItem> SendMessageAsync(
         int conversationId,
         SendMessageRequest request);

@@ -266,6 +266,13 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-pop-foot{display:flex;align-items:center;justify-content:center;min-height:44px;font-weight:600;font-size:14px}
 
 .cb-content{flex:1;width:100%;max-width:1240px;margin-inline:auto;padding:32px;min-width:0;outline:none}
+.cb-back{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;padding:6px 14px 6px 10px;min-height:40px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background-color var(--dur-ui) var(--ease-out),border-color var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
+.cb-back:active{transform:scale(.97)}
+.cb-back:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media (hover:hover){.cb-back:hover{background:var(--tint);border-color:var(--border-strong)}}
+[dir=rtl] .cb-back{padding:6px 10px 6px 14px}
+[dir=rtl] .cb-back svg{transform:scaleX(-1)}
+@media (prefers-reduced-motion:reduce){.cb-back{transition:none}}
 .cb-content .sticky-top{top:117px;z-index:20}
 /* The parent's follow-up screens fit one section to the window; sections slide
    between places, which must not scroll the page sideways. */
@@ -288,7 +295,7 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-spot-head .brandmark{flex:none;width:28px;height:28px}
 .cb-spot-head b{font:700 18px/24px var(--display)}
 .cb-spot-head small{margin-inline-start:auto;font-size:13px}
-.is-spot .cb-spot-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 6px}
+.is-spot .cb-spot-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 8px}
 .cb-content .is-spot .cb-spot-body .sticky-top{top:0}
 .cb-spot-side{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,136px);align-content:start;gap:12px;min-height:0}
 .cb-spot-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:0;overflow:hidden;padding:8px;border-radius:var(--r-md);background:var(--mute);color:var(--on-mute);font-weight:600;font-size:13px;line-height:17px;text-align:center;text-decoration:none;transition:background-color var(--dur-ui) var(--ease-out),color var(--dur-ui) var(--ease-out)}
@@ -436,9 +443,30 @@ a.cb-row:active{background:var(--teal-soft)}
 .cb-seg>*:active{transform:scale(.97)}
 @media (hover:hover){.cb-seg>*:hover{color:var(--ink)}}
 .cb-seg>:is([aria-pressed=true],[aria-current=page]){background:var(--teal-soft);color:var(--teal-soft-ink)}
+/* My groups: the card opens the group; the link box above it stays usable */
+.cb-group-card{transition:border-color var(--dur-ui) var(--ease-out)}
+@media (hover:hover){.cb-group-card:hover{border-color:var(--teal)}}
+.cb-group-card .cb-join{position:relative;z-index:2;display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
+.cb-group-card .cb-join input{font-size:13px;direction:ltr;text-overflow:ellipsis}
+.cb-group-card .cb-join .btn{white-space:nowrap}
 .cb-dash{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
 .cb-dash-main{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-content:start;min-width:0}
 .cb-seg-side{align-self:start;max-width:100%}
+/* a group: its name, and a circle to add it to the ones shown */
+.cb-groups>.cb-g-row{display:flex;align-items:center;gap:2px;padding:0;background:none;cursor:default}
+.cb-g-row .cb-g-name{flex:1;min-width:0;display:flex;align-items:center;min-height:inherit;padding:0 4px 0 16px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;transition:transform var(--dur-press) var(--ease-out)}
+html[dir=rtl] .cb-g-row .cb-g-name{padding:0 16px 0 4px}
+.cb-g-row .cb-g-name:active{transform:scale(.97)}
+.cb-g-row.is-on{background:var(--teal-soft);color:var(--teal-soft-ink)}
+.cb-g-pick{position:relative;flex:none;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;display:grid;place-items:center}
+.cb-g-pick::before{content:"";width:20px;height:20px;border-radius:50%;border:2px solid var(--border-strong);background:var(--surface);transition:border-color var(--dur-ui) var(--ease-out),background-color var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
+.cb-g-pick::after{content:"";position:absolute;width:6px;height:10px;margin-top:-2px;border:solid var(--on-teal,#fff);border-width:0 2px 2px 0;transform:rotate(45deg) scale(0);transition:transform var(--dur-ui) var(--ease-out)}
+.cb-g-pick[aria-checked=true]::before{border-color:var(--teal);background:var(--teal)}
+.cb-g-pick[aria-checked=true]::after{transform:rotate(45deg) scale(1)}
+.cb-g-pick:active::before{transform:scale(.9)}
+@media (hover:hover){.cb-g-pick:hover::before{border-color:var(--teal)}.cb-g-row .cb-g-name:hover{color:var(--ink)}}
+.cb-g-pick:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+@media (max-width:899px){.cb-groups{flex-wrap:wrap;overflow:visible}}
 @media (min-width:900px){
  .cb-dash.has-rail{grid-template-columns:230px minmax(0,1fr)}
  .cb-seg-side{position:sticky;top:16px;flex-direction:column;gap:6px;padding:8px;overflow:visible;border-radius:var(--r-lg,14px)}

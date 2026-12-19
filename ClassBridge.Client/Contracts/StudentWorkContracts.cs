@@ -32,6 +32,9 @@ public sealed class StudentLessonView
 
     // How many files wait behind the payment.
     public int LockedMaterialCount { get; set; }
+
+    // Drawn over the lesson videos, so a recording shows whose it was.
+    public string WatermarkText { get; set; } = string.Empty;
 }
 
 public sealed class StudentMaterialItem

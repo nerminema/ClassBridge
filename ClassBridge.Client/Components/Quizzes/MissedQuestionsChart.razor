@@ -3,7 +3,7 @@
 <figure class="missed">
     <figcaption>
         <h4>Most missed questions</h4>
-        <p>Share of students who answered wrong, all quizzes. Unanswered counts as wrong. Hover a circle to see the question.</p>
+        <p>Share of students who answered wrong, all quizzes. Unanswered counts as wrong.</p>
     </figcaption>
 
     @if (_rows.Count == 0)
@@ -25,33 +25,16 @@
                     @for (var index = 0; index < _rows.Count; index++)
                     {
                         var row = _rows[index];
-                        var question = row.Question;
+                        var at = index;
+                        var chosen = index == _selected;
 
-                        <li class="col" @key="question">
+                        <li class="col @(chosen ? "is-on" : null)" @key="row.Question">
                             <div class="stem" style="height:@Height(row)%"></div>
 
-                            <div class="pt @Align(index)" style="bottom:@Height(row)%">
-                                <button type="button" class="dot" aria-label="@Tip(row)"></button>
-
-                                <div class="tip" role="tooltip">
-                                    <div class="text" dir="auto">@question.Text</div>
-                                    <div class="source">
-                                        @if (question.LessonId is { } lessonId)
-                                        {
-                                            <span>Lesson: <a href="@($"/lessons/{lessonId}/bank")">@question.LessonTitle</a> (question @question.BankNumber)</span>
-                                        }
-                                        else
-                                        {
-                                            <span>Not linked to a lesson</span>
-                                        }
-                                        <span>
-                                            · <a href="@($"/quizzes/{question.QuizId}/attempts")">@question.QuizTitle</a>@(question.QuizCount > 1 ? $" and {question.QuizCount - 1} more" : null)
-                                        </span>
-                                    </div>
-                                    <div class="value">
-                                        <strong>@question.WrongCount</strong> of @question.AnswerCount wrong (@row.Percent%)
-                                    </div>
-                                </div>
+                            <div class="pt" style="bottom:@Height(row)%">
+                                <button type="button" class="dot" aria-pressed="@(chosen ? "true" : "false")"
+                                        aria-controls="@_panelId" aria-label="@Tip(index, row)"
+                                        @onclick="() => _selected = at"></button>
                             </div>
                         </li>
                     }
@@ -61,12 +44,42 @@
             <ol class="xrow" aria-hidden="true">
                 @for (var index = 0; index < _rows.Count; index++)
                 {
-                    <li>
+                    var at = index;
+                    <li class="@(index == _selected ? "is-on" : null)" @onclick="() => _selected = at">
                         <strong>#@(index + 1)</strong>
                         <span>@_rows[index].Question.WrongCount/@_rows[index].Question.AnswerCount</span>
                     </li>
                 }
             </ol>
+        </div>
+
+        var pick = _rows[Math.Clamp(_selected, 0, _rows.Count - 1)];
+        var question = pick.Question;
+
+        <p class="hint">
+            <span class="hint-dot" aria-hidden="true"></span>
+            <span>Tap a circle to see its question.</span>
+        </p>
+
+        <div class="panel" id="@_panelId" aria-live="polite" @key="_selected">
+            <div class="panel-head">
+                <span class="rank">#@(_selected + 1)</span>
+                <span class="value">@($"{question.WrongCount} of {question.AnswerCount} wrong ({pick.Percent}%)")</span>
+            </div>
+            <div class="text" dir="auto">@question.Text</div>
+            <div class="source">
+                @if (question.LessonId is { } lessonId)
+                {
+                    <span>Lesson: <a href="@($"/lessons/{lessonId}/bank")">@question.LessonTitle</a> (question @question.BankNumber)</span>
+                }
+                else
+                {
+                    <span>Not linked to a lesson</span>
+                }
+                <span>
+                    · <a href="@($"/quizzes/{question.QuizId}/attempts")">@question.QuizTitle</a>@(question.QuizCount > 1 ? $" and {question.QuizCount - 1} more" : null)
+                </span>
+            </div>
         </div>
     }
 </figure>
@@ -95,6 +108,13 @@
             .ThenByDescending(row => row.Question.WrongCount)
             .ToList();
 
+        // New figures (another group picked): start again from the most missed question.
+        if (!ReferenceEquals(Questions, _shown))
+        {
+            _shown = Questions;
+            _selected = 0;
+        }
+
         var highest = _rows.Count == 0 ? 0 : _rows.Max(row => row.Exact);
         _yMax = Math.Clamp((int)Math.Ceiling(highest / 20.0) * 20, 20, 100);
     }
@@ -102,20 +122,13 @@
     private string Height(Row row) =>
         (100.0 * row.Exact / _yMax).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
-    // The note opens towards the middle, so it never runs off the card.
-    private string Align(int index)
-    {
-        var count = _rows.Count;
+    // The question shown under the graph; the most missed one until the teacher taps another.
+    private int _selected;
+    private IReadOnlyList<MissedQuestion>? _shown;
 
-        if (count < 3)
-        {
-            return count == 2 ? (index == 0 ? "start" : "end") : "mid";
-        }
+    private readonly string _panelId = $"missed-{Guid.NewGuid():N}";
 
-        return index < count / 3.0 ? "start" : index >= count * 2 / 3.0 ? "end" : "mid";
-    }
-
-    private static string Tip(Row row) =>
-        $"{row.Question.Text}. {row.Question.WrongCount} wrong of " +
+    private static string Tip(int index, Row row) =>
+        $"Question {index + 1}: {row.Question.WrongCount} wrong of " +
         $"{row.Question.AnswerCount} answers ({row.Percent}%)";
 }

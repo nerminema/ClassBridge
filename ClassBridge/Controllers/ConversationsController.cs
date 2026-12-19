@@ -53,6 +53,21 @@ public sealed class ConversationsController : ControllerBase
             Ok(await _conversations.StartConversationAsync(User, request)));
     }
 
+    [HttpGet("family-staff")]
+    public Task<IActionResult> GetFamilyStaff()
+    {
+        return RunAsync(async () =>
+            Ok(await _conversations.GetFamilyStaffAsync(User)));
+    }
+
+    [HttpPost("family-staff")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> MessageStaff([FromBody] StartConversationRequest request)
+    {
+        return RunAsync(async () =>
+            Ok(await _conversations.MessageStaffAsync(User, request)));
+    }
+
     [HttpPost("{id:int}/messages")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> Send(

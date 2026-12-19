@@ -48,6 +48,11 @@ public sealed class HttpGroupGateway : IGroupGateway
         return SendAsync<GroupDetails>(HttpMethod.Post, url, null);
     }
 
+    public Task<GroupDetails> CopyGroupAsync(int id, CopyGroupRequest request)
+    {
+        return SendAsync<GroupDetails>(HttpMethod.Post, $"api/groups/{id}/copy", request);
+    }
+
     public Task<List<GroupMemberItem>> GetMembersAsync(
         int groupId,
         string? filter,

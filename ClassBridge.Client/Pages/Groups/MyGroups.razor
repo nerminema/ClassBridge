@@ -10,6 +10,8 @@
 @attribute [Authorize]
 
 @inject IGroupGateway GroupGateway
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>My groups - ClassBridge</PageTitle>
 
@@ -115,24 +117,32 @@ else
         @foreach (var group in shown)
         {
             <div class="col-12 col-md-6 col-lg-4" @key="group.Id">
-                <a class="card h-100 text-decoration-none text-reset @(group.IsArchived ? "opacity-75" : "")"
-                   href="@($"/groups/{group.Id}/classroom")">
+                @* The whole card opens the group (the title's link stretches over it);
+                   the copy button sits above that link. *@
+                <div class="card h-100 position-relative cb-group-card @(group.IsArchived ? "opacity-75" : "")">
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-start gap-2">
-                            <h2 class="h5 mb-1">@group.Name</h2>
+                            <h2 class="h5 mb-1">
+                                <a class="stretched-link text-reset text-decoration-none" href="@($"/groups/{group.Id}/classroom")">@group.Name</a>
+                            </h2>
 
                             <span class="badge @(group.Role == GroupRole.Student ? "bg-secondary" : "bg-primary")">
                                 @group.Role
                             </span>
                         </div>
 
-                        @if (group.SubjectName is not null || group.TermName is not null)
-                        {
-                            <div class="d-flex flex-wrap gap-1 mb-1">
-                                @if (group.SubjectName is not null) { <span class="badge bg-info-subtle text-info-emphasis">@group.SubjectName</span> }
-                                @if (group.TermName is not null) { <span class="badge bg-light text-dark border">@group.TermName</span> }
-                            </div>
-                        }
+                        <div class="d-flex flex-wrap align-items-center gap-1 mb-1 small">
+                            <span class="text-muted">Subject:</span>
+                            @if (group.SubjectName is not null)
+                            {
+                                <span class="badge bg-info-subtle text-info-emphasis" data-no-tr>@group.SubjectName</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted fst-italic">None</span>
+                            }
+                            @if (group.TermName is not null) { <span class="badge bg-light text-dark border" data-no-tr>@group.TermName</span> }
+                        </div>
 
                         @if (!string.IsNullOrWhiteSpace(group.Description))
                         {
@@ -175,8 +185,26 @@ else
 
                             <div class="small text-muted mt-1">@BillingCycle.PriceText(group.BillingInterval, group.FeeEgp)</div>
                         }
+
+                        @if (group.JoinPath is { } path)
+                        {
+                            var link = Navigation.ToAbsoluteUri(path).ToString();
+                            var copied = _copiedId == group.Id;
+
+                            <div class="cb-join mt-2">
+                                <span class="small text-muted">Group link</span>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" class="form-control" readonly value="@link"
+                                           aria-label="@($"Group link for {group.Name}")" data-no-tr />
+                                    <button type="button" class="btn @(copied ? "btn-success" : "btn-outline-primary")"
+                                            @onclick="() => CopyLinkAsync(group.Id, link)">
+                                        @(copied ? "Copied" : "Copy link")
+                                    </button>
+                                </div>
+                            </div>
+                        }
                     </div>
-                </a>
+                </div>
             </div>
         }
     </div>
@@ -239,6 +267,23 @@ else
         finally
         {
             _loading = false;
+        }
+    }
+
+    // The group whose link was just copied, so its button says "Copied".
+    private int? _copiedId;
+
+    private async Task CopyLinkAsync(int groupId, string link)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+            _copiedId = groupId;
+        }
+        catch (Exception)
+        {
+            // The browser refused; the link is still in the box to copy by hand.
+            _copiedId = null;
         }
     }
 

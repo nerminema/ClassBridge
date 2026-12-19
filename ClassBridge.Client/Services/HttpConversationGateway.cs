@@ -49,6 +49,23 @@ public sealed class HttpConversationGateway : IConversationGateway
         return await ReadAsync<ConversationDetails>(response);
     }
 
+    public async Task<List<FamilyStaffGroup>> GetFamilyStaffAsync()
+    {
+        using var response = await _httpClient.GetAsync($"{Url}/family-staff");
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<List<FamilyStaffGroup>>(response);
+    }
+
+    public async Task<ConversationDetails> MessageStaffAsync(
+        StartConversationRequest request)
+    {
+        using var response = await PostAsync($"{Url}/family-staff", request);
+        await EnsureSuccessAsync(response);
+
+        return await ReadAsync<ConversationDetails>(response);
+    }
+
     public async Task<ConversationMessageItem> SendMessageAsync(
         int conversationId,
         SendMessageRequest request)

@@ -44,6 +44,19 @@ public sealed class ServerConversationGateway : IConversationGateway
             await GetUserAsync(), request);
     }
 
+    public async Task<List<FamilyStaffGroup>> GetFamilyStaffAsync()
+    {
+        return await _conversationService.GetFamilyStaffAsync(
+            await GetUserAsync());
+    }
+
+    public async Task<ConversationDetails> MessageStaffAsync(
+        StartConversationRequest request)
+    {
+        return await _conversationService.MessageStaffAsync(
+            await GetUserAsync(), request);
+    }
+
     public async Task<ConversationMessageItem> SendMessageAsync(
         int conversationId,
         SendMessageRequest request)

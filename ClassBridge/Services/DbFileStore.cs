@@ -350,8 +350,26 @@ public sealed class DbFileReadStream : Stream
                 return 0;
             }
 
-            await using var command = FetchCommand();
-            Fill(await command.ExecuteScalarAsync(cancellationToken));
+            // A video player cancels its requests all the time (seeking,
+            // pausing, moving on). The reader is gone, so end the stream
+            // quietly instead of throwing - an exception here would also stop
+            // the Visual Studio debugger on every cancelled request.
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return 0;
+            }
+
+            try
+            {
+                await using var command = FetchCommand();
+                Fill(await command.ExecuteScalarAsync(cancellationToken));
+            }
+            catch (Exception exception) when (
+                cancellationToken.IsCancellationRequested &&
+                exception is OperationCanceledException or Microsoft.Data.SqlClient.SqlException)
+            {
+                return 0;
+            }
         }
 
         return CopyOut(destination.Span);

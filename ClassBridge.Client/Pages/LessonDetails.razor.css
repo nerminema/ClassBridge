@@ -1,0 +1,20 @@
+/* The video preview card: sized like YouTube's player (see cb-video.js and
+   data-auto-ar) - it takes the file's own resolution once known, scaled to
+   the card's width and capped so it never pushes the rest of the page
+   off-screen, instead of a fixed guessed height that crops or letterboxes. */
+.ld-video {
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: var(--ar, 16 / 9);
+    max-height: 75vh;
+    margin-inline: auto;
+    background: #000;
+}
+
+.ld-video video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+}

@@ -27,7 +27,11 @@ public class ConversationService
         _logger = logger;
     }
 
-    private sealed record Access(string UserId, bool IsStaff, int? WorkspaceId);
+    // An assistant is staff without a workspace of their own.
+    private sealed record Access(string UserId, bool IsStaff, int? WorkspaceId)
+    {
+        public bool IsTeacher => IsStaff && WorkspaceId is not null;
+    }
 
     public async Task<ConversationListResponse> GetConversationsAsync(
         ClaimsPrincipal user,
@@ -80,8 +84,12 @@ public class ConversationService
         var names = await GetNamesAsync(context, otherIds, cancellationToken);
         var studentIds = access.IsStaff
             ? await GetStudentUserIdsAsync(
-                context, access.WorkspaceId!.Value, otherIds, cancellationToken)
+                context, access.WorkspaceId, otherIds, cancellationToken)
             : [];
+        var ownerIds = access.IsStaff
+            ? []
+            : await GetOwnerIdsAsync(
+                context, conversations.Select(c => c.WorkspaceId), cancellationToken);
 
         var items = conversations.Select(c =>
         {
@@ -94,7 +102,7 @@ public class ConversationService
                 Id = c.Id,
                 OtherUserId = otherId,
                 OtherName = names.GetValueOrDefault(otherId, "Unknown user"),
-                OtherRole = OtherRole(access, otherId, studentIds),
+                OtherRole = OtherRole(access, otherId, studentIds, ownerIds),
                 LastMessagePreview = body.Length > PreviewLength
                     ? body[..PreviewLength] + "..."
                     : body,
@@ -131,7 +139,7 @@ public class ConversationService
             await _contextFactory.CreateDbContextAsync(cancellationToken);
         var access = await GetAccessAsync(context, user);
 
-        if (!access.IsStaff)
+        if (!access.IsTeacher)
         {
             throw new UnauthorizedAccessException();
         }
@@ -149,7 +157,7 @@ public class ConversationService
             await _contextFactory.CreateDbContextAsync(cancellationToken);
         var access = await GetAccessAsync(context, user);
 
-        if (!access.IsStaff)
+        if (!access.IsTeacher)
         {
             throw new UnauthorizedAccessException();
         }
@@ -190,6 +198,211 @@ public class ConversationService
 
         return (await LoadDetailsAsync(
             context, access, conversation.Id, cancellationToken))!;
+    }
+
+    // Who a parent may write to: the teacher and the active assistants of
+    // every active group their confirmed children study in.
+    public async Task<List<FamilyStaffGroup>> GetFamilyStaffAsync(
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var parentId = ParentId(user);
+        var rows = await LoadFamilyStaffAsync(context, parentId, cancellationToken);
+
+        var conversations = await context.Conversations
+            .AsNoTracking()
+            .Where(c => c.ParticipantUserId == parentId)
+            .Select(c => new { c.Id, c.WorkspaceId, c.StaffUserId })
+            .ToListAsync(cancellationToken);
+
+        var names = await GetNamesAsync(
+            context,
+            rows.SelectMany(row => row.Staff.Select(s => s.UserId)).Distinct().ToList(),
+            cancellationToken);
+
+        return rows.Select(row => new FamilyStaffGroup
+        {
+            GroupId = row.GroupId,
+            GroupName = row.GroupName,
+            SubjectName = row.SubjectName,
+            Children = row.Children,
+            Staff = row.Staff.Select(staff => new FamilyStaffMember
+            {
+                UserId = staff.UserId,
+                Name = names.GetValueOrDefault(staff.UserId, "Unknown user"),
+                Role = staff.IsTeacher ? AppRoles.Teacher : AppRoles.Assistant,
+                ConversationId = conversations
+                    .Where(c => c.WorkspaceId == row.WorkspaceId && c.StaffUserId == staff.UserId)
+                    .Select(c => (int?)c.Id)
+                    .FirstOrDefault()
+            }).ToList()
+        }).ToList();
+    }
+
+    // A parent writes to a teacher or assistant from that list. The
+    // conversation is opened the first time.
+    public async Task<ConversationDetails> MessageStaffAsync(
+        ClaimsPrincipal user,
+        StartConversationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context =
+            await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var parentId = ParentId(user);
+        var access = new Access(parentId, false, null);
+        var body = NormalizeBody(request.Message);
+
+        var rows = await LoadFamilyStaffAsync(context, parentId, cancellationToken);
+        var workspaceId = rows
+            .Where(row => row.Staff.Any(s => s.UserId == request.RecipientUserId))
+            .Select(row => (int?)row.WorkspaceId)
+            .FirstOrDefault();
+
+        if (workspaceId is null)
+        {
+            throw new ValidationException(
+                "You can only write to the teachers and assistants of your children's groups.");
+        }
+
+        await MessagingLimitService.EnsureCanSendAsync(
+            context, workspaceId.Value, parentId, cancellationToken);
+
+        var conversation = await context.Conversations.FirstOrDefaultAsync(
+            c => c.WorkspaceId == workspaceId &&
+                 c.StaffUserId == request.RecipientUserId &&
+                 c.ParticipantUserId == parentId,
+            cancellationToken);
+
+        if (conversation is null)
+        {
+            conversation = new Conversation
+            {
+                WorkspaceId = workspaceId.Value,
+                StaffUserId = request.RecipientUserId,
+                ParticipantUserId = parentId
+            };
+            context.Conversations.Add(conversation);
+        }
+
+        AddMessage(context, conversation, access, body);
+        await context.SaveChangesAsync(cancellationToken);
+
+        await NotifyAsync(context, conversation, access, cancellationToken);
+
+        return (await LoadDetailsAsync(
+            context, access, conversation.Id, cancellationToken))!;
+    }
+
+    private static string ParentId(ClaimsPrincipal user)
+    {
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            string.IsNullOrWhiteSpace(userId) ||
+            !user.IsInRole(AppRoles.Parent))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        return userId;
+    }
+
+    private sealed record FamilyStaffRow(
+        int GroupId,
+        int WorkspaceId,
+        string GroupName,
+        string? SubjectName,
+        List<string> Children,
+        List<(string UserId, bool IsTeacher)> Staff);
+
+    private static async Task<List<FamilyStaffRow>> LoadFamilyStaffAsync(
+        ApplicationDbContext context,
+        string parentId,
+        CancellationToken cancellationToken)
+    {
+        var children = await context.Users
+            .AsNoTracking()
+            .Where(u => u.ParentUserId == parentId &&
+                        u.ParentLinkStatus == ParentLinks.Confirmed)
+            .Select(u => new { u.Id, u.FullName, u.UserName })
+            .ToListAsync(cancellationToken);
+
+        if (children.Count == 0)
+        {
+            return [];
+        }
+
+        var childIds = children.Select(c => c.Id).ToList();
+
+        var memberships = await context.GroupMembers
+            .AsNoTracking()
+            .Where(m => childIds.Contains(m.UserId) &&
+                        m.Role == GroupRole.Student &&
+                        m.Status == GroupMemberStatus.Active &&
+                        !m.Group.IsArchived &&
+                        m.Group.Workspace.IsActive)
+            .Select(m => new
+            {
+                m.GroupId,
+                m.UserId,
+                m.Group.WorkspaceId,
+                m.Group.Name,
+                Subject = m.Group.Subject != null ? m.Group.Subject.Name : null,
+                m.Group.OwnerUserId
+            })
+            .ToListAsync(cancellationToken);
+
+        var groupIds = memberships.Select(m => m.GroupId).Distinct().ToList();
+
+        var assistants = await context.GroupMembers
+            .AsNoTracking()
+            .Where(m => groupIds.Contains(m.GroupId) &&
+                        m.Role == GroupRole.Assistant &&
+                        m.Status == GroupMemberStatus.Active)
+            .Select(m => new { m.GroupId, m.UserId })
+            .ToListAsync(cancellationToken);
+
+        string ChildName(string id)
+        {
+            var child = children.First(c => c.Id == id);
+            return string.IsNullOrWhiteSpace(child.FullName)
+                ? child.UserName ?? "Your child"
+                : child.FullName.Trim();
+        }
+
+        return memberships
+            .GroupBy(m => m.GroupId)
+            .Select(group =>
+            {
+                var first = group.First();
+                var staff = new List<(string UserId, bool IsTeacher)>();
+
+                if (!string.IsNullOrWhiteSpace(first.OwnerUserId))
+                {
+                    staff.Add((first.OwnerUserId, true));
+                }
+
+                staff.AddRange(assistants
+                    .Where(a => a.GroupId == group.Key && a.UserId != first.OwnerUserId)
+                    .Select(a => a.UserId)
+                    .Distinct()
+                    .Select(id => (id, false)));
+
+                return new FamilyStaffRow(
+                    group.Key,
+                    first.WorkspaceId,
+                    first.Name,
+                    first.Subject,
+                    group.Select(m => ChildName(m.UserId)).Distinct().ToList(),
+                    staff);
+            })
+            .Where(row => row.Staff.Count > 0)
+            .OrderBy(row => row.GroupName)
+            .ToList();
     }
 
     public async Task<ConversationMessageItem?> SendMessageAsync(
@@ -270,8 +483,11 @@ public class ConversationService
 
         var studentIds = access.IsStaff
             ? await GetStudentUserIdsAsync(
-                context, access.WorkspaceId!.Value, [otherId], cancellationToken)
+                context, conversation.WorkspaceId, [otherId], cancellationToken)
             : [];
+        var ownerIds = access.IsStaff
+            ? []
+            : await GetOwnerIdsAsync(context, [conversation.WorkspaceId], cancellationToken);
 
         var now = DateTime.UtcNow;
         if (access.IsStaff)
@@ -289,7 +505,7 @@ public class ConversationService
         {
             Id = conversation.Id,
             OtherName = names.GetValueOrDefault(otherId, "Unknown user"),
-            OtherRole = OtherRole(access, otherId, studentIds),
+            OtherRole = OtherRole(access, otherId, studentIds, ownerIds),
             Messages = messages.Select(m => new ConversationMessageItem
             {
                 Id = m.Id,
@@ -442,11 +658,14 @@ public class ConversationService
     private static string OtherRole(
         Access access,
         string otherUserId,
-        List<string> studentUserIds)
+        List<string> studentUserIds,
+        List<string> ownerUserIds)
     {
         if (!access.IsStaff)
         {
-            return AppRoles.Teacher;
+            return ownerUserIds.Contains(otherUserId)
+                ? AppRoles.Teacher
+                : AppRoles.Assistant;
         }
 
         return studentUserIds.Contains(otherUserId)
@@ -458,12 +677,37 @@ public class ConversationService
         ApplicationDbContext context,
         Access access)
     {
-        return access.IsStaff
+        if (!access.IsStaff)
+        {
+            return context.Conversations.Where(c =>
+                c.ParticipantUserId == access.UserId);
+        }
+
+        // An assistant has no workspace of their own: they see the
+        // conversations addressed to them in any workspace.
+        return access.WorkspaceId is { } workspaceId
             ? context.Conversations.Where(c =>
-                c.WorkspaceId == access.WorkspaceId &&
+                c.WorkspaceId == workspaceId &&
                 c.StaffUserId == access.UserId)
             : context.Conversations.Where(c =>
-                c.ParticipantUserId == access.UserId);
+                c.StaffUserId == access.UserId);
+    }
+
+    private static async Task<List<string>> GetOwnerIdsAsync(
+        ApplicationDbContext context,
+        IEnumerable<int> workspaceIds,
+        CancellationToken cancellationToken)
+    {
+        var ids = workspaceIds.Distinct().ToList();
+
+        return ids.Count == 0
+            ? []
+            : await context.Workspaces
+                .AsNoTracking()
+                .Where(w => ids.Contains(w.Id))
+                .Select(w => w.OwnerUserId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
     }
 
     private static async Task<Dictionary<string, string>> GetNamesAsync(
@@ -486,22 +730,23 @@ public class ConversationService
 
     private static Task<List<string>> GetStudentUserIdsAsync(
         ApplicationDbContext context,
-        int workspaceId,
+        int? workspaceId,
         List<string> userIds,
         CancellationToken cancellationToken)
     {
         return context.Students
             .AsNoTracking()
-            .Where(s => s.WorkspaceId == workspaceId &&
+            .Where(s => (workspaceId == null || s.WorkspaceId == workspaceId) &&
                         s.UserId != null &&
                         userIds.Contains(s.UserId))
             .Select(s => s.UserId!)
             .ToListAsync(cancellationToken);
     }
 
-    // Teachers act as staff. Students and parents only see their own
-    // conversations. Assistants are not supported until Sherif defines
-    // assistant memberships.
+    // Teachers and assistants act as staff. Students and parents only see
+    // their own conversations. Only the teacher starts conversations; an
+    // assistant answers the parents who write to them, in any workspace
+    // they assist in.
     private static async Task<Access> GetAccessAsync(
         ApplicationDbContext context,
         ClaimsPrincipal user)
@@ -521,6 +766,11 @@ public class ConversationService
 
         if (!user.IsInRole(AppRoles.Teacher))
         {
+            if (user.IsInRole(AppRoles.Assistant))
+            {
+                return new Access(userId, true, null);
+            }
+
             throw new UnauthorizedAccessException();
         }
 

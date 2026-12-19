@@ -1,0 +1,35 @@
+@* A lesson video for a student. The student's code is drawn over it, so a
+   screen recording or photo shows whose copy it was; js/cb-video.js pauses
+   it when the window loses focus, blocks the right-click menu and hides it
+   during PrintScreen. A browser cannot stop a determined recording. *@
+<div class="cb-shield" data-shield data-auto-ar>
+    <video controls preload="metadata" playsinline
+           controlslist="nodownload nofullscreen noremoteplayback"
+           disablepictureinpicture disableremoteplayback
+           aria-label="@Title"
+           src="@Src">
+        Your browser cannot play this video.
+    </video>
+
+    @if (!string.IsNullOrWhiteSpace(Watermark))
+    {
+        <div class="cb-mark" aria-hidden="true" data-no-tr>
+            @for (var i = 0; i < 12; i++)
+            {
+                <span>@Watermark</span>
+            }
+        </div>
+    }
+
+    <div class="cb-cover" aria-hidden="true">Playback paused</div>
+
+    <button type="button" class="cb-fs" data-shield-fs aria-label="Full screen" title="Full screen">&#x26F6;</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Src { get; set; } = string.Empty;
+
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    [Parameter] public string Watermark { get; set; } = string.Empty;
+}

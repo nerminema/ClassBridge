@@ -85,6 +85,22 @@ public sealed class GroupCard
     public int ActiveStudents { get; set; }
 
     public int PaidUpStudents { get; set; }
+
+    // The owner only, for an open group: the link students join with.
+    public string? JoinPath { get; set; }
+}
+
+// Group settings → "Copy materials to a new group": a new group with the same
+// subject and price, and copies of the lessons and their files. Quizzes,
+// homework, sessions, members and dates stay behind.
+public sealed class CopyGroupRequest
+{
+    [Required(ErrorMessage = "Group name is required.")]
+    [StringLength(100, ErrorMessage = "Group name cannot exceed 100 characters.")]
+    public string Name { get; set; } = string.Empty;
+
+    // Optional: the term the new group is for.
+    public int? TermId { get; set; }
 }
 
 // How students pay for a group. Recurring plans renew on the group's

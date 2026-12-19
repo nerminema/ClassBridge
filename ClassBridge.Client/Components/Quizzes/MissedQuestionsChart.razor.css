@@ -15,31 +15,41 @@ ol{list-style:none;margin:0;padding:0}
 
 /* the circle sits on the top of the stem */
 .pt{position:absolute;inset-inline:0;height:0;display:flex;justify-content:center;z-index:1}
-.pt:hover,.pt:focus-within{z-index:5}
-.dot{position:absolute;bottom:-8px;width:16px;height:16px;padding:0;border-radius:50%;border:0;background:var(--teal);cursor:pointer;transition:transform var(--dur-ui) var(--ease-out);animation:pop .6s var(--ease-out) both}
-@media(hover:hover){.dot:hover{transform:scale(1.3)}}
-.dot:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.dot{position:absolute;bottom:-8px;width:16px;height:16px;padding:0;border-radius:50%;border:0;background:var(--teal);cursor:pointer;transition:transform var(--dur-ui) var(--ease-out),box-shadow var(--dur-ui) var(--ease-out);animation:pop .6s var(--ease-out) both}
+/* a finger-sized target around the small circle */
+.dot::before{content:"";position:absolute;inset:-14px;border-radius:50%}
+.dot:active{transform:scale(.9)}
+@media(hover:hover){.dot:hover{transform:scale(1.4);box-shadow:0 0 0 6px color-mix(in srgb,var(--teal) 18%,transparent)}}
+.dot:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+/* the circle whose question is shown below: bigger, with a ring */
+.is-on .dot{transform:scale(1.25);box-shadow:0 0 0 3px var(--surface,#fff),0 0 0 5px var(--teal)}
+.is-on .stem{width:4px}
+.is-on .pt{z-index:2}
 
-/* what the question is */
-.tip{display:none;position:absolute;top:16px;width:max-content;max-width:min(320px,70vw);padding:10px 12px;border-radius:var(--r-md);background:var(--surface,#fff);border:1px solid var(--border-strong);box-shadow:var(--shadow-pop);text-align:start}
-.pt:hover .tip,.pt:focus-within .tip{display:block}
-.pt.start .tip{inset-inline-start:calc(50% - 20px)}
-.pt.end .tip{inset-inline-end:calc(50% - 20px)}
-.pt.mid .tip{left:50%;translate:-50% 0}
-html[dir=rtl] .pt.mid .tip{left:auto;right:50%;translate:50% 0}
+/* the hint, with a tiny circle so it is clear what to tap */
+.hint{display:flex;align-items:center;gap:8px;margin:14px 0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--text)}
+.hint-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 2px var(--surface,#fff),0 0 0 4px var(--teal)}
+
+/* the chosen question */
+.panel{max-width:760px;padding:14px 16px;border:1px solid var(--line);border-inline-start:4px solid var(--teal);border-radius:var(--r-md);background:var(--tint);animation:show .2s var(--ease-out)}
+.panel-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-bottom:6px}
+.rank{font:700 15px/20px var(--display);color:var(--teal)}
 .text{color:var(--text);font-size:15px;line-height:24px;font-weight:500;overflow-wrap:anywhere}
-.source{color:var(--text-muted);font-size:13px;line-height:20px;margin:4px 0;overflow-wrap:anywhere}
+.source{color:var(--text-muted);font-size:13px;line-height:20px;margin-top:6px;overflow-wrap:anywhere}
 .source a{color:var(--teal);font-weight:600;text-decoration:none}
 .source a:hover{text-decoration:underline}
-.value{color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.value{color:var(--text);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .value strong{color:var(--text);font-size:15px}
 
 /* rank and counts under every stem */
 .xrow{grid-column:2;display:grid;padding-inline:12px;grid-template-columns:repeat(var(--n),minmax(0,var(--pitch)));margin-top:6px}
 .xrow li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:16px;color:var(--text-muted);font-variant-numeric:tabular-nums}
 .xrow strong{color:var(--text);font-size:13px}
+.xrow li{cursor:pointer;border-radius:6px;padding-block:2px}
+.xrow li.is-on strong{color:var(--teal)}
 
 @keyframes rise{from{transform:scaleY(0)}}
 @keyframes pop{from{transform:scale(0)}}
-@media(prefers-reduced-motion:reduce){.stem,.dot{animation:none}}
-@media(forced-colors:active){.stem,.dot{background:CanvasText}}
+@keyframes show{from{opacity:.4}}
+@media(prefers-reduced-motion:reduce){.stem,.dot,.panel{animation:none}}
+@media(forced-colors:active){.stem,.dot,.hint-dot{background:CanvasText}.is-on .dot{outline:3px solid Highlight;outline-offset:3px}}

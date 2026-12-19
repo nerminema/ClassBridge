@@ -96,6 +96,18 @@ public class GroupsController : ControllerBase
         return SetArchivedAsync(id, false);
     }
 
+    [HttpPost("{id:int}/copy")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Copy(int id, [FromBody] CopyGroupRequest request)
+    {
+        return RunAsync(async () =>
+        {
+            var group = await _groupService.CopyGroupAsync(User, id, request);
+
+            return group is null ? NotFound() : Ok(group);
+        });
+    }
+
     [HttpGet("{id:int}/members")]
     public Task<IActionResult> GetMembers(
         int id,

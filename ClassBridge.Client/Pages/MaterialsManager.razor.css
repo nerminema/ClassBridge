@@ -1,0 +1,241 @@
+.mm-heading {
+    font-size: 1.05rem;
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mm-count {
+    font-size: .8rem;
+    font-weight: 600;
+    padding: 0 8px;
+    border-radius: 99px;
+    background: var(--chip-plain);
+    color: var(--text-muted);
+}
+
+.mm-add {
+    padding: 20px;
+    margin-bottom: 28px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+}
+
+/* The real file input covers the whole area, so a click or a dropped file works. */
+.mm-drop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 22px;
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--r-lg);
+    background: var(--tint);
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.mm-drop:hover,
+.mm-drop:focus-within {
+    border-color: var(--teal);
+    background: var(--teal-soft);
+}
+
+.mm-drop.has-file {
+    border-style: solid;
+    border-color: var(--teal);
+    background: var(--teal-soft);
+}
+
+.mm-drop.is-busy {
+    opacity: .6;
+}
+
+.mm-drop ::deep input[type=file] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.mm-drop.is-busy ::deep input[type=file] {
+    cursor: default;
+}
+
+.mm-drop-icon {
+    flex: none;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--teal);
+}
+
+.mm-drop-main {
+    display: grid;
+    min-width: 0;
+}
+
+.mm-drop-main b,
+.mm-drop-main small {
+    overflow-wrap: anywhere;
+}
+
+.mm-drop-main small {
+    color: var(--text-muted);
+}
+
+.mm-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.mm-field {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.mm-field .form-label {
+    margin-bottom: 4px;
+}
+
+.mm-progress {
+    display: grid;
+    gap: 6px;
+    margin-top: 16px;
+}
+
+.mm-progress-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    font-size: .9rem;
+}
+
+.mm-progress small,
+.mm-hint {
+    color: var(--text-muted);
+}
+
+.mm-hint {
+    margin: 14px 0 0;
+    font-size: .9rem;
+}
+
+.mm-empty {
+    padding: 28px;
+    text-align: center;
+    color: var(--text-muted);
+    border: 1px dashed var(--line);
+    border-radius: var(--r-lg);
+}
+
+.mm-group {
+    margin-bottom: 28px;
+}
+
+.mm-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.mm-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+}
+
+.mm-ico {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--chip-plain);
+    color: var(--text-muted);
+}
+
+.mm-ico.is-video {
+    background: var(--teal-soft);
+    color: var(--teal-soft-ink);
+}
+
+.mm-main {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: grid;
+}
+
+.mm-main b,
+.mm-main small {
+    overflow-wrap: anywhere;
+}
+
+.mm-main small {
+    color: var(--text-muted);
+}
+
+.mm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-inline-start: auto;
+}
+
+.mm-ask {
+    font-weight: 600;
+}
+
+.mm-link {
+    border: 0;
+    background: none;
+    padding: 6px 4px;
+    font: inherit;
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--teal);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.mm-link:hover {
+    text-decoration: underline;
+}
+
+.mm-link.is-danger {
+    color: var(--danger);
+}
+
+@media (max-width: 575px) {
+    .mm-add {
+        padding: 14px;
+    }
+
+    .mm-drop {
+        padding: 16px;
+    }
+
+    .mm-actions {
+        width: 100%;
+        margin-inline-start: 0;
+    }
+}

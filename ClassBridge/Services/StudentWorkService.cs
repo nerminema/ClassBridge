@@ -110,6 +110,23 @@ public sealed class StudentWorkService
             })
             .ToListAsync();
 
+        // The student's code in this workspace; their phone or email when
+        // they have no code yet.
+        var code = await context.Students
+            .AsNoTracking()
+            .Where(item => item.WorkspaceId == lesson.WorkspaceId && item.UserId == userId)
+            .Select(item => item.StudentCode)
+            .FirstOrDefaultAsync();
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            code = await context.Users
+                .AsNoTracking()
+                .Where(item => item.Id == userId)
+                .Select(item => item.PhoneNumber ?? item.Email)
+                .FirstOrDefaultAsync();
+        }
+
         return new StudentLessonView
         {
             Id = lesson.Id,
@@ -118,7 +135,8 @@ public sealed class StudentWorkService
             Summary = lesson.Summary,
             CreatedAtUtc = lesson.CreatedAtUtc,
             PriceEgp = price,
-            Materials = materials
+            Materials = materials,
+            WatermarkText = code?.Trim() ?? string.Empty
         };
     }
 

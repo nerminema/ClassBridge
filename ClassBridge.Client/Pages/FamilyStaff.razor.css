@@ -1,0 +1,81 @@
+.fs-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    margin: 0 0 12px;
+    color: var(--text-muted);
+}
+
+.fs-people {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.fs-people > li {
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 12px;
+    display: grid;
+    gap: 12px;
+}
+
+.fs-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.fs-avatar {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: .875rem;
+    background: var(--teal-soft);
+    color: var(--teal-soft-ink);
+}
+
+.fs-name {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+}
+
+.fs-name b {
+    overflow-wrap: anywhere;
+}
+
+.fs-role {
+    color: var(--text-muted);
+}
+
+.fs-role.is-teacher {
+    font-weight: 600;
+    color: var(--teal-soft-ink);
+}
+
+.fs-compose {
+    display: grid;
+    gap: 8px;
+}
+
+.fs-compose .form-label {
+    margin: 0;
+}
+
+@media (max-width: 575px) {
+    .fs-row {
+        flex-wrap: wrap;
+    }
+
+    .fs-row > .cb-button {
+        width: 100%;
+    }
+}

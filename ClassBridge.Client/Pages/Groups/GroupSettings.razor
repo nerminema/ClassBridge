@@ -10,6 +10,7 @@
 @inherits GroupPageBase
 
 @inject IJSRuntime JS
+@inject IWorkspaceGateway Workspace
 
 <PageTitle>@(Group?.Name ?? "Group") - Settings - ClassBridge</PageTitle>
 
@@ -131,6 +132,48 @@ else
         }
     </section>
 
+    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="copy-heading">
+        <h2 id="copy-heading" class="h5">Copy materials to a new group</h2>
+        <p class="text-muted">
+            For students taking the same course in another term or academic year. A new group is
+            created with this group's subject, description and price, and a copy of every lesson
+            with its videos and files.
+        </p>
+        <ul class="small text-muted">
+            <li>Copied: lessons, videos, PDFs and other files.</li>
+            <li>Not copied: quizzes, homework, sessions and dates, students and grades.</li>
+        </ul>
+
+        @if (_copyError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@_copyError</div>
+        }
+
+        <div class="row g-2 mb-3">
+            <div class="col-12 col-sm-7">
+                <label for="copy-name" class="form-label">New group name</label>
+                <input id="copy-name" class="form-control" maxlength="100" @bind="_copy.Name" @bind:event="oninput" />
+            </div>
+            <div class="col-12 col-sm-5">
+                <label for="copy-term" class="form-label">Term (optional)</label>
+                <select id="copy-term" class="form-select" value="@(_copy.TermId?.ToString() ?? "")" @onchange="CopyTermChanged">
+                    <option value="">No term</option>
+                    @foreach (var t in _terms)
+                    {
+                        <option value="@t.Id">@t.Name</option>
+                    }
+                </select>
+                <div class="form-text"><a href="/terms">Manage terms</a></div>
+            </div>
+        </div>
+
+        <div>
+            <button type="button" class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_copy.Name))" @onclick="CopyAsync">
+                @(_busy ? "Copying..." : "Create the new group")
+            </button>
+        </div>
+    </section>
+
     <div class="card card-body border-warning" style="max-width: 640px">
         @if (Group.IsArchived)
         {
@@ -170,8 +213,24 @@ else
     private GroupEarnings? _earnings;
     private string? _earningsError;
 
+    private readonly CopyGroupRequest _copy = new();
+    private string? _copyError;
+    private int _copyFor;
+    private string _suggested = string.Empty;
+    private List<TermItem> _terms = [];
+
     protected override async Task OnGroupLoadedAsync()
     {
+        // A suggested name for the copy, set again when another group opens.
+        if (_copyFor != Group!.Id)
+        {
+            _copyFor = Group.Id;
+            _copy.Name = Group.Name;
+            _suggested = Group.Name;
+            _copy.TermId = null;
+            _copyError = null;
+        }
+
         _form.Name = Group!.Name;
         _form.Description = Group.Description;
         _form.SubjectId = Group.SubjectId;
@@ -196,6 +255,59 @@ else
         catch (Exception)
         {
             _earningsError = "Unable to load the earnings.";
+        }
+
+        try
+        {
+            var options = await Workspace.GetGroupFormOptionsAsync();
+            _terms = options.Terms.Where(t => !t.IsArchived).ToList();
+        }
+        catch (Exception)
+        {
+            _terms = [];
+        }
+    }
+
+    // Picking a term names the copy after it ("Physics – 2027 Term 1"),
+    // unless the teacher already typed a name of their own.
+    private void CopyTermChanged(ChangeEventArgs e)
+    {
+        _copy.TermId = int.TryParse(e.Value as string, out var id) ? id : null;
+
+        if (_copy.Name.Trim() != _suggested.Trim()) return;
+
+        var term = _terms.FirstOrDefault(t => t.Id == _copy.TermId);
+        var name = term is null ? Group!.Name : $"{Group!.Name} – {term.Name}";
+        _copy.Name = _suggested = name.Length > 100 ? name[..100] : name;
+    }
+
+    private async Task CopyAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("CB.confirm",
+                $"Create \"{_copy.Name.Trim()}\" with a copy of this group's lessons and files?"))
+        {
+            return;
+        }
+
+        _busy = true;
+        _copyError = null;
+
+        try
+        {
+            var created = await Groups.CopyGroupAsync(Id, _copy);
+            Navigation.NavigateTo($"/groups/{created.Id}/settings");
+        }
+        catch (ValidationException exception)
+        {
+            _copyError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _copyError = "Unable to create the new group. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 

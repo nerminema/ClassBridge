@@ -18,6 +18,9 @@ public interface IGroupGateway
 
     Task<GroupDetails> SetArchivedAsync(int id, bool archived);
 
+    // A new group with copies of this group's lessons and files.
+    Task<GroupDetails> CopyGroupAsync(int id, CopyGroupRequest request);
+
     Task<List<GroupMemberItem>> GetMembersAsync(
         int groupId,
         string? filter,

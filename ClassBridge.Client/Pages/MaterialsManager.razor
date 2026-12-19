@@ -48,185 +48,116 @@ else
         </div>
     }
 
-    <div class="card mb-4">
-        <div class="card-body">
-            <h2 class="h5">Upload a file</h2>
+    @* ---------- Add a file: drop it here or click to choose ---------- *@
+    <section class="mm-add" aria-labelledby="mm-add-title">
+        <h2 id="mm-add-title" class="mm-heading">Add to this lesson</h2>
 
-            <div class="row g-3 align-items-end">
-                <div class="col-12 col-md-5">
-                    <label for="file" class="form-label">File</label>
-                    <InputFile id="file"
-                               class="form-control"
-                               accept="@MaterialLimits.AcceptAttribute"
-                               OnChange="OnFileSelected"
-                               disabled="@_uploading"
-                               @ref="_fileInput"
-                               @key="_fileInputKey" />
-                </div>
+        <div class="mm-drop @(_selected is not null ? "has-file" : null) @(_uploading ? "is-busy" : null)">
+            <InputFile id="file"
+                       class="mm-pick"
+                       accept="@MaterialLimits.AcceptAttribute"
+                       OnChange="OnFileSelected"
+                       disabled="@_uploading"
+                       aria-label="Choose a file"
+                       @ref="_fileInput"
+                       @key="_fileInputKey" />
 
-                <div class="col-12 col-md-5">
-                    <label for="title" class="form-label">
-                        Title (optional)
-                    </label>
+            <span class="mm-drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            </span>
+
+            @if (_selected is { } picked)
+            {
+                <span class="mm-drop-main">
+                    <b data-no-tr>@picked.Name</b>
+                    <small data-no-tr>@FormatSize(picked.Size)</small>
+                </span>
+            }
+            else
+            {
+                <span class="mm-drop-main">
+                    <b>Drop a file here, or click to choose</b>
+                    <small>Videos, PDF, Word, PowerPoint, Excel, text and images, up to 2 GB each.</small>
+                </span>
+            }
+        </div>
+
+        @if (_selected is not null || _uploading)
+        {
+            <div class="mm-form">
+                <div class="mm-field">
+                    <label for="title" class="form-label">Title (optional)</label>
                     <input id="title"
                            class="form-control"
                            maxlength="200"
+                           disabled="@_uploading"
                            @bind="_newTitle" />
                 </div>
 
-                <div class="col-12 col-md-2">
-                    @if (_uploading)
-                    {
-                        <button type="button"
-                                class="btn btn-outline-danger w-100"
-                                @onclick="CancelUploadAsync">
-                            Cancel
-                        </button>
-                    }
-                    else
-                    {
-                        <button type="button"
-                                class="btn btn-primary w-100"
-                                disabled="@(_selected is null)"
-                                @onclick="UploadAsync">
-                            Upload
-                        </button>
-                    }
-                </div>
+                @if (_uploading)
+                {
+                    <button type="button" class="cb-button is-secondary" @onclick="CancelUploadAsync">Cancel</button>
+                }
+                else
+                {
+                    <button type="button" class="cb-button" @onclick="UploadAsync">Upload</button>
+                }
             </div>
+        }
 
-            @if (_uploading)
-            {
-                <div class="mt-3" role="status" aria-live="polite">
-                    <div class="d-flex justify-content-between small mb-1">
-                        <span>Uploading @_selected?.Name</span>
-                        <span>@FormatSize(_uploaded) of @FormatSize(_total) · @Percent%</span>
-                    </div>
-                    <div class="progress" role="progressbar" aria-label="Upload progress"
-                         aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
-                        <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: @Percent%"></div>
-                    </div>
-                    <div class="form-text">Keep this page open until the upload finishes.</div>
+        @if (_uploading)
+        {
+            <div class="mm-progress" role="status" aria-live="polite">
+                <div class="mm-progress-top">
+                    <span>Uploading <span data-no-tr>@_selected?.Name</span></span>
+                    <span data-no-tr>@FormatSize(_uploaded) / @FormatSize(_total) · @Percent%</span>
                 </div>
-            }
-
-            <div class="form-text">
-                Allowed: videos (MP4, WebM, MOV, M4V, MKV, AVI), PDF, Word,
-                PowerPoint, Excel, text and images, up to 2 GB each. MP4 and
-                WebM play right in the browser. New files start as a draft:
-                students cannot see them until you publish.
+                <div class="progress" role="progressbar" aria-label="Upload progress"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+                    <div class="progress-bar" style="width: @Percent%"></div>
+                </div>
+                <small>Keep this page open until the upload finishes.</small>
             </div>
-        </div>
-    </div>
+        }
+
+        <p class="mm-hint">
+            MP4 and WebM play right in the browser. New files start as a draft:
+            students cannot see them until you publish.
+        </p>
+    </section>
 
     @if (_materials.Count == 0)
     {
-        <p>No materials yet. Upload the first file above.</p>
+        <p class="mm-empty">No materials yet. Add the first file above.</p>
     }
     else
     {
-        <div class="table-responsive">
-            <table class="table align-middle">
-                <thead>
-                    <tr>
-                        <th>Title</th>
-                        <th>File</th>
-                        <th>Size</th>
-                        <th>Status</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var material in _materials)
+        @* Videos first, then the rest - the same order students see. *@
+        @if (Videos.Count > 0)
+        {
+            <section class="mm-group" aria-labelledby="mm-videos">
+                <h2 id="mm-videos" class="mm-heading">Videos <span class="mm-count" data-no-tr>@Videos.Count</span></h2>
+                <ul class="mm-list">
+                    @foreach (var material in Videos)
                     {
-                        <tr @key="material.Id">
-                            <td>
-                                @if (_editingId == material.Id)
-                                {
-                                    <input class="form-control form-control-sm"
-                                           maxlength="200"
-                                           @bind="_editTitle" />
-                                }
-                                else
-                                {
-                                    @material.Title
-                                }
-                            </td>
-                            <td>@material.FileName</td>
-                            <td>@FormatSize(material.SizeBytes)</td>
-                            <td>
-                                @if (material.IsPublished)
-                                {
-                                    <span class="badge bg-success">
-                                        Published
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-secondary">
-                                        Draft
-                                    </span>
-                                }
-                            </td>
-                            <td class="text-end text-nowrap">
-                                @if (_editingId == material.Id)
-                                {
-                                    <button type="button"
-                                            class="btn btn-sm btn-primary"
-                                            disabled="@(_busyId == material.Id)"
-                                            @onclick="() => SaveTitleAsync(material)">
-                                        Save
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            @onclick="CancelEdit">
-                                        Cancel
-                                    </button>
-                                }
-                                else if (_confirmDeleteId == material.Id)
-                                {
-                                    <span class="me-2">Delete this file?</span>
-                                    <button type="button"
-                                            class="btn btn-sm btn-danger"
-                                            disabled="@(_busyId == material.Id)"
-                                            @onclick="() => DeleteAsync(material)">
-                                        Yes, delete
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            @onclick="() => _confirmDeleteId = null">
-                                        No
-                                    </button>
-                                }
-                                else
-                                {
-                                    <a class="btn btn-sm btn-outline-primary"
-                                       href="/api/materials/@material.Id/download">
-                                        Download
-                                    </a>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            disabled="@(_busyId == material.Id)"
-                                            @onclick="() => TogglePublishedAsync(material)">
-                                        @(material.IsPublished ? "Unpublish" : "Publish")
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary"
-                                            @onclick="() => StartEdit(material)">
-                                        Rename
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-danger"
-                                            @onclick="() => _confirmDeleteId = material.Id">
-                                        Delete
-                                    </button>
-                                }
-                            </td>
-                        </tr>
+                        @Item(material, true)
                     }
-                </tbody>
-            </table>
-        </div>
+                </ul>
+            </section>
+        }
+
+        @if (Files.Count > 0)
+        {
+            <section class="mm-group" aria-labelledby="mm-files">
+                <h2 id="mm-files" class="mm-heading">Files <span class="mm-count" data-no-tr>@Files.Count</span></h2>
+                <ul class="mm-list">
+                    @foreach (var material in Files)
+                    {
+                        @Item(material, false)
+                    }
+                </ul>
+            </section>
+        }
     }
 }
 
@@ -250,6 +181,74 @@ else
     private bool _uploading;
     private string? _loadError;
     private string? _error;
+
+    private List<MaterialListItem> Videos =>
+        _materials.Where(item => MaterialLimits.IsPlayableVideo(item.FileName)).ToList();
+
+    private List<MaterialListItem> Files =>
+        _materials.Except(Videos).ToList();
+
+    // One row: icon, title and file, status, then the actions.
+    private RenderFragment Item(MaterialListItem material, bool video) =>
+        @<li class="mm-item" @key="material.Id">
+            <span class="mm-ico @(video ? "is-video" : null)" aria-hidden="true">
+                @if (video)
+                {
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>
+                }
+                else
+                {
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+                }
+            </span>
+
+            <div class="mm-main">
+                @if (_editingId == material.Id)
+                {
+                    <input class="form-control form-control-sm"
+                           maxlength="200"
+                           aria-label="Title"
+                           @bind="_editTitle" />
+                }
+                else
+                {
+                    <b data-no-tr>@material.Title</b>
+                }
+                <small data-no-tr>@material.FileName · @FormatSize(material.SizeBytes)</small>
+            </div>
+
+            <span class="cb-status @(material.IsPublished ? "is-success" : null)">
+                @(material.IsPublished ? "Published" : "Draft")
+            </span>
+
+            <div class="mm-actions">
+                @if (_editingId == material.Id)
+                {
+                    <button type="button" class="cb-button" disabled="@(_busyId == material.Id)"
+                            @onclick="() => SaveTitleAsync(material)">Save</button>
+                    <button type="button" class="cb-button is-secondary" @onclick="CancelEdit">Cancel</button>
+                }
+                else if (_confirmDeleteId == material.Id)
+                {
+                    <span class="mm-ask">Delete this file?</span>
+                    <button type="button" class="cb-button is-danger" disabled="@(_busyId == material.Id)"
+                            @onclick="() => DeleteAsync(material)">Yes, delete</button>
+                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmDeleteId = null">No</button>
+                }
+                else
+                {
+                    <button type="button"
+                            class="cb-button @(material.IsPublished ? "is-secondary" : null)"
+                            disabled="@(_busyId == material.Id)"
+                            @onclick="() => TogglePublishedAsync(material)">
+                        @(material.IsPublished ? "Unpublish" : "Publish")
+                    </button>
+                    <a class="mm-link" href="/api/materials/@material.Id/download">Download</a>
+                    <button type="button" class="mm-link" @onclick="() => StartEdit(material)">Rename</button>
+                    <button type="button" class="mm-link is-danger" @onclick="() => _confirmDeleteId = material.Id">Delete</button>
+                }
+            </div>
+        </li>;
 
     protected override async Task OnInitializedAsync()
     {

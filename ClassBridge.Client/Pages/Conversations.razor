@@ -27,6 +27,12 @@
             New conversation
         </a>
     </AuthorizeView>
+
+    <AuthorizeView Roles="Parent">
+        <a class="btn btn-primary ms-md-auto" href="/parent/teachers">
+            Write to a teacher
+        </a>
+    </AuthorizeView>
 </div>
 
 @if (_loading)
