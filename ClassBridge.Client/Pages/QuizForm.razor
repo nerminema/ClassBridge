@@ -154,7 +154,7 @@ else
             <InputSelect id="marking"
                          class="form-select"
                          @bind-Value="_model.Marking">
-                <option value="@QuizMarking.Teacher">I mark written answers; results are published when the quiz closes</option>
+                <option value="@QuizMarking.Teacher">I mark written answers; each result is published as soon as I finish marking it</option>
                 <option value="@QuizMarking.AutoOnSubmit">Mark automatically and show each student the result as soon as they submit</option>
                 <option value="@QuizMarking.AutoAtClose">Mark automatically and publish the results when the quiz closes</option>
             </InputSelect>

@@ -1,0 +1,13 @@
+<div class="cb-bridge-loader" role="status" aria-live="polite">
+    <svg viewBox="0 0 64 64" width="84" height="84" aria-hidden="true" focusable="false">
+        <path class="cbl-arch" d="M8 40 C14 18 50 18 56 40" pathLength="100" />
+        <circle class="cbl-pier cbl-pier-l" cx="8" cy="40" r="6.5" />
+        <circle class="cbl-pier cbl-pier-r" cx="56" cy="40" r="6.5" />
+        <circle class="cbl-dot" cx="0" cy="0" r="7" />
+    </svg>
+    <span class="cbl-text">@Text</span>
+</div>
+
+@code {
+    [Parameter] public string Text { get; set; } = "Working on your file";
+}

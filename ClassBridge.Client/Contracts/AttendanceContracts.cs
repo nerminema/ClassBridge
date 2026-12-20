@@ -22,6 +22,9 @@ public static class AttendanceLimits
     // A student needs at least this many counted sessions before the
     // warning is sent, so one missed first lesson does not read as 0 percent.
     public const int MinSessionsForAlert = 3;
+
+    // The student and parent are told when absences go past this number.
+    public const int AbsenceWarningAfter = 3;
 }
 
 // A session in the list where the teacher picks which register to open.

@@ -27,6 +27,38 @@
         <PortalMetricCard Label="ClassBridge fees" Value="@Egp(_data.Groups.Sum(g => g.FeesEgp))" />
     </div>
 
+    @if (_data.Withdrawals.Count > 0)
+    {
+        <PortalPanel Title="Withdrawal requests" Description="Teachers asking to be paid. Send the money to the account shown, then record a payout for their groups below.">
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Withdrawal requests</caption>
+                    <thead><tr><th scope="col">Teacher</th><th scope="col">Amount</th><th scope="col">Asked</th><th scope="col">Send to</th></tr></thead>
+                    <tbody>
+                        @foreach (var w in _data.Withdrawals)
+                        {
+                            <tr>
+                                <td><span data-no-tr>@w.TeacherName</span><br /><small data-no-tr>@w.TeacherEmail</small></td>
+                                <td><strong>@Egp(w.RequestedEgp)</strong></td>
+                                <td>@w.RequestedAtUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                <td>
+                                    @if (w.Withdrawal is { } info)
+                                    {
+                                        <strong>@WithdrawalMethods.Label(info.Method)</strong>
+                                        @if (!string.IsNullOrWhiteSpace(info.BankName)) { <span data-no-tr> · @info.BankName</span> }
+                                        <br /><span data-no-tr>@info.HolderName</span>
+                                        <br /><span data-no-tr dir="ltr">@info.Account</span>
+                                    }
+                                    else { <span>Not readable</span> }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </PortalPanel>
+    }
+
     <PortalPanel Title="Group balances" Description="Only groups that have taken payments are listed.">
         @if (_data.Groups.Count == 0)
         {

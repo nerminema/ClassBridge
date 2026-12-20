@@ -111,7 +111,9 @@ else
 
         try
         {
-            _rows = (await Gradebook.GetAsync()).Where(r => r.IsPublished).ToList();
+            _rows = (await Gradebook.GetAsync())
+                .Where(r => r.IsPublished && r.Type != "Ebook")
+                .ToList();
         }
         catch (Exception)
         {

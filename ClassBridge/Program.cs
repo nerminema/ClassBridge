@@ -107,11 +107,23 @@ TeacherGoogle.Register(builder.Services, builder.Configuration);
 builder.Services.AddHostedService<GoogleFormsSync>();
 builder.Services.AddHostedService<SubscriptionReminderService>();
 builder.Services.AddHostedService<NotificationScheduleService>();
+builder.Services.AddHostedService<VideoTranscodeService>();
+builder.Services.AddHostedService<ClassBridge.Services.Ebooks.EbookProcessingService>();
+builder.Services.AddScoped<ClassBridge.Services.Ebooks.EbookAiMarker>();
+builder.Services.AddScoped<ClassBridge.Services.Ebooks.EbookUploadAdvisor>();
+builder.Services.AddScoped<ClassBridge.Services.Ebooks.EbookService>();
+builder.Services.AddScoped<IEbookGateway, ClassBridge.Services.Ebooks.ServerEbookGateway>();
 builder.Services.AddScoped<StudentWorkService>();
 builder.Services.AddScoped<StudentProgressService>();
 builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();
 builder.Services.AddScoped<IGroupGateway, ServerGroupGateway>();
 builder.Services.AddScoped<StudentService>();
+builder.Services.AddScoped<IStudentWarningGateway, StudentWarningService>();
+builder.Services.AddScoped<IEarningsGateway, EarningsService>();
+builder.Services.AddScoped<IStudentMistakesGateway, StudentMistakesService>();
+builder.Services.AddScoped<IStaffChatGateway, StaffChatService>();
+builder.Services.AddScoped<IStudentAnnouncementsGateway, StudentAnnouncementsService>();
+builder.Services.AddScoped<IGroupPerformanceGateway, GroupPerformanceService>();
 builder.Services.AddScoped<IStudentGateway, ServerStudentGateway>();
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<IWorkspaceGateway, ServerWorkspaceGateway>();
@@ -121,10 +133,26 @@ builder.Services.AddScoped<IParentGateway, ServerParentGateway>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
 builder.Services.AddScoped<SiteSearchService>();
+
+// Teacher AI assistant. The key comes from user-secrets / environment (OpenRouter:ApiKey).
+builder.Services.Configure<ClassBridge.Services.Ai.OpenRouterOptions>(builder.Configuration.GetSection("OpenRouter"));
+builder.Services.AddHttpClient<ClassBridge.Services.Ai.OpenRouterClient>(client =>
+{
+    client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
+    client.Timeout = TimeSpan.FromSeconds(90);
+}).RemoveAllLoggers();
+builder.Services.AddScoped<ClassBridge.Services.Ai.TeacherActivityService>();
+builder.Services.AddScoped<ClassBridge.Services.Ai.TeacherProfileService>();
+builder.Services.AddScoped<ClassBridge.Services.Ai.AssistantTools>();
+builder.Services.AddScoped<ServerAiAssistantGateway>();
+builder.Services.AddScoped<ServerStudentAssistantGateway>();
+builder.Services.AddScoped<ClassBridge.Services.Ai.StudentConductService>();
+builder.Services.AddScoped<IAiAssistantGateway, RoleAiAssistantGateway>();
 builder.Services.AddScoped<ReferralService>();
 builder.Services.AddScoped<IReferralGateway, ServerReferralGateway>();
 builder.Services.AddScoped<AssignmentService>();
 builder.Services.AddScoped<IAssignmentGateway, ServerAssignmentGateway>();
+builder.Services.AddScoped<AssignmentMaterialService>();
 builder.Services.AddScoped<SubmissionService>();
 builder.Services.AddScoped<ISubmissionGateway, ServerSubmissionGateway>();
 builder.Services.AddScoped<ITeacherOverviewGateway, ServerTeacherOverviewGateway>();
@@ -315,6 +343,49 @@ app.MapGet("/profile-pictures/{fileName}", (
     return Results.File(stream, ProfilePictureStorage.ContentType(fileName));
 })
 .RequireAuthorization();
+
+// The sign-in page lights the circle of the account type once an email is
+// typed. Only Teacher, Student or Parent is ever answered, and each visitor
+// is limited to 30 lookups a minute so this cannot be used to list accounts.
+var roleHints = new System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Window, int Count)>();
+app.MapGet("/account/role-hint", async (
+    string? email,
+    HttpContext http,
+    UserManager<ApplicationUser> userManager) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    email = email?.Trim();
+
+    if (string.IsNullOrEmpty(email) || email.Length > 254 ||
+        !System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
+    {
+        return Results.Json(new { role = (string?)null });
+    }
+
+    var key = (http.Connection.RemoteIpAddress?.ToString() ?? "?");
+    var now = DateTime.UtcNow;
+    var state = roleHints.AddOrUpdate(key, (now, 1),
+        (_, old) => now - old.Window > TimeSpan.FromMinutes(1) ? (now, 1) : (old.Window, old.Count + 1));
+
+    if (state.Count > 30)
+    {
+        return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+    }
+
+    var user = await userManager.FindByEmailAsync(email);
+    string? role = null;
+
+    if (user is not null && !user.IsDisabled)
+    {
+        var roles = await userManager.GetRolesAsync(user);
+        role = roles.Contains(AppRoles.Teacher) || roles.Contains(AppRoles.Assistant) ? "Teacher"
+            : roles.Contains(AppRoles.Student) ? "Student"
+            : roles.Contains(AppRoles.Parent) ? "Parent"
+            : null;
+    }
+
+    return Results.Json(new { role });
+}).AllowAnonymous();
 
 // The signed-in user's own picture (used by the top-bar avatar).
 app.MapGet("/profile-pictures/me", async (

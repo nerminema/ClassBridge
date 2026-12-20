@@ -30,7 +30,7 @@ public sealed class FamilyController(
     [HttpGet("reports")]
     public async Task<ActionResult<List<FamilyReport>>> Reports() =>
         Ok((await workspace.ParentPublicationsAsync(User, null))
-            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone))
+            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone, p.Report.End))
             .ToList());
 
     [HttpGet]

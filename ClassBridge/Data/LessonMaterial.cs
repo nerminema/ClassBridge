@@ -35,4 +35,12 @@ public class LessonMaterial
     public string? UploadedByUserId { get; set; }
 
     public ApplicationUser? UploadedByUser { get; set; }
+
+    // True once VideoTranscodeService has attempted lower-resolution
+    // encodes for this video (whether or not any were made) - so it is
+    // only ever picked up once.
+    public bool VariantsReady { get; set; }
+
+    public ICollection<MaterialVariant> Variants { get; set; }
+        = new List<MaterialVariant>();
 }

@@ -80,6 +80,22 @@
                 { <button class="cb-button is-secondary" type="button" disabled="@Busy" @onclick="() => Do(() => Gateway.UnlockAsync(Id))">Unlock sign-in</button> }
             </div>
 
+            @if (_user.WorkspacesOwned > 0)
+            {
+                <form class="cb-toolbar flex-wrap" @onsubmit="SaveDiscountAsync" @onsubmit:preventDefault>
+                    <label for="fee-discount">Platform fee discount (points)</label>
+                    <input id="fee-discount" class="form-control" style="width:auto" type="number"
+                           step="0.01" min="0" max="50" placeholder="None" @bind="_discountInput" disabled="@Busy" />
+                    <button class="cb-button is-secondary" type="submit" disabled="@Busy">Save discount</button>
+                    <small class="text-muted w-100">
+                        Standard platform fee is @_user.StandardPlatformFeePercent.ToString("0.##")%.
+                        @(_user.PlatformFeeDiscountPercent is { } current
+                            ? $"This teacher currently gets a {current:0.##} point discount ({Math.Max(0, _user.StandardPlatformFeePercent - current):0.##}% effective)."
+                            : "This teacher currently pays the standard fee.") Leave blank to remove the discount.
+                    </small>
+                </form>
+            }
+
             @* A referring account keeps its type and is never an admin. *@
             @if (!_user.Roles.Contains("Referrer"))
             {
@@ -130,6 +146,7 @@
     private AdminUserDetails? _user;
     private string? _confirm;
     private string _newRole = string.Empty;
+    private decimal? _discountInput;
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
@@ -137,12 +154,16 @@
     {
         _confirm = null;
         _user = await Gateway.GetUserAsync(Id);
+        _discountInput = _user.PlatformFeeDiscountPercent;
     });
+
+    private Task SaveDiscountAsync() => Do(() => Gateway.SetPlatformFeeDiscountAsync(Id, _discountInput));
 
     private Task Do(Func<Task<AdminActionResult>> action) => ActAsync(action, async () =>
     {
         _confirm = null;
         _user = await Gateway.GetUserAsync(Id);
+        _discountInput = _user.PlatformFeeDiscountPercent;
     });
 
     private async Task ChangeRoleAsync()

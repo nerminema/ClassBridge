@@ -2,6 +2,7 @@
 @page "/assignments/{Id:int}/edit"
 
 @using System.ComponentModel.DataAnnotations
+@using System.IO
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
@@ -11,6 +12,7 @@
 @attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IAssignmentGateway AssignmentGateway
+@inject IEbookGateway EbookGateway
 @inject NavigationManager Navigation
 
 <PageTitle>@PageHeading - ClassBridge</PageTitle>
@@ -86,40 +88,168 @@ else
             <ValidationMessage For="() => _model.Instructions" />
         </div>
 
+        @if (_ebooks.Count > 0 || _model.EbookId is not null)
+        {
+            <div class="mb-3 eb-hw-form">
+                <label for="ebook" class="form-label">Interactive ebook (optional)</label>
+                <select id="ebook" class="form-select" value="@(_model.EbookId?.ToString() ?? "")"
+                        @onchange="e => ChooseEbook(e.Value?.ToString())">
+                    <option value="">No ebook</option>
+                    @foreach (var option in _ebooks)
+                    {
+                        <option value="@option.EbookId" @key="option.EbookId">
+                            @option.Title@(option.GroupName is null ? "" : " · " + option.GroupName)@(option.IsPublished ? "" : " (not published)")
+                        </option>
+                    }
+                </select>
+
+                @if (CurrentEbook is { } ebook)
+                {
+                    <div class="form-text">
+                        Choose the pages students must complete. Their mark goes to the gradebook.
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 my-2">
+                        @foreach (var leaf in ebook.Pages)
+                        {
+                            var number = leaf.Number;
+
+                            <label class="eb-hw-page" @key="number">
+                                <input type="checkbox" checked="@_ebookPages.Contains(number)"
+                                       @onchange="e => TogglePage(number, (bool)e.Value!)" />
+                                <span data-no-tr>@number</span>
+                                <small class="text-muted" data-no-tr>(@leaf.Points.ToString("0.##"))</small>
+                            </label>
+                        }
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mb-1">
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                @onclick="() => SelectPages(ebook.Pages.Where(p => p.Points > 0).Select(p => p.Number))">All pages with questions</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                @onclick="() => SelectPages([])">Clear</button>
+                    </div>
+
+                    <div class="form-text">
+                        Max score: <b data-no-tr>@_model.MaxScore.ToString("0.##")</b>, the points on the chosen pages.
+                    </div>
+                }
+            </div>
+        }
+
         <div class="mb-3">
             @* Automatic sync reads the form through the teacher's own Google
                account, so only the teacher links one. *@
-            <AuthorizeView Roles="Teacher" Context="auth">
-                <Authorized>
-                    <label for="editorUrl" class="form-label">Google Forms · Automatic sync</label>
-                    <input id="editorUrl" class="form-control" type="url" maxlength="2048"
-                           placeholder="https://docs.google.com/forms/d/.../edit"
-                           @bind="_model.GoogleEditorUrl" @bind:event="oninput" />
-                    <div class="form-text">
-                        <a href="/settings/google-forms" target="_blank" rel="noopener" data-enhance-nav="false">Connect with Google</a>
-                        once, then paste the editor link. Students receive only the responder link.
-                        Use verified emails and publish the form before sharing.
-                    </div>
-                </Authorized>
-                <NotAuthorized>
-                    @if (!string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
+            <div class="gf-wrap">
+                <button type="button" class="gf-btn @(_googleOpen ? "is-open" : null)"
+                        aria-expanded="@(_googleOpen ? "true" : "false")" aria-controls="google-panel"
+                        @onclick="() => _googleOpen = !_googleOpen">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                        <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.56-5.17 3.56-8.81z" />
+                        <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.88-3a7.2 7.2 0 0 1-10.7-3.77H1.4v3.1A12 12 0 0 0 12 24z" />
+                        <path fill="#FBBC05" d="M5.36 14.32a7.2 7.2 0 0 1 0-4.64v-3.1H1.4a12 12 0 0 0 0 10.84l3.96-3.1z" />
+                        <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.6 4.58 1.8l3.43-3.43A12 12 0 0 0 1.4 6.58l3.96 3.1A7.2 7.2 0 0 1 12 4.75z" />
+                    </svg>
+                    <span>Google Forms</span>
+                    @if (!string.IsNullOrWhiteSpace(_model.GoogleEditorUrl) || !string.IsNullOrWhiteSpace(_formUrl))
                     {
-                        <div class="form-text">
-                            The teacher linked a Google Form for automatic sync. It stays linked.
-                        </div>
+                        <span class="gf-dot"aria-label="A Google Form is linked"></span>
                     }
-                </NotAuthorized>
-            </AuthorizeView>
-            @if (string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
-            {
-                <label for="formUrl" class="form-label mt-3">Responder link only (optional)</label>
-                <input id="formUrl" class="form-control" type="url" maxlength="4000"
-                       placeholder="https://docs.google.com/forms/d/e/.../viewform"
-                       @bind="_formUrl" @bind:event="oninput" />
-                @if (AssignmentGoogleForm.IsValid(_formUrl.Trim()))
+                </button>
+
+                @if (_googleOpen)
                 {
-                    <a href="@(_formUrl.Trim())" target="_blank" rel="noopener noreferrer">Preview Google Form ↗</a>
+                    <div id="google-panel" class="gf-panel" role="group" aria-label="Google Forms">
+                        <AuthorizeView Roles="Teacher" Context="auth">
+                            <Authorized>
+                                <label for="editorUrl" class="form-label">Automatic sync</label>
+                                <input id="editorUrl" class="form-control" type="url" maxlength="2048"
+                                       placeholder="https://docs.google.com/forms/d/.../edit"
+                                       @bind="_model.GoogleEditorUrl" @bind:event="oninput" />
+                                <div class="form-text">
+                                    <a href="/settings/google-forms" target="_blank" rel="noopener" data-enhance-nav="false">Connect with Google</a>
+                                    once, then paste the editor link. Students receive only the responder link.
+                                    Use verified emails and publish the form before sharing.
+                                </div>
+                            </Authorized>
+                            <NotAuthorized>
+                                @if (!string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
+                                {
+                                    <div class="form-text">
+                                        The teacher linked a Google Form for automatic sync. It stays linked.
+                                    </div>
+                                }
+                            </NotAuthorized>
+                        </AuthorizeView>
+                        @if (string.IsNullOrWhiteSpace(_model.GoogleEditorUrl))
+                        {
+                            <label for="formUrl" class="form-label mt-3">Responder link only (optional)</label>
+                            <input id="formUrl" class="form-control" type="url" maxlength="4000"
+                                   placeholder="https://docs.google.com/forms/d/e/.../viewform"
+                                   @bind="_formUrl" @bind:event="oninput" />
+                            @if (AssignmentGoogleForm.IsValid(_formUrl.Trim()))
+                            {
+                                <a href="@(_formUrl.Trim())" target="_blank" rel="noopener noreferrer">Preview Google Form ↗</a>
+                            }
+                        }
+                        <div class="mt-3">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _googleOpen = false">Close</button>
+                        </div>
+                    </div>
                 }
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label for="attachments" class="form-label">
+                Attachments
+            </label>
+            <InputFile id="attachments"
+                       class="form-control"
+                       multiple
+                       accept="@AssignmentMaterialLimits.AcceptAttribute"
+                       OnChange="OnFilesSelectedAsync"
+                       disabled="@_uploadingFile" />
+            <div class="form-text">
+                Worksheets or readings for students to download (PDF, Word,
+                PowerPoint, Excel, text or image · up to 25 MB each, 10
+                files total).
+            </div>
+
+            @if (_fileError is not null)
+            {
+                <div class="alert alert-danger mt-2 mb-0" role="alert">
+                    @_fileError
+                </div>
+            }
+
+            @if (_materials.Count > 0 || _pendingFiles.Count > 0)
+            {
+                <ul class="list-group mt-2">
+                    @foreach (var material in _materials)
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>@material.FileName <small class="text-muted">(@FormatSize(material.SizeBytes))</small></span>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger"
+                                    @onclick="() => RemoveMaterialAsync(material.Id)">
+                                Remove
+                            </button>
+                        </li>
+                    }
+                    @for (var i = 0; i < _pendingFiles.Count; i++)
+                    {
+                        var index = i;
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>@_pendingFiles[index].FileName <small class="text-muted">(will upload after saving)</small></span>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger"
+                                    @onclick="() => _pendingFiles.RemoveAt(index)">
+                                Remove
+                            </button>
+                        </li>
+                    }
+                </ul>
             }
         </div>
 
@@ -150,6 +280,7 @@ else
                 <label for="max" class="form-label">Max score</label>
                 <InputNumber id="max"
                              class="form-control"
+                             disabled="@(_model.EbookId is not null)"
                              @bind-Value="_model.MaxScore" />
                 <ValidationMessage For="() => _model.MaxScore" />
             </div>
@@ -215,7 +346,95 @@ else
     private bool _notFound;
     private string? _error;
 
+    private List<AssignmentMaterialItem> _materials = [];
+    private List<StagedFile> _pendingFiles = [];
+    private string? _fileError;
+    private bool _uploadingFile;
+
+    private sealed record StagedFile(string FileName, byte[] Content);
+
     private DateTime? _savedDueAtUtc;
+
+    // The Google Forms fields live in a pop-over behind the Google icon.
+    private bool _googleOpen;
+
+    // Homework in an interactive ebook.
+    private List<EbookOption> _ebooks = [];
+    private HashSet<int> _ebookPages = [];
+
+    private EbookOption? CurrentEbook =>
+        _model.EbookId is { } id ? _ebooks.FirstOrDefault(option => option.EbookId == id) : null;
+
+    private void ChooseEbook(string? value)
+    {
+        _ebookPages = [];
+        _model.EbookPages = null;
+
+        if (!int.TryParse(value, out var id) || _ebooks.FirstOrDefault(o => o.EbookId == id) is not { } option)
+        {
+            _model.EbookId = null;
+            return;
+        }
+
+        _model.EbookId = id;
+
+        // The ebook belongs to a lesson of one group.
+        if (option.GroupId is not null)
+        {
+            _model.GroupId = option.GroupId;
+        }
+
+        SelectPages(option.Pages.Where(page => page.Points > 0).Select(page => page.Number));
+    }
+
+    private void TogglePage(int number, bool on)
+    {
+        if (on)
+        {
+            _ebookPages.Add(number);
+        }
+        else
+        {
+            _ebookPages.Remove(number);
+        }
+
+        RefreshEbookPages();
+    }
+
+    private void SelectPages(IEnumerable<int> pages)
+    {
+        _ebookPages = pages.ToHashSet();
+        RefreshEbookPages();
+    }
+
+    // The request keeps "1-3,5"; the max score is what those pages are worth
+    // (the server checks it again).
+    private void RefreshEbookPages()
+    {
+        _model.EbookPages = _ebookPages.Count == 0 ? null : EbookPageList.Format(_ebookPages);
+
+        if (CurrentEbook is { } ebook)
+        {
+            var total = ebook.Pages.Where(page => _ebookPages.Contains(page.Number)).Sum(page => page.Points);
+
+            if (total > 0)
+            {
+                _model.MaxScore = total;
+            }
+        }
+    }
+
+    private async Task LoadEbooksAsync()
+    {
+        try
+        {
+            _ebooks = await EbookGateway.GetOptionsAsync();
+        }
+        catch (Exception)
+        {
+            _ebooks = [];
+        }
+    }
 
     private bool IsEdit => Id.HasValue;
 
@@ -241,6 +460,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadEbooksAsync();
+
         if (!IsEdit)
         {
             // Default: a week from today at 23:59 Cairo time.
@@ -272,11 +493,15 @@ else
                     MaxScore = assignment.MaxScore,
                     AllowLateSubmissions = assignment.AllowLateSubmissions,
                     LatePenaltyPercent = assignment.LatePenaltyPercent,
-                    IsPublished = assignment.IsPublished
+                    IsPublished = assignment.IsPublished,
+                    EbookId = assignment.EbookId,
+                    EbookPages = assignment.EbookPages
                 };
+                _ebookPages = EbookPageList.Parse(assignment.EbookPages) ?? [];
                 (_model.Instructions, _formUrl) = AssignmentGoogleForm.Split(assignment.Instructions);
                 _savedDueAtUtc = assignment.DueAtUtc;
                 _savedPublished = assignment.IsPublished;
+                _materials = assignment.Materials;
             }
         }
         catch (UnauthorizedAccessException)
@@ -318,7 +543,8 @@ else
             Title = _model.Title, Instructions = instructions, GroupId = _model.GroupId,
             DueAtUtc = _model.DueAtUtc, MaxScore = _model.MaxScore,
             AllowLateSubmissions = _model.AllowLateSubmissions,
-            LatePenaltyPercent = _model.LatePenaltyPercent, IsPublished = _model.IsPublished
+            LatePenaltyPercent = _model.LatePenaltyPercent, IsPublished = _model.IsPublished,
+            EbookId = _model.EbookId, EbookPages = _model.EbookPages
         };
         _saving = true;
         _error = null;
@@ -339,7 +565,25 @@ else
             }
             else
             {
-                await AssignmentGateway.CreateAssignmentAsync(request);
+                var created = await AssignmentGateway.CreateAssignmentAsync(request);
+
+                foreach (var staged in _pendingFiles)
+                {
+                    try
+                    {
+                        using var stream = new MemoryStream(staged.Content);
+                        await AssignmentGateway.UploadAssignmentMaterialAsync(
+                            created.Id,
+                            null,
+                            staged.FileName,
+                            stream);
+                    }
+                    catch (Exception)
+                    {
+                        // The assignment itself was saved; a failed
+                        // attachment can be re-added from the edit page.
+                    }
+                }
             }
 
             Navigation.NavigateTo("/assignments");
@@ -361,4 +605,101 @@ else
             _saving = false;
         }
     }
+
+    private async Task OnFilesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _fileError = null;
+        _uploadingFile = true;
+
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(AssignmentMaterialLimits.MaxFiles))
+            {
+                if (file.Size > AssignmentMaterialLimits.MaxFileBytes)
+                {
+                    _fileError = $"\"{file.Name}\" is larger than 25 MB.";
+                    continue;
+                }
+
+                var extension = Path.GetExtension(file.Name);
+
+                if (!AssignmentMaterialLimits.AllowedExtensions.Contains(
+                        extension,
+                        StringComparer.OrdinalIgnoreCase))
+                {
+                    _fileError = $"\"{file.Name}\" is not an allowed file type.";
+                    continue;
+                }
+
+                if (IsEdit)
+                {
+                    if (_materials.Count >= AssignmentMaterialLimits.MaxFiles)
+                    {
+                        _fileError = "This assignment already has the maximum of 10 files.";
+                        break;
+                    }
+
+                    try
+                    {
+                        await using var stream =
+                            file.OpenReadStream(AssignmentMaterialLimits.MaxFileBytes);
+
+                        var item = await AssignmentGateway.UploadAssignmentMaterialAsync(
+                            Id!.Value,
+                            null,
+                            file.Name,
+                            stream);
+
+                        _materials.Add(item);
+                    }
+                    catch (ValidationException exception)
+                    {
+                        _fileError = exception.Message;
+                    }
+                    catch (Exception)
+                    {
+                        _fileError = $"Unable to upload \"{file.Name}\".";
+                    }
+                }
+                else
+                {
+                    if (_pendingFiles.Count >= AssignmentMaterialLimits.MaxFiles)
+                    {
+                        _fileError = "You can attach up to 10 files.";
+                        break;
+                    }
+
+                    await using var stream =
+                        file.OpenReadStream(AssignmentMaterialLimits.MaxFileBytes);
+                    using var buffer = new MemoryStream();
+                    await stream.CopyToAsync(buffer);
+                    _pendingFiles.Add(new StagedFile(file.Name, buffer.ToArray()));
+                }
+            }
+        }
+        finally
+        {
+            _uploadingFile = false;
+        }
+    }
+
+    private async Task RemoveMaterialAsync(int id)
+    {
+        try
+        {
+            await AssignmentGateway.DeleteAssignmentMaterialAsync(id);
+            _materials.RemoveAll(material => material.Id == id);
+        }
+        catch (Exception)
+        {
+            _fileError = "Unable to remove that file. Please try again.";
+        }
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / 1024.0 / 1024.0:0.#} MB"
+    };
 }

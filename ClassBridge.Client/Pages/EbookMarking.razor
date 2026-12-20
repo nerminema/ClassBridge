@@ -1,0 +1,216 @@
+@page "/ebooks/attempts/{AttemptId:int}/mark"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+
+@inject IEbookGateway Ebooks
+
+<PageTitle>Mark ebook answers - ClassBridge</PageTitle>
+
+<h1>Mark ebook answers</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_view is null)
+{
+    <div class="alert alert-warning" role="alert">Attempt not found.</div>
+}
+else
+{
+    <p class="text-muted">
+        <span data-no-tr>@_view.StudentName · @_view.Title</span>
+        <span class="ms-2"><a href="/ebooks/@_view.EbookId/edit">Back to the ebook</a></span>
+    </p>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    @if (_saved)
+    {
+        <div class="alert alert-success" role="status">Marks saved.</div>
+    }
+
+    <p>
+        <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+        <span class="ms-2">@(_view.Status == "AwaitingMarking" ? "Waiting for your marks" : "Marked")</span>
+    </p>
+
+    @if (_view.Answers.Count == 0)
+    {
+        <p class="text-muted">The student did not answer anything that can be marked.</p>
+    }
+    else
+    {
+        <ul class="list-group mb-3">
+            @foreach (var answer in _view.Answers)
+            {
+                <li class="list-group-item" @key="answer.FieldId">
+                    <div class="small text-muted">
+                        Page <span data-no-tr>@answer.PageNumber</span> ·
+                        @(answer.Type switch
+                        {
+                            EbookFieldType.Written => "Written answer",
+                            EbookFieldType.Choice => "Choice option",
+                            _ => "Short blank"
+                        })
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(answer.Question))
+                    {
+                        <div class="my-1">
+                            <span class="text-muted">Question:</span>
+                            <b dir="auto" data-no-tr>@answer.Question</b>
+                        </div>
+                    }
+
+                    @if (answer.File is null || !string.IsNullOrWhiteSpace(answer.Answer))
+                    {
+                        <div class="my-1">
+                            <span class="text-muted">Student:</span>
+                            <span data-no-tr>@(string.IsNullOrWhiteSpace(answer.Answer) ? "-" : answer.Answer)</span>
+                        </div>
+                    }
+
+                    @if (answer.File is { } file)
+                    {
+                        <div class="my-1">
+                            <span class="text-muted">Uploaded working:</span>
+                            <a href="/api/ebooks/attempts/@_view.AttemptId/fields/@answer.FieldId/file"
+                               target="_blank" rel="noopener" data-no-tr>@file.Name</a>
+                        </div>
+
+                        @if (file.IsImage)
+                        {
+                            <a href="/api/ebooks/attempts/@_view.AttemptId/fields/@answer.FieldId/file" target="_blank" rel="noopener">
+                                <img src="/api/ebooks/attempts/@_view.AttemptId/fields/@answer.FieldId/file"
+                                     alt="Uploaded working" loading="lazy"
+                                     style="max-width:100%;max-height:22rem;border:1px solid #cbd5e1;border-radius:.4rem" />
+                            </a>
+                        }
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(answer.AnswerKey) && answer.Type != EbookFieldType.Choice)
+                    {
+                        var (expected, terms) = IncludeLines.Split(answer.AnswerKey);
+
+                        @if (expected.Length > 0)
+                        {
+                            <div class="small">
+                                <span class="text-muted">Model answer:</span>
+                                <span data-no-tr>@expected</span>
+                            </div>
+                        }
+
+                        @if (terms.Count > 0)
+                        {
+                            <div class="small">
+                                <span class="text-muted">Must include:</span>
+                                <span data-no-tr>@string.Join(" · ", terms.Select(term => "✓ " + term))</span>
+                            </div>
+                        }
+                    }
+
+                    @if (answer.Type == EbookFieldType.Written || answer.Points is not null)
+                    {
+                        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                            <label class="form-label mb-0" for="pts-@answer.FieldId">Points</label>
+                            <input id="pts-@answer.FieldId" type="number" min="0" max="@answer.MaxPoints"
+                                   step="0.5" class="form-control form-control-sm" style="width: 6rem"
+                                   disabled="@(answer.Type != EbookFieldType.Written)"
+                                   @bind="answer.Points" />
+                            <span class="text-muted" data-no-tr>/ @Score(answer.MaxPoints)</span>
+                            @if (answer.Type == EbookFieldType.Written)
+                            {
+                                <input class="form-control form-control-sm" style="max-width: 24rem"
+                                       maxlength="1000" placeholder="@FeedbackHint"
+                                       aria-label="Comment" @bind="answer.Feedback" />
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+
+        <button type="button" class="cb-button" disabled="@_busy" @onclick="SaveAsync">Save marks</button>
+    }
+}
+
+@code {
+    [Parameter] public int AttemptId { get; set; }
+
+    private EbookAttemptMarking? _view;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _saved;
+    private string? _error;
+
+    // Chosen in C#: the page translator skips placeholders it cannot reach.
+    private string FeedbackHint => "Comment (optional)";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _view = await Ebooks.GetMarkingAsync(AttemptId);
+        }
+        catch (Exception)
+        {
+            _view = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Score(decimal value) =>
+        value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private async Task SaveAsync()
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _saved = false;
+
+        try
+        {
+            var marks = _view.Answers
+                .Where(answer => answer.Type == EbookFieldType.Written)
+                .Select(answer => new EbookMarkSave
+                {
+                    FieldId = answer.FieldId,
+                    Points = answer.Points ?? 0,
+                    Feedback = answer.Feedback
+                })
+                .ToList();
+
+            await Ebooks.SaveMarksAsync(AttemptId, marks);
+            _view = await Ebooks.GetMarkingAsync(AttemptId);
+            _saved = true;
+        }
+        catch (Exception exception)
+        {
+            _error = exception is ValidationException
+                ? exception.Message
+                : "Unable to save the marks. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

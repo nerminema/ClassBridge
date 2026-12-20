@@ -13,6 +13,7 @@ public interface IAdminGateway
     Task<AdminActionResult> SendPasswordResetAsync(string userId);
     Task<AdminActionResult> SetAccountTypeAsync(string userId, string role);
     Task<AdminActionResult> SetAdminAsync(string userId, bool isAdmin);
+    Task<AdminActionResult> SetPlatformFeeDiscountAsync(string userId, decimal? discountPercent);
 
     Task<AdminGroupListResponse> GetGroupsAsync(string? search, string? status, int page);
     Task<AdminGroupInspection> InspectGroupAsync(int groupId);

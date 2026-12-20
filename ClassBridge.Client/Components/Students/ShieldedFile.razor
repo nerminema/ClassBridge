@@ -1,0 +1,42 @@
+@* A view-only lesson file (PDF, text or image) for a student: the same
+   protections as ShieldedVideo (the student's code drawn over it,
+   js/cb-video.js pausing nothing but still hiding the picture when the
+   window loses focus, blocking the right-click menu and hiding it during
+   PrintScreen) - but never offered as a download. A browser's own PDF
+   viewer keeps its own toolbar inside the frame, which this cannot reach;
+   "#toolbar=0" only asks it to hide that toolbar. *@
+<div class="cb-shield cb-shield-doc" data-shield data-fs-target>
+    @if (Kind == "image")
+    {
+        <img src="@Src" alt="@Title" draggable="false" />
+    }
+    else
+    {
+        <iframe src="@(Src + "#toolbar=0&navpanes=0")" title="@Title"></iframe>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Watermark))
+    {
+        <div class="cb-mark" aria-hidden="true" data-no-tr>
+            @for (var i = 0; i < 12; i++)
+            {
+                <span>@Watermark</span>
+            }
+        </div>
+    }
+
+    <div class="cb-cover" aria-hidden="true">Hidden while this window isn't active</div>
+
+    <button type="button" class="cb-fs" data-player-fs aria-label="Full screen" title="Full screen">&#x26F6;</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Src { get; set; } = string.Empty;
+
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    [Parameter] public string Watermark { get; set; } = string.Empty;
+
+    // "image" or "frame" (pdf/text).
+    [Parameter] public string Kind { get; set; } = "frame";
+}

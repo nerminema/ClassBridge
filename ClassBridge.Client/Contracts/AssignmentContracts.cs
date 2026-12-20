@@ -2,6 +2,38 @@
 
 namespace ClassBridge.Client.Contracts;
 
+// A reference file the teacher attaches to an assignment (a worksheet, a
+// reading). Separate from what a student hands back.
+public sealed class AssignmentMaterialItem
+{
+    public int Id { get; set; }
+
+    public string Title { get; set; } = string.Empty;
+
+    public string FileName { get; set; } = string.Empty;
+
+    public long SizeBytes { get; set; }
+}
+
+public static class AssignmentMaterialLimits
+{
+    public const int MaxFiles = 10;
+
+    // Reference files for homework; large videos belong on the lesson
+    // instead, where the player and quality menu support them.
+    public const long MaxFileBytes = 25 * 1024 * 1024;
+
+    public static readonly string[] AllowedExtensions =
+    [
+        ".pdf", ".doc", ".docx", ".ppt", ".pptx",
+        ".xls", ".xlsx", ".txt",
+        ".png", ".jpg", ".jpeg"
+    ];
+
+    public static string AcceptAttribute =>
+        string.Join(",", AllowedExtensions);
+}
+
 public sealed class AssignmentListItem
 {
     public int Id { get; set; }
@@ -53,6 +85,13 @@ public sealed class AssignmentDetails
     public int LatePenaltyPercent { get; set; }
 
     public bool IsPublished { get; set; }
+
+    // Homework done in an interactive ebook, and its pages ("1-3,5").
+    public int? EbookId { get; set; }
+
+    public string? EbookPages { get; set; }
+
+    public List<AssignmentMaterialItem> Materials { get; set; } = [];
 }
 
 public sealed class SaveAssignmentRequest
@@ -80,4 +119,11 @@ public sealed class SaveAssignmentRequest
     public int LatePenaltyPercent { get; set; }
 
     public bool IsPublished { get; set; }
+
+    // Do the homework in an interactive ebook: which one, and which pages.
+    // The max score then comes from the points on those pages.
+    public int? EbookId { get; set; }
+
+    [StringLength(200)]
+    public string? EbookPages { get; set; }
 }

@@ -33,6 +33,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<LessonMaterial> LessonMaterials =>
         Set<LessonMaterial>();
 
+    public DbSet<MaterialVariant> MaterialVariants =>
+        Set<MaterialVariant>();
+
     // File bytes are read and written by DbFileStore, never through EF.
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
 
@@ -53,6 +56,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<TeacherGoogleConnection> TeacherGoogleConnections => Set<TeacherGoogleConnection>();
     public DbSet<Assignment> Assignments => Set<Assignment>();
+
+    public DbSet<AssignmentMaterial> AssignmentMaterials => Set<AssignmentMaterial>();
 
     public DbSet<HomeworkSubmission> HomeworkSubmissions =>
         Set<HomeworkSubmission>();
@@ -88,6 +93,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
 
     public DbSet<ReferrerProfile> Referrers => Set<ReferrerProfile>();
+    public DbSet<TeacherWithdrawal> TeacherWithdrawals => Set<TeacherWithdrawal>();
+    public DbSet<StaffChat> StaffChats => Set<StaffChat>();
+    public DbSet<StaffChatMessage> StaffChatMessages => Set<StaffChatMessage>();
+    public DbSet<StaffChatRead> StaffChatReads => Set<StaffChatRead>();
 
     public DbSet<ReferredTeacher> ReferredTeachers => Set<ReferredTeacher>();
 
@@ -108,6 +117,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AttendanceChange> AttendanceChanges => Set<AttendanceChange>();
 
     public DbSet<MessagingLimit> MessagingLimits => Set<MessagingLimit>();
+
+    public DbSet<TeacherActivity> TeacherActivities => Set<TeacherActivity>();
+
+    public DbSet<TeacherAiProfile> TeacherAiProfiles => Set<TeacherAiProfile>();
+
+    public DbSet<Ebook> Ebooks => Set<Ebook>();
+
+    public DbSet<EbookPage> EbookPages => Set<EbookPage>();
+
+    public DbSet<EbookField> EbookFields => Set<EbookField>();
+
+    public DbSet<EbookAttempt> EbookAttempts => Set<EbookAttempt>();
+
+    public DbSet<EbookAnswer> EbookAnswers => Set<EbookAnswer>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -148,6 +171,57 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithOne()
                 .HasForeignKey<ReferrerProfile>(item => item.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<StaffChat>(entity =>
+        {
+            entity.ToTable("StaffChats");
+            entity.Property(item => item.Name).HasMaxLength(60);
+            entity.HasIndex(item => item.WorkspaceId).IsUnique();
+            entity.HasOne(item => item.Workspace)
+                .WithMany()
+                .HasForeignKey(item => item.WorkspaceId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<StaffChatMessage>(entity =>
+        {
+            entity.ToTable("StaffChatMessages");
+            entity.Property(item => item.Body).HasMaxLength(2000);
+            entity.HasIndex(item => new { item.StaffChatId, item.SentAtUtc });
+            entity.HasOne(item => item.Chat)
+                .WithMany(chat => chat.Messages)
+                .HasForeignKey(item => item.StaffChatId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Sender)
+                .WithMany()
+                .HasForeignKey(item => item.SenderUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<StaffChatRead>(entity =>
+        {
+            entity.ToTable("StaffChatReads");
+            entity.HasKey(item => new { item.StaffChatId, item.UserId });
+            entity.Property(item => item.UserId).HasMaxLength(128);
+            entity.HasOne<StaffChat>()
+                .WithMany()
+                .HasForeignKey(item => item.StaffChatId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<TeacherWithdrawal>(entity =>
+        {
+            entity.ToTable("TeacherWithdrawals");
+            entity.HasKey(item => item.UserId);
+            entity.Property(item => item.Method).HasMaxLength(20);
+            entity.Property(item => item.DetailsProtected).HasMaxLength(2000);
+            entity.Property(item => item.RequestedEgp).HasPrecision(18, 2);
+            entity.HasOne(item => item.User)
+                .WithOne()
+                .HasForeignKey<TeacherWithdrawal>(item => item.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ReferredTeacher>(entity =>
@@ -262,6 +336,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
             entity.Property(workspace => workspace.OwnerUserId)
                 .IsRequired();
+
+            entity.Property(workspace => workspace.PlatformFeeDiscountPercent)
+                .HasPrecision(5, 2);
 
             entity.HasOne(workspace => workspace.OwnerUser)
                 .WithMany()
@@ -649,6 +726,29 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             });
         });
 
+        // Lesson video variants (lower-resolution encodes for the quality menu).
+        builder.Entity<MaterialVariant>(entity =>
+        {
+            entity.ToTable("MaterialVariants");
+
+            entity.HasKey(variant => variant.Id);
+
+            entity.Property(variant => variant.Label)
+                .HasMaxLength(20)
+                .IsRequired();
+
+            entity.Property(variant => variant.StoredFileName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasOne(variant => variant.Material)
+                .WithMany(material => material.Variants)
+                .HasForeignKey(variant => variant.MaterialId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(variant => variant.MaterialId);
+        });
+
         // Announcements.
         builder.ApplyConfiguration(new AnnouncementConfiguration());
 
@@ -703,6 +803,47 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(assignment => assignment.GroupId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Files a teacher attaches to an assignment.
+        builder.Entity<AssignmentMaterial>(entity =>
+        {
+            entity.ToTable("AssignmentMaterials");
+
+            entity.HasKey(material => material.Id);
+
+            entity.Property(material => material.Title)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(material => material.FileName)
+                .HasMaxLength(260)
+                .IsRequired();
+
+            entity.Property(material => material.ContentType)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(material => material.StoredFileName)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.HasOne(material => material.Workspace)
+                .WithMany()
+                .HasForeignKey(material => material.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(material => material.Assignment)
+                .WithMany(assignment => assignment.Materials)
+                .HasForeignKey(material => material.AssignmentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(material => material.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(material => material.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(material => material.AssignmentId);
         });
 
         // Homework submissions.
@@ -786,5 +927,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.ApplyConfiguration(new AttendanceChangeConfiguration());
 
         builder.ApplyConfiguration(new MessagingLimitConfiguration());
+
+        builder.ApplyConfiguration(new TeacherActivityConfiguration());
+        builder.ApplyConfiguration(new TeacherAiProfileConfiguration());
+
+        builder.ApplyConfiguration(new EbookConfiguration());
+        builder.ApplyConfiguration(new EbookPageConfiguration());
+        builder.ApplyConfiguration(new EbookFieldConfiguration());
+        builder.ApplyConfiguration(new EbookAttemptConfiguration());
+        builder.ApplyConfiguration(new EbookAnswerConfiguration());
     }
 }

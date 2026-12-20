@@ -35,6 +35,9 @@ public sealed class ServerAdminGateway(
     public async Task<AdminActionResult> SetAdminAsync(string userId, bool isAdmin) =>
         await admin.SetAdminAsync(await U(), userId, isAdmin);
 
+    public async Task<AdminActionResult> SetPlatformFeeDiscountAsync(string userId, decimal? discountPercent) =>
+        await admin.SetPlatformFeeDiscountAsync(await U(), userId, new SetPlatformFeeDiscountRequest { DiscountPercent = discountPercent });
+
     public async Task<AdminGroupListResponse> GetGroupsAsync(string? search, string? status, int page) =>
         await admin.GetGroupsAsync(await U(), search, status, page);
 

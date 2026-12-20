@@ -33,6 +33,10 @@ public sealed class HttpAdminGateway(HttpClient http) : IAdminGateway
     public Task<AdminActionResult> SetAdminAsync(string userId, bool isAdmin) =>
         SendAsync<AdminActionResult>(HttpMethod.Post, $"api/admin/users/{E(userId)}/admin", new SetAdminRequest { IsAdmin = isAdmin });
 
+    public Task<AdminActionResult> SetPlatformFeeDiscountAsync(string userId, decimal? discountPercent) =>
+        SendAsync<AdminActionResult>(HttpMethod.Post, $"api/admin/users/{E(userId)}/fee-discount",
+            new SetPlatformFeeDiscountRequest { DiscountPercent = discountPercent });
+
     public Task<AdminGroupListResponse> GetGroupsAsync(string? search, string? status, int page) =>
         SendAsync<AdminGroupListResponse>(HttpMethod.Get, $"api/admin/groups?search={E(search)}&status={E(status)}&page={page}");
 

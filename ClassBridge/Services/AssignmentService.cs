@@ -112,6 +112,7 @@ public sealed class AssignmentService
         var assignment = await context.Assignments
             .AsNoTracking()
             .Include(item => item.Group)
+            .Include(item => item.Materials)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == scope.WorkspaceId &&
@@ -142,6 +143,8 @@ public sealed class AssignmentService
             context,
             workspaceId,
             NormalizeGroupId(request.GroupId));
+
+        await PrepareEbookAsync(context, workspaceId, request);
 
         var assignment = new Assignment
         {
@@ -174,6 +177,7 @@ public sealed class AssignmentService
         Validate(request);
 
         var assignment = await context.Assignments
+            .Include(item => item.Materials)
             .FirstOrDefaultAsync(item =>
                 item.Id == id &&
                 item.WorkspaceId == workspaceId &&
@@ -204,6 +208,8 @@ public sealed class AssignmentService
                 workspaceId,
                 NormalizeGroupId(request.GroupId));
         }
+
+        await PrepareEbookAsync(context, workspaceId, request);
 
         await LinkForm(assignment, request, user);
         Apply(assignment, request);
@@ -256,6 +262,27 @@ public sealed class AssignmentService
         assignment.GoogleTeacherId = owner;
     }
 
+    // A homework done in an interactive ebook gets its max score from the
+    // points on the chosen pages and cannot also be a Google Form.
+    private static async Task PrepareEbookAsync(
+        ApplicationDbContext context,
+        int workspaceId,
+        SaveAssignmentRequest request)
+    {
+        if (request.EbookId is not { } ebookId)
+        {
+            request.EbookPages = null;
+            return;
+        }
+
+        var setup = await Ebooks.EbookService.HomeworkSetupAsync(
+            context, workspaceId, ebookId, request.EbookPages,
+            NormalizeGroupId(request.GroupId), request.IsPublished);
+
+        request.MaxScore = setup.Max;
+        request.EbookPages = setup.Pages;
+    }
+
     private static void Validate(SaveAssignmentRequest request)
     {
         Validator.ValidateObject(
@@ -290,6 +317,8 @@ public sealed class AssignmentService
         assignment.DueAtUtc = AsUtc(request.DueAtUtc);
 
         assignment.MaxScore = request.MaxScore;
+        assignment.EbookId = request.EbookId;
+        assignment.EbookPages = request.EbookId is null ? null : request.EbookPages;
         assignment.AllowLateSubmissions = request.AllowLateSubmissions;
 
         // A penalty only makes sense when late work is allowed.
@@ -317,9 +346,22 @@ public sealed class AssignmentService
             Instructions = assignment.Instructions,
             DueAtUtc = assignment.DueAtUtc,
             MaxScore = assignment.MaxScore,
+            EbookId = assignment.EbookId,
+            EbookPages = assignment.EbookPages,
             AllowLateSubmissions = assignment.AllowLateSubmissions,
             LatePenaltyPercent = assignment.LatePenaltyPercent,
-            IsPublished = assignment.IsPublished
+            IsPublished = assignment.IsPublished,
+            Materials = assignment.Materials
+                .OrderBy(material => material.UploadedAtUtc)
+                .ThenBy(material => material.Id)
+                .Select(material => new AssignmentMaterialItem
+                {
+                    Id = material.Id,
+                    Title = material.Title,
+                    FileName = material.FileName,
+                    SizeBytes = material.SizeBytes
+                })
+                .ToList()
         };
     }
 }

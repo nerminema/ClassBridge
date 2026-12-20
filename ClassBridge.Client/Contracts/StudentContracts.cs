@@ -45,11 +45,16 @@ public class StudentListItem
     public string? PhoneNumber { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public bool IsArchived { get; set; }
+
+    // A warning needs somebody to receive it.
+    public bool HasLoginAccount { get; set; }
+
+    // The login account, so the teacher can message the student.
+    public string? UserId { get; set; }
 }
 
 public sealed class StudentDetailsResponse : StudentListItem
 {
-    public bool HasLoginAccount { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
 }

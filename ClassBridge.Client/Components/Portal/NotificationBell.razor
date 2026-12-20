@@ -46,12 +46,19 @@
             {
                 @foreach (var item in _items)
                 {
-                    <button type="button" class="cb-note-row @(item.IsRead ? null : "is-new")" @key="item.Id"
-                            @onclick="() => OpenAsync(item)">
-                        <b>@item.Title</b>
-                        <span>@item.Message</span>
-                        <small>@WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")</small>
-                    </button>
+                    <div class="cb-note-wrap" @key="item.Id">
+                        <button type="button" class="cb-note-row tone-@NotificationIcon.Tone(item) @(item.IsRead ? null : "is-new")"
+                                @onclick="() => OpenAsync(item)">
+                            <NotificationIcon Item="item" />
+                            <span class="cb-note-body">
+                                <b>@item.Title</b>
+                                <span>@item.Message</span>
+                                <small>@WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")</small>
+                            </span>
+                        </button>
+                        <button type="button" class="cb-note-delete" title="Delete notification" aria-label="Delete notification"
+                                data-no-busy @onclick="() => DeleteAsync(item)">&times;</button>
+                    </div>
                 }
             }
             <a class="cb-pop-foot" href="/notifications">See all notifications</a>
@@ -107,6 +114,14 @@
     private async Task MarkAllAsync()
     {
         try { await Notifications.MarkAllAsReadAsync(); }
+        catch (Exception) { _failed = true; return; }
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(NotificationItem item)
+    {
+        try { await Notifications.DeleteAsync(item.Id); }
+        catch (KeyNotFoundException) { /* already gone */ }
         catch (Exception) { _failed = true; return; }
         await LoadAsync();
     }

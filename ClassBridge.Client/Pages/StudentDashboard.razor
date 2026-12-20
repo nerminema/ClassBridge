@@ -7,6 +7,8 @@
 @attribute [Authorize(Roles = "Student")]
 @inject IStudentWorkGateway Work
 @inject IAttendanceGateway Attendance
+@inject IStudentMistakesGateway Mistakes
+@inject IStudentAnnouncementsGateway Announcements
 
 <PageTitle>Student dashboard · ClassBridge</PageTitle>
 <div class="cb-home">
@@ -48,11 +50,28 @@
             <a class="cb-tcard" href="/student/performance"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@StudentWorkText.Percent(average)" /></span></a>
             <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />@(attendanceError ? "View attendance" : "Attendance")</small><span class="big"><PopNum Value="@StudentWorkText.Percent(attendance)" /></span></a>
         </div>
+        <PerformanceBar Summary="data.Performance" Title="Overall performance" />
+        @if (!string.IsNullOrWhiteSpace(note) || noteLoading)
+        {
+            <aside class="cb-sticky" aria-label="Focus note">
+                <b>Focus on</b>
+                @if (noteLoading) { <p class="cb-sticky-wait">Writing your note…</p> }
+                else
+                {
+                    @foreach (var line in (note ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        <p dir="auto">@line</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(motivation)) { <p class="cb-sticky-moti" dir="auto">@motivation</p> }
+                }
+            </aside>
+        }
         @foreach (var warning in warnings)
         {
             <p class="cb-note is-warning mb-0"><bdi>@warning.WorkspaceName</bdi> · Attendance is below @(warning.Threshold)%. <a href="/attendance/summary">Review sessions</a></p>
         }
         <div class="cb-cols">
+            <div class="cb-stack">
             <section class="cb-panel">
                 <div class="cb-panel-title tasks">
                     <h2>My tasks</h2>
@@ -74,6 +93,33 @@
                     </a>
                 }
             </section>
+            <section class="cb-panel">
+                <div class="cb-panel-title"><h2>Latest announcements</h2></div>
+                @if (announcements.Count == 0) { <p class="cb-empty-line">Announcements from your teachers will appear here.</p> }
+                @foreach (var item in announcements.Take(announcementsShown))
+                {
+                    <article class="cb-announce" @key="item.Id">
+                        <header class="cb-announce-head">
+                            <span class="cb-avatar is-teacher" aria-hidden="true"><RoleAvatar Role="Teacher" Size="22" /></span>
+                            <span class="cb-announce-who">
+                                <b dir="auto" data-no-tr>@item.AuthorName</b>
+                                <span class="cb-announce-meta">
+                                    <span class="cb-announce-group" dir="auto" data-no-tr>@item.GroupName</span>
+                                    <span aria-hidden="true">·</span>
+                                    <time data-no-tr title="@WorkspaceTime.ToLocal(item.PublishedAtUtc).ToString("dd MMM yyyy, HH:mm")">@Ago(item.PublishedAtUtc)</time>
+                                </span>
+                            </span>
+                        </header>
+                        <h3 dir="auto">@item.Title</h3>
+                        <p dir="auto">@item.Body</p>
+                    </article>
+                }
+                @if (announcements.Count > announcementsShown)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => announcementsShown += 5">Show more</button>
+                }
+            </section>
+            </div>
             <div class="cb-stack">
                 <section class="cb-panel">
                     <div class="cb-panel-title"><h2>My groups</h2><a href="/student/groups">View all</a></div>
@@ -87,6 +133,54 @@
                     }
                 </section>
                 <section class="cb-panel">
+                    <div class="cb-panel-title"><h2>Exercises</h2><span>@data.Exercises.Count(x => x.Status == StudentExerciseStatus.Done) / @data.Exercises.Count</span></div>
+                    @if (data.Exercises.Count == 0) { <p class="cb-empty-line">Interactive exercises from your lessons will appear here.</p> }
+                    @foreach (var exercise in data.Exercises.Take(5))
+                    {
+                        <a class="cb-row" href="@(exercise.IsLocked ? "/student/groups" : $"/student/ebooks/{exercise.EbookId}")" @key="exercise.EbookId">
+                            <span class="grow"><b>@exercise.Title</b>
+                                <small><bdi>@exercise.GroupName</bdi> · <span>@ExerciseLabel(exercise.Status)</span>@if (exercise.Score is { } score && exercise.MaxScore is { } max) {<span> · <bdi>@StudentWorkText.Score(score, max)</bdi></span>}</small></span>
+                            <span class="btn btn-sm btn-outline-secondary">@(exercise.IsLocked ? "Locked" : exercise.Status switch { StudentExerciseStatus.Done => "Review", StudentExerciseStatus.InProgress => "Continue", _ => "Start" })</span>
+                        </a>
+                    }
+                </section>
+                <section class="cb-panel">
+                    <div class="cb-panel-title"><h2>My mistakes</h2><span>@mistakeRows.Count</span></div>
+                    @if (allMistakes.Count > 0)
+                    {
+                        <div class="cb-mistake-filters">
+                            <select class="form-select form-select-sm" aria-label="Group" @bind="mistakeGroup" @bind:after="() => mistakeLesson = 0">
+                                <option value="-1">All groups</option>
+                                @foreach (var g in allMistakes.Where(m => m.GroupId > 0).GroupBy(m => m.GroupId).Select(g => g.First()))
+                                {
+                                    <option value="@g.GroupId">@g.GroupName</option>
+                                }
+                            </select>
+                            <select class="form-select form-select-sm" aria-label="Lesson" @bind="mistakeLesson">
+                                <option value="0">All lessons</option>
+                                @foreach (var l in allMistakes.Where(m => m.LessonId != null && (mistakeGroup < 0 || m.GroupId == mistakeGroup)).GroupBy(m => m.LessonId).Select(g => g.First()))
+                                {
+                                    <option value="@l.LessonId">@l.LessonTitle</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    @if (mistakeRows.Count == 0) { <p class="cb-empty-line">@(allMistakes.Count == 0 ? "Questions you lose points on in published quizzes and marked exercises will appear here." : "No mistakes in this view.")</p> }
+                    @foreach (var m in mistakeRows.Take(mistakeShown))
+                    {
+                        <a class="cb-row" href="@m.Url">
+                            <span class="grow"><b dir="auto">@m.Question</b>
+                                <small><span>@m.Kind</span> · <bdi>@m.Source</bdi>@if (!string.IsNullOrEmpty(m.LessonTitle)) {<span> · <bdi>@m.LessonTitle</bdi></span>}</small>
+                                @if (!string.IsNullOrWhiteSpace(m.Feedback)) { <small dir="auto">@m.Feedback</small> }</span>
+                            <span class="num-cell"><bdi>@m.Points.ToString("0.##") / @m.MaxPoints.ToString("0.##")</bdi></span>
+                        </a>
+                    }
+                    @if (mistakeRows.Count > mistakeShown)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => mistakeShown += 10">Show more</button>
+                    }
+                </section>
+                <section class="cb-panel">
                     <div class="cb-panel-title"><h2>Latest grades</h2><a href="/student/performance">View all</a></div>
                     @if (grades.Count == 0) { <p class="cb-empty-line">Published results will appear here.</p> }
                     @foreach (var grade in grades.Take(4))
@@ -97,13 +191,6 @@
             </div>
         </div>
     }
-    <nav class="cb-quick-actions" aria-label="Quick links">
-        <a href="/student/groups"><PortalIcon Name="materials" />Groups and materials</a>
-        <a href="/student/homework"><PortalIcon Name="homework" />All homework</a>
-        <a href="/student/quizzes"><PortalIcon Name="quiz" />All quizzes</a>
-        <a href="/conversations"><PortalIcon Name="message" />Messages</a>
-        <a href="/complaints"><PortalIcon Name="report" />Complaints</a>
-    </nav>
 </div>
 
 @code {
@@ -116,6 +203,48 @@
     private List<AttendanceSummaryRow> warnings = [];
     private bool loading, error, attendanceError;
     private string filter = "All";
+    // "Today", then "1d", "2d"... for the days since; older than a month shows the date.
+    private static string Ago(DateTime utc)
+    {
+        var days = (WorkspaceTime.ToLocal(DateTime.UtcNow).Date - WorkspaceTime.ToLocal(utc).Date).Days;
+        return days <= 0 ? "Today"
+            : days <= 30 ? $"{days}d"
+            : WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy");
+    }
+
+    private List<StudentAnnouncementItem> announcements = [];
+    private int announcementsShown = 5;
+    private List<StudentMistake> allMistakes = [];
+    private string? note, motivation;
+    private bool noteLoading;
+    private int mistakeGroup = -1, mistakeLesson, mistakeShown = 10;
+
+    private List<StudentMistake> mistakeRows => allMistakes
+        .Where(m => (mistakeGroup < 0 || m.GroupId == mistakeGroup) && (mistakeLesson == 0 || m.LessonId == mistakeLesson))
+        .ToList();
+
+    private async Task LoadMistakes()
+    {
+        try
+        {
+            allMistakes = (await Mistakes.GetMistakesAsync()).Mistakes;
+            if (allMistakes.Count == 0) return;
+            noteLoading = true;
+            StateHasChanged();
+            var result = await Mistakes.GetNoteAsync();
+            note = result.Note;
+            motivation = result.Motivation;
+        }
+        catch (Exception) { /* the dashboard works without the mistakes panel and note */ }
+        finally { noteLoading = false; }
+    }
+
+    private static string ExerciseLabel(string status) => status switch
+    {
+        StudentExerciseStatus.Done => "Done",
+        StudentExerciseStatus.InProgress => "In progress",
+        _ => "Not started"
+    };
 
     protected override Task OnInitializedAsync() => Load();
 
@@ -163,5 +292,14 @@
         }
         catch (Exception) { attendanceError = true; }
         finally { loading = false; }
+        try { announcements = await Announcements.GetLatestAsync(15); }
+        catch (Exception) { /* the dashboard works without the announcements */ }
+        _ = LoadMistakesThenRefresh();
+    }
+
+    private async Task LoadMistakesThenRefresh()
+    {
+        await LoadMistakes();
+        await InvokeAsync(StateHasChanged);
     }
 }

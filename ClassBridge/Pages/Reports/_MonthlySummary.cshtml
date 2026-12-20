@@ -2,7 +2,7 @@
 @using static ClassBridge.Pages.Reports.AcademicModel
 @using ClassBridge.Client.Services
 <header class="mt-4">
-    <div><h2><bdi data-no-tr>@Model.Student.Name</bdi> · <span>@Model.Month.ToString("MMMM yyyy")</span></h2>
+    <div><h2><bdi data-no-tr>@Model.Student.Name</bdi> · <span>@Model.Label</span></h2>
         <p class="mb-0" data-no-tr>@Model.School · @Model.Student.Code · @Model.Zone</p></div>
     <button class="screen btn btn-outline-secondary" type="button" onclick="window.print()">Print / Save PDF</button>
 </header>

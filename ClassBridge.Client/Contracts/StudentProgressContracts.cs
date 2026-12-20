@@ -8,7 +8,38 @@ public sealed class StudentProgressResponse
     public List<StudentProgressGroup> Groups { get; set; } = [];
     public List<StudentHomeworkListItem> Homework { get; set; } = [];
     public List<StudentQuizListItem> Quizzes { get; set; } = [];
+
+    // The interactive ebooks of the student's groups, shown as exercises.
+    public List<StudentExerciseItem> Exercises { get; set; } = [];
     public DateTime ServerNowUtc { get; set; }
+
+    // Attendance, quizzes, homework and exercises in one figure.
+    public PerformanceSummary Performance { get; set; } = new();
+}
+
+public static class StudentExerciseStatus
+{
+    public const string NotStarted = "NotStarted";
+    public const string InProgress = "InProgress";
+    public const string Done = "Done";
+}
+
+// One interactive ebook. Done means at least one try was submitted.
+public sealed class StudentExerciseItem
+{
+    public int EbookId { get; set; }
+    public int GroupId { get; set; }
+    public string GroupName { get; set; } = string.Empty;
+    public bool IsLocked { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Status { get; set; } = StudentExerciseStatus.NotStarted;
+    public int TriesDone { get; set; }
+    public DateTime? DoneAtUtc { get; set; }
+
+    // The best try. Left empty when the progress is shown to a parent, who
+    // sees which exercises were done and not the marks.
+    public decimal? Score { get; set; }
+    public decimal? MaxScore { get; set; }
 }
 
 public static class StudentWorkStatus

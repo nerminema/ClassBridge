@@ -13,6 +13,8 @@
 @inject ILessonGateway LessonGateway
 @inject IMaterialGateway MaterialGateway
 @inject IJSRuntime JS
+@inject IEbookGateway EbookGateway
+@inject NavigationManager Navigation
 
 <PageTitle>Lesson materials - ClassBridge</PageTitle>
 
@@ -121,8 +123,8 @@ else
         }
 
         <p class="mm-hint">
-            MP4 and WebM play right in the browser. New files start as a draft:
-            students cannot see them until you publish.
+            MP4 and WebM play right in the browser. New files are published to students
+            right away; use Unpublish to hide one.
         </p>
     </section>
 
@@ -231,6 +233,10 @@ else
                 else if (_confirmDeleteId == material.Id)
                 {
                     <span class="mm-ask">Delete this file?</span>
+                    @if (material.EbookId is not null)
+                    {
+                        <span class="mm-ask">Its interactive version and the students' answers are deleted too.</span>
+                    }
                     <button type="button" class="cb-button is-danger" disabled="@(_busyId == material.Id)"
                             @onclick="() => DeleteAsync(material)">Yes, delete</button>
                     <button type="button" class="cb-button is-secondary" @onclick="() => _confirmDeleteId = null">No</button>
@@ -243,6 +249,20 @@ else
                             @onclick="() => TogglePublishedAsync(material)">
                         @(material.IsPublished ? "Unpublish" : "Publish")
                     </button>
+                    @if (material.IsPdf)
+                    {
+                        @if (material.EbookId is { } ebookId)
+                        {
+                            <a class="mm-link" href="/ebooks/@ebookId/edit">
+                                @(material.EbookStatus == "Ready" ? "Edit interactive version" : "Interactive version")
+                            </a>
+                        }
+                        else
+                        {
+                            <button type="button" class="mm-link" disabled="@(_busyId == material.Id)"
+                                    @onclick="() => MakeInteractiveAsync(material)">Make interactive</button>
+                        }
+                    }
                     <a class="mm-link" href="/api/materials/@material.Id/download">Download</a>
                     <button type="button" class="mm-link" @onclick="() => StartEdit(material)">Rename</button>
                     <button type="button" class="mm-link is-danger" @onclick="() => _confirmDeleteId = material.Id">Delete</button>
@@ -458,6 +478,27 @@ else
         public int Status { get; set; }
 
         public string Body { get; set; } = string.Empty;
+    }
+
+    // Converts the PDF to an interactive ebook, then opens its editor.
+    private async Task MakeInteractiveAsync(MaterialListItem material)
+    {
+        _error = null;
+        _busyId = material.Id;
+
+        try
+        {
+            var ebookId = await EbookGateway.CreateAsync(material.Id);
+            Navigation.NavigateTo($"/ebooks/{ebookId}/edit");
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to make this PDF interactive.");
+        }
+        finally
+        {
+            _busyId = null;
+        }
     }
 
     private async Task TogglePublishedAsync(MaterialListItem material)

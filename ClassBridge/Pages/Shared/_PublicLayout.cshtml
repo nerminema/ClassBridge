@@ -4,10 +4,11 @@
 @{
     var arabic = Context.Request.Cookies["cb-lang"] != "en";
     var dark = Context.Request.Cookies["cb-theme"] == "dark";
+    var still = Context.Request.Cookies["cb-motion"] == "off";
     var keyed = ViewData["Keyed"] is true;
 }
 <!DOCTYPE html>
-<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null)">
+<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null) @(still ? "no-motion" : null)">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

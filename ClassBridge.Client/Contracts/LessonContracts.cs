@@ -13,6 +13,22 @@ public sealed class MaterialListItem
     public long SizeBytes { get; set; }
 
     public bool IsPublished { get; set; }
+
+    // Lower-resolution encodes, highest first (e.g. "720p", "480p"), made
+    // in the background after publishing. Empty until ready, or for
+    // anything that isn't a video.
+    public List<string> Qualities { get; set; } = [];
+
+    // The interactive version of a PDF, once the teacher made one.
+    public int? EbookId { get; set; }
+
+    // Processing, Ready or Failed.
+    public string? EbookStatus { get; set; }
+
+    public bool EbookPublished { get; set; }
+
+    public bool IsPdf =>
+        FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed class LessonListItem

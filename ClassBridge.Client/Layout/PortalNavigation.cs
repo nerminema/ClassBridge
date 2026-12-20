@@ -62,12 +62,13 @@ public static class PortalNavigation
         new("Members", "Staff", "students", "/staff", Teacher),
         new("Members", "Parents", "students", "/parents", Teacher),
         new("Members", "Parent links", "approval", "/parents/links", Teacher),
+        new("Members", "Message teacher, students and parents", "message", "/conversations/new", Assistant),
 
         new("Grades", "Gradebook", "grades", "/teacher/gradebook", Teacher),
         new("Grades", "Grade review and publication", "announcement", "/teacher/grade-publication", Teacher),
         new("Grades", "Grade revisions", "approval", "/teacher/grade-revisions", Teacher),
         new("Grades", "Academic reports", "report", "/reports/academic", Teacher, FullPageLoad: true),
-        new("Grades", "Monthly report generator", "report", "/reports/monthly", Teacher, FullPageLoad: true),
+        new("Grades", "Report generator", "report", "/reports/monthly", Teacher, FullPageLoad: true),
 
         // Assistants share these with the teacher for the groups they assist.
         new("Assessments", "Assignments", "homework", "/assignments", Staff),
@@ -77,6 +78,8 @@ public static class PortalNavigation
 
         new("Lessons and materials", "Learning materials", "materials", "/lessons", Staff),
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
+
+        new("Earnings", "Earnings", "payments", "/teacher/earnings", Teacher),
 
         new("My learning", "Groups and materials", "materials", "/student/groups", Student,
             ["/groups", "/join", "/student/lessons"]),

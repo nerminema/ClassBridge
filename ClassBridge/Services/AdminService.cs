@@ -148,6 +148,12 @@ public sealed class AdminService(
             ? null
             : await db.Users.Where(p => p.Id == u.ParentUserId).Select(p => p.FullName).FirstOrDefaultAsync();
 
+        var ownedWorkspaceDiscount = await db.Workspaces
+            .Where(w => w.OwnerUserId == u.Id)
+            .OrderBy(w => w.Id)
+            .Select(w => (decimal?)w.PlatformFeeDiscountPercent)
+            .FirstOrDefaultAsync();
+
         return new AdminUserDetails
         {
             Id = item.Id, FullName = item.FullName, Email = item.Email, PhoneNumber = item.PhoneNumber,
@@ -165,7 +171,9 @@ public sealed class AdminService(
             PaidTotalEgp = await paid.SumAsync(p => (decimal?)p.AmountEgp) ?? 0m,
             ParentUserId = parentName is null ? null : u.ParentUserId,
             ParentName = parentName,
-            LinkedChildren = await db.Users.CountAsync(c => c.ParentUserId == u.Id && c.ParentLinkStatus == ParentLinks.Confirmed)
+            LinkedChildren = await db.Users.CountAsync(c => c.ParentUserId == u.Id && c.ParentLinkStatus == ParentLinks.Confirmed),
+            PlatformFeeDiscountPercent = ownedWorkspaceDiscount,
+            StandardPlatformFeePercent = await FeePercentAsync(db)
         };
     }
 
@@ -280,6 +288,36 @@ public sealed class AdminService(
         Check(await users.UpdateSecurityStampAsync(user));
         await AuditAsync(admin, makeAdmin ? "user.admin-grant" : "user.admin-revoke", "User", user.Id, user.Email);
         return Done(makeAdmin ? $"{Name(user)} is now a platform admin." : $"{Name(user)} is no longer a platform admin.");
+    }
+
+    // A discount, in percentage points, off the standard platform fee for
+    // every group this teacher owns. Applies to future payments only:
+    // the fee on a payment is fixed at the time it is charged.
+    public async Task<AdminActionResult> SetPlatformFeeDiscountAsync(
+        ClaimsPrincipal admin, string userId, SetPlatformFeeDiscountRequest request)
+    {
+        RequireAdmin(admin);
+        Validate(request);
+
+        var user = await users.FindByIdAsync(userId) ?? throw UserNotFound();
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var workspace = await db.Workspaces.SingleOrDefaultAsync(w => w.OwnerUserId == userId)
+            ?? throw Error(404, "This account does not own a workspace.");
+
+        var old = workspace.PlatformFeeDiscountPercent;
+        if (old == request.DiscountPercent)
+            throw Error(409, "That is already the current discount.");
+
+        workspace.PlatformFeeDiscountPercent = request.DiscountPercent;
+        workspace.SettingsVersion = Guid.NewGuid();
+        await db.SaveChangesAsync();
+
+        await AuditAsync(admin, "user.platform-fee-discount", "User", user.Id,
+            $"{user.Email}: {old?.ToString("0.##") ?? "none"} → {request.DiscountPercent?.ToString("0.##") ?? "none"}");
+
+        return Done(request.DiscountPercent is { } percent
+            ? $"{Name(user)} now gets a {percent:0.##} point discount on the platform fee."
+            : $"{Name(user)} no longer gets a platform fee discount.");
     }
 
     // ================================================================== groups
@@ -683,7 +721,45 @@ public sealed class AdminService(
 
         foreach (var h in history) h.PaidAtUtc = DateTime.SpecifyKind(h.PaidAtUtc, DateTimeKind.Utc);
 
-        return new AdminPayoutsResponse { Groups = groups, History = history };
+        var requests = await (
+            from w in db.TeacherWithdrawals.AsNoTracking()
+            where w.RequestedEgp != null
+            orderby w.RequestedAtUtc
+            select new { w, w.User.FullName, w.User.Email }).ToListAsync();
+
+        var withdrawals = requests.Select(r => new AdminWithdrawalRequest
+        {
+            TeacherName = string.IsNullOrWhiteSpace(r.FullName) ? r.Email ?? "Teacher" : r.FullName,
+            TeacherEmail = r.Email,
+            RequestedEgp = r.w.RequestedEgp!.Value,
+            RequestedAtUtc = DateTime.SpecifyKind(r.w.RequestedAtUtc ?? DateTime.UtcNow, DateTimeKind.Utc),
+            Withdrawal = ReadTeacherWithdrawal(r.w)
+        }).ToList();
+
+        return new AdminPayoutsResponse { Groups = groups, History = history, Withdrawals = withdrawals };
+    }
+
+    private sealed record TeacherAccount(string Holder, string Account, string? Bank);
+
+    // Admins get the whole account number: they have to send the money to it.
+    private WithdrawalInfo? ReadTeacherWithdrawal(TeacherWithdrawal row)
+    {
+        if (row.Method is null || row.DetailsProtected is null) return null;
+        try
+        {
+            var details = System.Text.Json.JsonSerializer.Deserialize<TeacherAccount>(
+                dataProtection.CreateProtector("ClassBridge.Withdrawals").Unprotect(row.DetailsProtected))!;
+            return new WithdrawalInfo
+            {
+                Method = row.Method, HolderName = details.Holder, Account = details.Account, BankName = details.Bank,
+                UpdatedAtUtc = row.UpdatedAtUtc is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null
+            };
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException)
+        {
+            logger.LogError(ex, "A teacher's withdrawal details cannot be read.");
+            return null;
+        }
     }
 
     public async Task<AdminActionResult> RecordPayoutAsync(ClaimsPrincipal admin, RecordPayoutRequest request)
@@ -712,6 +788,15 @@ public sealed class AdminService(
             PaidAtUtc = DateTime.UtcNow,
             PaidByUserId = adminId
         });
+
+        // Money sent counts against what the teacher asked to withdraw.
+        var ownerId = await db.Groups.Where(g => g.Id == group.Id).Select(g => g.OwnerUserId).SingleAsync();
+        var asked = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == ownerId);
+        if (asked?.RequestedEgp is { } wanted)
+        {
+            asked.RequestedEgp = wanted > request.AmountEgp ? wanted - request.AmountEgp : null;
+            if (asked.RequestedEgp is null) asked.RequestedAtUtc = null;
+        }
         await db.SaveChangesAsync();
 
         await AuditAsync(admin, "payout.record", "Group", group.Id.ToString(CultureInfo.InvariantCulture),

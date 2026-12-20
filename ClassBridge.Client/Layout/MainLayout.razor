@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Components.Routing
 @using ClassBridge.Client.Components.Portal
 @inject NavigationManager Navigation
+@inject ClassBridge.Client.Services.IAiAssistantGateway Assistant
 
 <div class="cb-shell">
     <a class="cb-skip-link" href="#main-content">Skip to content</a>
@@ -57,15 +58,15 @@
                         <NotificationBell />
                         <details class="cb-drop" name="cb-menu" data-cb-nav @key="AccountKey">
                             <summary class="cb-account-toggle" aria-label="Account menu">
-                                <UserAvatar Initials="@InitialsFor(account.User)" />
+                                <UserAvatar Initials="@InitialsFor(account.User)" Role="@RoleAvatar.RoleOf(account.User)" />
                             </summary>
                             <div class="cb-pop cb-pop-end">
                                 <span class="cb-account-email" data-no-tr>
                                     <b>@DisplayNameFor(account.User)</b>@account.User.Identity?.Name
                                 </span>
-                                <a class="cb-nav-link" href="/account/profile" data-enhance-nav="false">
+                                <button type="button" class="cb-nav-link" @onclick="() => _profileOpen = true">
                                     <PortalIcon Name="students" Size="19" /><span>My profile</span>
-                                </a>
+                                </button>
                                 @foreach (var item in mine.Where(i => i.Menu == PortalNavigation.AccountMenu))
                                 {
                                     <NavLinkItem Item="item" />
@@ -120,7 +121,7 @@
                     @Body
                 </div>
             </section>
-            @if (spot is not null)
+            @if (spot is not null && others.Count > 0)
             {
                 <nav class="cb-spot-side" aria-label="Other sections">
                     @foreach (var other in others)
@@ -137,6 +138,40 @@
     </main>
     <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>
 </div>
+
+@if (ShowAssistant)
+{
+    @if (_assistantOpen)
+    {
+        <section class="cb-ai-panel" role="dialog" aria-label="AI assistant">
+            <header class="cb-ai-panel-head">
+                <b>AI assistant</b>
+                @if (!IsStudentOnly)
+                {
+                    <a href="/teacher/assistant" class="cb-ai-expand">Open full page</a>
+                }
+                <button type="button" class="cb-ai-close" aria-label="Close" @onclick="() => _assistantOpen = false">&#215;</button>
+            </header>
+            <div class="cb-ai-panel-body">
+                <ClassBridge.Client.Components.Assistant.AssistantChat Compact="true" />
+            </div>
+        </section>
+    }
+    <button type="button" class="cb-ai-fab @(_assistantOpen ? "is-open" : null)" aria-label="AI assistant"
+            aria-expanded="@(_assistantOpen ? "true" : "false")" @onclick="() => _assistantOpen = !_assistantOpen">
+        <PortalIcon Name="@(_assistantOpen ? "close" : "robot")" Size="26" />
+    </button>
+}
+
+@if (_profileOpen)
+{
+    <div class="cb-profile-overlay" @onclick="() => _profileOpen = false">
+        <div class="cb-profile-panel" @onclick:stopPropagation="true">
+            <button type="button" class="cb-profile-close" aria-label="Close" @onclick="() => _profileOpen = false">&#215;</button>
+            <iframe src="/account/profile" title="My profile"></iframe>
+        </div>
+    </div>
+}
 
 <div id="blazor-error-ui" data-nosnippet>
     Something went wrong. Reload the page to continue.
@@ -157,6 +192,16 @@
     private string Home => user?.Identity?.IsAuthenticated == true
         ? PortalNavigation.DashboardFor(user)
         : "/";
+
+    private bool _profileOpen;
+    private bool _assistantOpen;
+
+    // The floating assistant is for teachers and students, on every page except
+    // the teacher's own assistant page. Students get a limited version.
+    private bool IsStudentOnly => user?.IsInRole("Student") == true && user.IsInRole("Teacher") != true;
+
+    private bool ShowAssistant => (user?.IsInRole("Teacher") == true || user?.IsInRole("Student") == true) &&
+        !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("teacher/assistant", StringComparison.OrdinalIgnoreCase);
 
     private bool ShowBack
     {
@@ -184,8 +229,27 @@
         FindSpot();
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
         _ = InvokeAsync(() => { FindSpot(); StateHasChanged(); });
+        _ = RecordVisitAsync();
+    }
+
+    // Only runs once the circuit is live, so prerendering does not count twice.
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? RecordVisitAsync() : Task.CompletedTask;
+
+    // Feeds the AI assistant's shortcuts; never gets in the way of navigation.
+    private async Task RecordVisitAsync()
+    {
+        if (user?.IsInRole("Teacher") != true) return;
+        try
+        {
+            await Assistant.RecordVisitAsync(Navigation.ToBaseRelativePath(Navigation.Uri));
+        }
+        catch (Exception)
+        {
+        }
+    }
 
     private void FindSpot()
     {
@@ -197,7 +261,9 @@
         var open = PortalNavigation.ActiveItem(user!, Navigation.ToBaseRelativePath(Navigation.Uri));
         if (open is null || open.Menu is PortalNavigation.ChatMenu or PortalNavigation.AccountMenu) return;
         others = PortalNavigation.ForUser(user!).Where(i => i.Menu == open.Menu && i != open).ToList();
-        if (others.Count > 0) spot = open;
+        // Workspace and Earnings have no siblings but get the same framed page and
+        // motion, so moving between any two teacher tabs slides the same way.
+        if (others.Count > 0 || open.Route is "/teacher/earnings" or "/teacher/dashboard") spot = open;
     }
 
     private static string DisplayNameFor(ClaimsPrincipal user) =>

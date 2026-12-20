@@ -100,6 +100,61 @@ public sealed class HttpAssignmentGateway : IAssignmentGateway
                 "The server returned an empty response.");
     }
 
+    public async Task<List<AssignmentMaterialItem>> GetAssignmentMaterialsAsync(
+        int assignmentId)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"api/assignments/{assignmentId}/materials");
+
+        await EnsureSuccessAsync(response);
+
+        return await response.Content
+            .ReadFromJsonAsync<List<AssignmentMaterialItem>>()
+            ?? [];
+    }
+
+    public async Task<AssignmentMaterialItem> UploadAssignmentMaterialAsync(
+        int assignmentId,
+        string? title,
+        string fileName,
+        Stream content)
+    {
+        using var form = new MultipartFormDataContent();
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            form.Add(new StringContent(title.Trim()), "title");
+        }
+
+        form.Add(new StreamContent(content), "file", fileName);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"api/assignments/{assignmentId}/materials");
+
+        request.Headers.Add(CsrfHeaderName, await GetAntiforgeryTokenAsync());
+        request.Content = form;
+
+        using var response = await _httpClient.SendAsync(request);
+        await EnsureSuccessAsync(response);
+
+        return await response.Content.ReadFromJsonAsync<AssignmentMaterialItem>()
+            ?? throw new InvalidOperationException(
+                "The server returned an empty response.");
+    }
+
+    public async Task DeleteAssignmentMaterialAsync(int id)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Delete,
+            $"api/assignment-materials/{id}");
+
+        request.Headers.Add(CsrfHeaderName, await GetAntiforgeryTokenAsync());
+
+        using var response = await _httpClient.SendAsync(request);
+        await EnsureSuccessAsync(response);
+    }
+
     private async Task<HttpResponseMessage> SendWithTokenAsync(
         HttpMethod method,
         string url,

@@ -83,7 +83,50 @@ else
         }
 
         <div class="row g-3">
-            <div class="col-12 col-lg-8">
+            <div class="col-12 col-lg-4 order-2 cb-group-tabs">
+                <section class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Upcoming sessions</h2>
+                        @if (CanEdit)
+                        {
+                            <a class="small" href="@($"/sessions?groupId={Id}")">Schedule</a>
+                        }
+                    </div>
+
+                    @if (_classroom.UpcomingSessions.Count == 0)
+                    {
+                        <div class="card-body text-muted">No upcoming sessions.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush">
+                            @foreach (var session in Shown(_classroom.UpcomingSessions, "sessions"))
+                            {
+                                <li class="list-group-item @(session.IsCancelled ? "text-muted" : "")" @key="session.Id">
+                                    <div class="fw-semibold">
+                                        @session.Title
+
+                                        @if (session.IsCancelled)
+                                        {
+                                            <span class="badge bg-danger ms-1">Cancelled</span>
+                                        }
+                                    </div>
+
+                                    <div class="small">
+                                        @WorkspaceTime.Format(session.StartsAtUtc, session.ZoneId) - @WorkspaceTime.ToLocal(session.EndsAtUtc, session.ZoneId).ToString("HH:mm") · @session.ZoneId
+                                    </div>
+
+                                    @if (!string.IsNullOrWhiteSpace(session.Location))
+                                    {
+                                        <div class="small text-muted">@session.Location</div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                        @MoreButton("sessions", _classroom.UpcomingSessions.Count)
+                    }
+                </section>
+
                 <section class="card mb-3">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="h5 mb-0">Lessons and materials</h2>
@@ -100,7 +143,7 @@ else
                     else
                     {
                         <ul class="list-group list-group-flush">
-                            @foreach (var lesson in _classroom.Lessons)
+                            @foreach (var lesson in Shown(_classroom.Lessons, "lessons"))
                             {
                                 <li class="list-group-item" @key="lesson.Id">
                                     <div class="d-flex justify-content-between gap-2">
@@ -155,6 +198,7 @@ else
                                 </li>
                             }
                         </ul>
+                        @MoreButton("lessons", _classroom.Lessons.Count)
                     }
                 </section>
 
@@ -174,7 +218,7 @@ else
                     else
                     {
                         <ul class="list-group list-group-flush">
-                            @foreach (var assignment in _classroom.Assignments)
+                            @foreach (var assignment in Shown(_classroom.Assignments, "homework"))
                             {
                                 <li class="list-group-item d-flex justify-content-between gap-2" @key="assignment.Id">
                                     <div>
@@ -206,6 +250,7 @@ else
                                 </li>
                             }
                         </ul>
+                        @MoreButton("homework", _classroom.Assignments.Count)
                     }
                 </section>
 
@@ -225,7 +270,7 @@ else
                     else
                     {
                         <ul class="list-group list-group-flush">
-                            @foreach (var quiz in _classroom.Quizzes)
+                            @foreach (var quiz in Shown(_classroom.Quizzes, "quizzes"))
                             {
                                 <li class="list-group-item d-flex justify-content-between gap-2" @key="quiz.Id">
                                     <div>
@@ -274,53 +319,13 @@ else
                                 </li>
                             }
                         </ul>
+                        @MoreButton("quizzes", _classroom.Quizzes.Count)
                     }
                 </section>
             </div>
 
-            <div class="col-12 col-lg-4">
-                <section class="card mb-3">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h2 class="h5 mb-0">Upcoming sessions</h2>
-                        @if (CanEdit)
-                        {
-                            <a class="small" href="@($"/sessions?groupId={Id}")">Schedule</a>
-                        }
-                    </div>
-
-                    @if (_classroom.UpcomingSessions.Count == 0)
-                    {
-                        <div class="card-body text-muted">No upcoming sessions.</div>
-                    }
-                    else
-                    {
-                        <ul class="list-group list-group-flush">
-                            @foreach (var session in _classroom.UpcomingSessions)
-                            {
-                                <li class="list-group-item @(session.IsCancelled ? "text-muted" : "")" @key="session.Id">
-                                    <div class="fw-semibold">
-                                        @session.Title
-
-                                        @if (session.IsCancelled)
-                                        {
-                                            <span class="badge bg-danger ms-1">Cancelled</span>
-                                        }
-                                    </div>
-
-                                    <div class="small">
-                                        @WorkspaceTime.Format(session.StartsAtUtc, session.ZoneId) - @WorkspaceTime.ToLocal(session.EndsAtUtc, session.ZoneId).ToString("HH:mm") · @session.ZoneId
-                                    </div>
-
-                                    @if (!string.IsNullOrWhiteSpace(session.Location))
-                                    {
-                                        <div class="small text-muted">@session.Location</div>
-                                    }
-                                </li>
-                            }
-                        </ul>
-                    }
-                </section>
-
+            @* The announcement feed comes first and wide; the tabs sit beside it. *@
+            <div class="col-12 col-lg-8 order-1">
                 <section class="card mb-3">
                     <div class="card-header">
                         <h2 class="h5 mb-0">Announcements</h2>
@@ -337,7 +342,7 @@ else
                             {
                                 <li class="list-group-item" @key="item.Id">
                                     <div class="fw-semibold">@item.Title</div>
-                                    <div class="small">@Shorten(item.Body)</div>
+                                    <div class="small" style="white-space:pre-wrap">@item.Body</div>
                                     <div class="small text-muted">
                                         @(item.IsForThisGroup ? "This group" : "All groups")
                                         @if (item.PublishedAtUtc is { } publishedAt)
@@ -364,6 +369,31 @@ else
     // Students get a View button on each item; the teacher's own pages
     // are linked from the titles instead.
     private bool IsStudentView => Group?.MyRole == GroupRole.Student;
+
+    // Each side tab shows its two newest items; "See more" opens the rest in place.
+    private const int TabLimit = 2;
+    private readonly HashSet<string> _expanded = [];
+
+    private IEnumerable<T> Shown<T>(IReadOnlyList<T> items, string key) =>
+        _expanded.Contains(key) ? items : items.Take(TabLimit);
+
+    private RenderFragment MoreButton(string key, int count) => builder =>
+    {
+        if (count <= TabLimit) return;
+        var open = _expanded.Contains(key);
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "card-footer text-center");
+        builder.OpenElement(2, "button");
+        builder.AddAttribute(3, "type", "button");
+        builder.AddAttribute(4, "class", "btn btn-link btn-sm p-0");
+        builder.AddAttribute(5, "onclick", EventCallback.Factory.Create(this, () =>
+        {
+            if (!_expanded.Remove(key)) _expanded.Add(key);
+        }));
+        builder.AddContent(6, open ? "Show less" : "See more");
+        builder.CloseElement();
+        builder.CloseElement();
+    };
 
     private int? _publishingQuizId;
     private readonly Dictionary<int, string> _publishMessages = new();

@@ -1,0 +1,16 @@
+@page "/teacher/assistant"
+
+@using ClassBridge.Client.Components.Assistant
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher")]
+
+<PageTitle>AI assistant - ClassBridge</PageTitle>
+
+<h1>AI assistant</h1>
+<p class="text-muted">
+    Ask about your groups, students, grades and messages. It can also prepare announcements,
+    sessions and messages, and nothing is saved or sent until you confirm.
+</p>
+
+<AssistantChat />

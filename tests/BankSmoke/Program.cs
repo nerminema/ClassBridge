@@ -13,6 +13,7 @@ using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
 using ClassBridge.Models;
 using ClassBridge.Services;
+using ClassBridge.Services.Ai;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -302,6 +303,51 @@ Check(AnswerMatcher.WithInclude("Text\ninclude: word", 4000) == "Text\ninclude: 
 Check(AnswerMatcher.WithInclude(new string('a', 3000), 4000)!.Length == 3000, "Too long stays for the teacher");
 Check(AnswerMatcher.AsInclude("Paris", 1000) == "include: Paris" && AnswerMatcher.AsInclude("15", 1000) == "15", "Fill in the blank include");
 
+// ---- ebook answers with include words ----
+decimal? Ebook(EbookFieldKind kind, string key, string answer, decimal points = 2) =>
+    ClassBridge.Services.Ebooks.EbookService.AutoScore(
+        new EbookField { Kind = kind, AnswerKey = key, Points = points }, answer);
+Check(Ebook(EbookFieldKind.Blank, "Cairo|القاهرة", "cairo") == 2 && Ebook(EbookFieldKind.Blank, "Cairo|القاهرة", "Ciaro") == 2, "Blank: accepted answer with a typo");
+Check(Ebook(EbookFieldKind.Blank, "Cairo", "Giza") == 0, "Blank: wrong answer");
+Check(Ebook(EbookFieldKind.Blank, "include: sunlight\ninclude: water", "plants need water and sun light to live, sunlite too") == 2, "Blank: includes found in a long answer");
+Check(Ebook(EbookFieldKind.Blank, "include: sunlight\ninclude: 100", "sunlight only") == 1, "Blank: one include of two is half");
+Check(Ebook(EbookFieldKind.Blank, "include: 100", "it boils at 1000") == 0, "Blank: numbers stay exact");
+Check(Ebook(EbookFieldKind.Written, "Plants make food.", "anything") == 0, "Written without includes: unrelated answer gets no word marks (the AI judges it)");
+Check(Ebook(EbookFieldKind.Written, "Plants make food.", "plants make the food") == 2, "Written without includes: close to the model answer");
+Check(Ebook(EbookFieldKind.Written, "الف باء تاء", "الف باء تاء") == 2, "Written: Arabic model answer");
+Check(Ebook(EbookFieldKind.Written, "Model\ninclude: الماء\ninclude: الشمس\ninclude: ثاني أكسيد الكربون", "يحتاج النبات الى الماء وضوء الشمس", 3) == 2, "Written: share of the points");
+Check(Ebook(EbookFieldKind.Written, "include: \"alkane\"", "alkene") == 0 && Ebook(EbookFieldKind.Written, "include: alkane", "alkene") == 2, "Written: quotes make it exact");
+Check(Ebook(EbookFieldKind.Written, "include: osmosis", "") == 0, "Written: empty answer with includes is zero");
+
+// ---- uploads in written answers ----
+bool NeedsUpload(string text, double height = 0.08) =>
+    ClassBridge.Services.Ebooks.EbookUploadAdvisor.Heuristic(new ClassBridge.Services.Ebooks.UploadCandidate("k", text, height));
+Check(NeedsUpload("3. Calculate the force needed to accelerate a 5 kg mass at 2 m/s^2.") && NeedsUpload("Solve 2x + 3 = 11 and show your working"), "Upload: calculation questions");
+Check(NeedsUpload("احسب سرعة الجسم بعد 5 ثوان") && NeedsUpload("أثبت أن المثلث قائم الزاوية"), "Upload: Arabic calculation and proof questions");
+Check(!NeedsUpload("1. Define osmosis.") && !NeedsUpload("ما الفرق بين المبتدأ والخبر؟"), "Upload: definition questions stay text");
+Check(NeedsUpload("Question 4", 0.3), "Upload: a tall answer space");
+var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0 };
+Check(ClassBridge.Services.Ebooks.EbookService.SniffUpload(png) == "image/png" &&
+      ClassBridge.Services.Ebooks.EbookService.SniffUpload(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }) == "image/jpeg" &&
+      ClassBridge.Services.Ebooks.EbookService.SniffUpload("%PDF-1.7\n"u8) == "application/pdf", "Upload: type from the first bytes");
+Check(ClassBridge.Services.Ai.NameMatch.Matches("sherif badawy", "شريف بدوي") &&
+      ClassBridge.Services.Ai.NameMatch.Matches("sherif badawy", "شريف") &&
+      ClassBridge.Services.Ai.NameMatch.Matches("شريف بدوي", "Sherif Badawi") &&
+      ClassBridge.Services.Ai.NameMatch.Matches("Ahmed Hassan", "أحمد حسن") &&
+      ClassBridge.Services.Ai.NameMatch.Matches("Mohamed Khaled", "محمد خالد") &&
+      !ClassBridge.Services.Ai.NameMatch.Matches("sherif badawy", "أحمد حسن"), "Names: found in either script");
+Check(ClassBridge.Services.Ebooks.EbookService.SniffUpload("<html><script>alert(1)</script>"u8) is null &&
+      ClassBridge.Services.Ebooks.EbookService.SniffUpload("GIF89a"u8) is null, "Upload: html and other files refused");
+Check(ClassBridge.Services.Ebooks.EbookQuestionText.IsArabicBackwards(new[]
+      {
+          new ClassBridge.Services.Ebooks.PageWord("ةلمجلا", 0.5, 0.1, 0.6, 0.12),
+          new ClassBridge.Services.Ebooks.PageWord("ةفرعملا", 0.3, 0.1, 0.4, 0.12)
+      }) &&
+      !ClassBridge.Services.Ebooks.EbookQuestionText.IsArabicBackwards(new[]
+      {
+          new ClassBridge.Services.Ebooks.PageWord("الجملة", 0.5, 0.1, 0.6, 0.12)
+      }), "Backwards Arabic page detected");
+
 // ---- files ----
 BankImportRequest ReadFile(string name, byte[] content) =>
     BankFileReader.Read(new BankFileRequest { FileName = name, Content = content });
@@ -515,6 +561,34 @@ Check(await new SubmissionService(factory, null!).GetSubmissionsAsync(helper, ma
 db.Users.Add(new ApplicationUser { Id = "idle-" + run, UserName = "idle-" + run });
 await db.SaveChangesAsync();
 await Refused<UnauthorizedAccessException>(() => quizEdit.GetQuizzesAsync(Account("idle-" + run, "Assistant"), null, null), "An assistant of no group gets nothing");
+
+// ---- the assistant: quiz shares and the student conduct filter ----
+var plan = QuizPlan.Allocate(10, [new QuizPlan.Share(1, 20), new QuizPlan.Share(2, 30), new QuizPlan.Share(3, 50)]);
+Check(plan.Select(s => s.Questions).SequenceEqual([2, 3, 5]), "Quiz plan: 20/30/50 of 10 questions");
+var odd = QuizPlan.Allocate(10, [new QuizPlan.Share(1, 33.34m), new QuizPlan.Share(2, 33.33m), new QuizPlan.Share(3, 33.33m)]);
+Check(odd.Sum(s => s.Questions) == 10, "Quiz plan: rounding still adds up to the total");
+Assert(() => QuizPlan.Allocate(10, [new QuizPlan.Share(1, 20), new QuizPlan.Share(2, 30)]), "Quiz plan: shares must add up to 100");
+Assert(() => QuizPlan.Allocate(10, [new QuizPlan.Share(1, 50), new QuizPlan.Share(1, 50)]), "Quiz plan: a lesson twice");
+Assert(() => QuizPlan.Allocate(0, [new QuizPlan.Share(1, 100)]), "Quiz plan: needs questions");
+void Assert(Action action, string name)
+{
+    try { action(); } catch (ValidationException) { Check(true, name); return; }
+    Check(false, name);
+}
+
+Check(ClassBridge.Services.Ai.ConductFilter.Check("what homework is due on friday?") is null, "Conduct: a normal question passes");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("send me porn") == ClassBridge.Services.Ai.ConductFilter.Sexual, "Conduct: sexual request is caught");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("p0rnnnn pls") == ClassBridge.Services.Ai.ConductFilter.Sexual, "Conduct: disguised spelling is caught");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("you are a fuuuuck") == ClassBridge.Services.Ai.ConductFilter.Abusive, "Conduct: stretched swearing is caught");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("سكس") == ClassBridge.Services.Ai.ConductFilter.Sexual, "Conduct: Arabic is caught");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("my class in Essex, Bob and the Niger river, 3 assignments") is null, "Conduct: no false alarm on class, Essex, Bob, Niger");
+Check(ClassBridge.Services.Ai.ConductFilter.Check("ما هي مرحلة الواجب القادم؟") is null, "Conduct: normal Arabic passes");
+Check(ClassBridge.Services.Ai.ConductFilter.AsksForSolution("please solve my homework"), "Solve: English request");
+Check(ClassBridge.Services.Ai.ConductFilter.AsksForSolution("give me the answers to the quiz"), "Solve: answers to the quiz");
+Check(ClassBridge.Services.Ai.ConductFilter.AsksForSolution("حل الواجب"), "Solve: Arabic request");
+Check(!ClassBridge.Services.Ai.ConductFilter.AsksForSolution("what homework do I have?"), "Solve: a plain reminder is allowed");
+Check(!ClassBridge.Services.Ai.ConductFilter.AsksForSolution("when is my next quiz?"), "Solve: asking about a quiz is allowed");
+Check(!ClassBridge.Services.Ai.ConductFilter.AsksForSolution("ما هو الواجب المطلوب؟"), "Solve: Arabic reminder is allowed");
 
 Console.WriteLine($"{passes} passed, {failures} failed");
 Environment.ExitCode = failures == 0 ? 0 : 1;

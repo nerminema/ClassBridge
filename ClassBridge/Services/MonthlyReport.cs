@@ -12,6 +12,13 @@ namespace ClassBridge.Services;
 public sealed record MonthlySummary(string School, string Zone, DateOnly Month, StudentResults Student,
     int Present, int Late, int Absent, int Excused, int Threshold, string Note)
 {
+    // Null for a whole calendar month; otherwise the last day of a day, week or custom report.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? End { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Label => ReportPeriod.Label(Month, End);
+
     public int Counted => Present + Late + Absent;
     public decimal? Rate => Counted == 0 ? null : Math.Round((Present + Late) * 100m / Counted, 1);
     public bool Low => Counted >= AttendanceLimits.MinSessionsForAlert && (Present + Late) * 100m < Threshold * Counted;
@@ -35,18 +42,21 @@ public sealed partial class WorkspaceService
         return (new DateOnly(now.Year, now.Month, 1), students);
     }
 
-    public async Task<MonthlyPreview> PreviewMonthlyAsync(ClaimsPrincipal user, int studentId, DateOnly month)
+    public async Task<MonthlyPreview> PreviewMonthlyAsync(ClaimsPrincipal user, int studentId, DateOnly month, DateOnly? end = null)
     {
         await using var db = await contextFactory.CreateDbContextAsync();
         var workspace = await GetWorkspaceIdAsync(db, user);
-        return (await PrepareMonthlyAsync(db, user, workspace, studentId, month)).Preview;
+        return (await PrepareMonthlyAsync(db, user, workspace, studentId, month, end)).Preview;
     }
 
     private async Task<(MonthlyPreview Preview, MonthlyPublication Publication)> PrepareMonthlyAsync(
-        ApplicationDbContext db, ClaimsPrincipal user, int workspace, int studentId, DateOnly month)
+        ApplicationDbContext db, ClaimsPrincipal user, int workspace, int studentId, DateOnly month, DateOnly? lastDay = null)
     {
-        if (month.Day != 1 || month.Year is < 1900 or > 9998) throw Error(400, "Choose a valid month.");
-        var next = month.AddMonths(1);
+        if (month.Year is < 1900 or > 9998) throw Error(400, "Choose a valid period.");
+        if (lastDay is null && month.Day != 1) throw Error(400, "Choose a valid month.");
+        if (lastDay is { } last && (last < month || last.Year > 9998 || last.DayNumber - month.DayNumber >= ReportPeriod.MaxDays))
+            throw Error(400, $"Choose a period of at most {ReportPeriod.MaxDays} days, ending after it starts.");
+        var next = lastDay is { } e ? e.AddDays(1) : month.AddMonths(1);
         var student = await db.Students.Where(s => s.Id == studentId && s.WorkspaceId == workspace && !s.IsArchived)
             .Select(s => new { s.UserId, s.Workspace.AttendanceThreshold, s.Workspace.TimeZoneId }).SingleOrDefaultAsync()
             ?? throw Error(404, "Student not found.");
@@ -81,7 +91,7 @@ public sealed partial class WorkspaceService
         var summary = new MonthlySummary(grades.Workspace, grades.Zone, month, result,
             attendance.Count(a => a == AttendanceStatus.Present), attendance.Count(a => a == AttendanceStatus.Late),
             attendance.Count(a => a == AttendanceStatus.Absent), attendance.Count(a => a == AttendanceStatus.Excused),
-            student.AttendanceThreshold, note);
+            student.AttendanceThreshold, note) { End = lastDay };
         publication.ChildId = student.UserId ?? "";
         var token = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             { workspace, student.UserId, recipient, publication.Revision, summary })));
@@ -90,13 +100,13 @@ public sealed partial class WorkspaceService
     }
 
     public async Task<MonthlyReceipt> PublishMonthlyAsync(ClaimsPrincipal user, int studentId, DateOnly month,
-        string token, string? note)
+        string token, string? note, DateOnly? end = null)
     {
         note = note?.Trim() ?? "";
         if (note.Length > 1500) throw Error(400, "The teacher note must fit within 1,500 characters.");
         await using var db = await contextFactory.CreateDbContextAsync();
         var id = await GetWorkspaceIdAsync(db, user);
-        var (preview, item) = await PrepareMonthlyAsync(db, user, id, studentId, month);
+        var (preview, item) = await PrepareMonthlyAsync(db, user, id, studentId, month, end);
         const string refresh = "The report or recipient changed. Refresh the preview before publishing.";
         if (preview.Recipient == null || token != preview.Token) throw Error(409, refresh);
         var snapshot = JsonSerializer.Serialize(preview.Report with { Note = note });
@@ -106,12 +116,12 @@ public sealed partial class WorkspaceService
         item.PublishedUtc = DateTime.UtcNow;
         if (item.Id == 0) db.MonthlyPublications.Add(item);
         WorkspaceAudit.Add(db, id, user, "report.publish", "Student", Id(studentId), preview.Report.Student.Name,
-            $"Monthly report {month:yyyy-MM}");
+            $"Report {preview.Report.Label}");
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateConcurrencyException) { throw Error(409, refresh); }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 })
         { throw Error(409, refresh); }
-        return new(id, item.ParentId, item.Id, item.ChildId, month.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        return new(id, item.ParentId, item.Id, item.ChildId, preview.Report.Label);
     }
 
     public async Task<List<PublishedReport>> ParentPublicationsAsync(ClaimsPrincipal user, int? reportId)

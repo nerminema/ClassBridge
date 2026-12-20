@@ -1,0 +1,62 @@
+@namespace ClassBridge.Client.Components.Portal
+@using System.Security.Claims
+
+@* The default picture of every account: one simple icon per kind of user, so a
+   new account has one from the start. Assistants share the teacher's icon. *@
+<svg class="cb-role-icon" viewBox="0 0 24 24" width="@Size" height="@Size" fill="none" stroke="currentColor"
+     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    @switch (Kind)
+    {
+        case "Admin":
+            <path d="M12 3 4.5 6v5.5c0 4.3 3.1 7.7 7.5 9.5 4.4-1.8 7.5-5.2 7.5-9.5V6z" />
+            <path d="m8.8 12 2.2 2.2 4.2-4.4" />
+            break;
+        case "Student":
+            <path d="M12 4.5 2.5 9 12 13.5 21.5 9z" />
+            <path d="M6.5 11.3V16c0 1.4 2.5 2.8 5.5 2.8s5.5-1.4 5.5-2.8v-4.7" />
+            <path d="M21.5 9v5.5" />
+            break;
+        case "Parent":
+            <circle cx="9" cy="7.5" r="3" />
+            <path d="M3 20v-1a6 6 0 0 1 12 0v1" />
+            <circle cx="18" cy="12.5" r="2.2" />
+            <path d="M15.8 20v-.6a3.6 3.6 0 0 1 6.4-2.2" />
+            break;
+        default:
+            <circle cx="10" cy="7.5" r="3.2" />
+            <path d="M3.5 20v-1a6.5 6.5 0 0 1 13 0v1" />
+            <rect x="15.5" y="13.5" width="6" height="6" rx="1" />
+            <path d="M18.5 13.5v6" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter] public string? Role { get; set; }
+    [Parameter] public int Size { get; set; } = 22;
+
+    private string Kind => Role switch
+    {
+        "Admin" => "Admin",
+        "Student" => "Student",
+        "Parent" => "Parent",
+        _ => "Teacher"
+    };
+
+    // The kind of icon for a signed-in user; the most powerful role wins.
+    public static string RoleOf(ClaimsPrincipal user) =>
+        user.IsInRole("Admin") ? "Admin"
+        : user.IsInRole("Teacher") ? "Teacher"
+        : user.IsInRole("Assistant") ? "Assistant"
+        : user.IsInRole("Parent") ? "Parent"
+        : user.IsInRole("Student") ? "Student"
+        : "Teacher";
+
+    public static string ColorClass(string? role) => role switch
+    {
+        "Admin" => "is-admin",
+        "Student" => "is-student",
+        "Parent" => "is-parent",
+        _ => "is-teacher"
+    };
+}

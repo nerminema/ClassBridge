@@ -51,6 +51,10 @@ public sealed class AdminController(AdminService admin, DbFileStore files) : Con
     public async Task<ActionResult<AdminActionResult>> SetAdmin(string id, [FromBody] SetAdminRequest request) =>
         Ok(await admin.SetAdminAsync(User, id, request.IsAdmin));
 
+    [HttpPost("users/{id}/fee-discount"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> SetFeeDiscount(string id, [FromBody] SetPlatformFeeDiscountRequest request) =>
+        Ok(await admin.SetPlatformFeeDiscountAsync(User, id, request));
+
     // --------------------------------------------------------------- groups
 
     [HttpGet("groups")]

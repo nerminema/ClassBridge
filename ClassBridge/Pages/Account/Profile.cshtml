@@ -149,7 +149,7 @@
             <div class="form-text">
                 @if (Model.ParentId is not null)
                 {
-                    <span>Parent: <a href="/account/users/@Model.ParentId">@Model.ParentName</a></span>
+                    <span>Parent: <a href="/account/users/@Model.ParentId" target="_top">@Model.ParentName</a></span>
                 }
                 else
                 {
@@ -222,7 +222,7 @@
         @foreach (var person in Model.Children)
         {
             <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
-                <a href="/account/users/@person.Id" class="fw-semibold">@person.Name</a>
+                <a href="/account/users/@person.Id" class="fw-semibold" target="_top">@person.Name</a>
 
                 <form method="post"
                       asp-page="/Account/Profile"
@@ -334,5 +334,5 @@
 </form>
 
 <p class="text-center mt-4 mb-0">
-    <a href="@Model.DashboardUrl">Back to dashboard</a>
+    <a href="@Model.DashboardUrl" target="_top">Back to dashboard</a>
 </p>

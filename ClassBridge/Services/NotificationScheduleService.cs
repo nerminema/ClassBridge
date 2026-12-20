@@ -104,6 +104,8 @@ public sealed class NotificationScheduleService(
         {
             ("quizzes", run.QuizzesAsync),
             ("homework", run.HomeworkAsync),
+            ("results", run.ResultsAsync),
+            ("ebooks", run.EbooksAsync),
             ("sessions", run.SessionsAsync),
             ("materials", run.MaterialsAsync),
             ("payments", run.PaymentsAsync),
@@ -590,6 +592,123 @@ public sealed class NotificationScheduleService(
                         $"It is due {When(item.DueAtUtc)} and you have not handed it in yet.",
                         link);
                 }
+            }
+        }
+
+        // --- marks: homework and quiz results the student can now see ---
+
+        public async Task ResultsAsync()
+        {
+            var homework = await db.HomeworkSubmissions
+                .AsNoTracking()
+                .Where(submission =>
+                    submission.PublishedAtUtc != null &&
+                    submission.PublishedAtUtc > Recent &&
+                    submission.Score != null &&
+                    submission.Student.UserId != null &&
+                    // Ebook homework has its own notice, sent when it is marked.
+                    submission.Assignment.EbookId == null)
+                .OrderBy(submission => submission.Id)
+                .Take(Cap)
+                .Select(submission => new
+                {
+                    submission.Id,
+                    submission.AssignmentId,
+                    submission.WorkspaceId,
+                    submission.Score,
+                    submission.Assignment.MaxScore,
+                    submission.Assignment.Title,
+                    HasComment = submission.TeacherFeedback != null && submission.TeacherFeedback != "",
+                    UserId = submission.Student.UserId!
+                })
+                .ToListAsync(ct);
+
+            foreach (var item in homework)
+            {
+                await sender.OnceAsync(
+                    $"hw-marked:{item.Id}:", item.UserId, item.WorkspaceId,
+                    NotificationType.Homework,
+                    $"Homework marked: {item.Title}",
+                    $"You scored {item.Score:0.##} / {item.MaxScore:0.##}." +
+                    (item.HasComment ? " Your teacher left a comment you can read." : ""),
+                    $"/student/homework/{item.AssignmentId}");
+            }
+
+            var quizzes = await db.QuizAttempts
+                .AsNoTracking()
+                .Where(attempt =>
+                    attempt.PublishedAtUtc != null &&
+                    attempt.PublishedAtUtc > Recent &&
+                    attempt.Score != null &&
+                    attempt.Student.UserId != null)
+                .OrderBy(attempt => attempt.Id)
+                .Take(Cap)
+                .Select(attempt => new
+                {
+                    attempt.Id,
+                    attempt.QuizId,
+                    attempt.WorkspaceId,
+                    attempt.Score,
+                    attempt.MaxScore,
+                    attempt.Quiz.Title,
+                    UserId = attempt.Student.UserId!
+                })
+                .ToListAsync(ct);
+
+            foreach (var item in quizzes)
+            {
+                await sender.OnceAsync(
+                    $"quiz-result:{item.Id}:", item.UserId, item.WorkspaceId,
+                    NotificationType.Quiz,
+                    $"Quiz result: {item.Title}",
+                    $"You scored {item.Score:0.##} / {item.MaxScore:0.##}.",
+                    $"/student/quizzes/{item.QuizId}");
+            }
+        }
+
+        // --- interactive ebooks: the student's marks and comments are ready ---
+
+        public async Task EbooksAsync()
+        {
+            var attempts = await db.EbookAttempts
+                .AsNoTracking()
+                .Where(attempt =>
+                    attempt.Status == EbookAttemptStatus.Graded &&
+                    attempt.GradedAtUtc > Recent &&
+                    attempt.MaxScore > 0 &&
+                    attempt.Student.UserId != null)
+                .OrderBy(attempt => attempt.Id)
+                .Take(Cap)
+                .Select(attempt => new
+                {
+                    attempt.Id,
+                    attempt.EbookId,
+                    attempt.AssignmentId,
+                    attempt.WorkspaceId,
+                    attempt.Score,
+                    attempt.MaxScore,
+                    UserId = attempt.Student.UserId!,
+                    Title = attempt.Ebook.Material.Title,
+                    Comments = attempt.Answers.Count(answer =>
+                        answer.TeacherFeedback != null &&
+                        answer.TeacherFeedback != "" &&
+                        !answer.TeacherFeedback.StartsWith("Marked by AI"))
+                })
+                .ToListAsync(ct);
+
+            foreach (var attempt in attempts)
+            {
+                var link = attempt.AssignmentId is { } homework
+                    ? $"/student/ebooks/{attempt.EbookId}?homework={homework}"
+                    : $"/student/ebooks/{attempt.EbookId}";
+
+                await sender.OnceAsync(
+                    $"ebook-marked:{attempt.Id}:", attempt.UserId, attempt.WorkspaceId,
+                    NotificationType.Homework,
+                    $"Your exercise was marked: {attempt.Title}",
+                    $"You scored {attempt.Score:0.##} / {attempt.MaxScore:0.##}." +
+                    (attempt.Comments > 0 ? " Your teacher left comments you can read." : ""),
+                    link);
             }
         }
 

@@ -32,7 +32,17 @@ public class Assignment
 
     public bool IsArchived { get; set; }
 
+    // Homework done in an interactive ebook: which ebook, and which of its
+    // pages ("1-3,5"). The student's ebook result becomes the submission.
+    public int? EbookId { get; set; }
+
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? EbookPages { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }
+
+    public ICollection<AssignmentMaterial> Materials { get; set; }
+        = new List<AssignmentMaterial>();
 }

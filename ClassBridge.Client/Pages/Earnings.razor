@@ -1,0 +1,443 @@
+@page "/teacher/earnings"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Forms
+@attribute [Authorize(Roles = "Teacher")]
+@inject IEarningsGateway Source
+
+<PageTitle>Earnings - ClassBridge</PageTitle>
+<PortalPageHeader Title="Earnings" Section="Earnings"
+                  Description="Every payment your students made, what ClassBridge kept, and what you earned." />
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_view is not null)
+{
+    <div class="ea-filter-row">
+        <button type="button" class="ea-filter-btn" title="Filter" aria-label="Filter" @onclick="() => _filterOpen = true">
+            <PortalIcon Name="filter" Size="18" />
+        </button>
+    </div>
+
+    @if (_filterOpen)
+    {
+    <div class="ea-modal" @onclick="() => _filterOpen = false" role="presentation">
+    <div class="ea-modal-box" role="dialog" aria-modal="true" aria-label="Filter" @onclick:stopPropagation>
+        <div class="ea-modal-head">
+            <h2 class="h5 mb-0">Filter</h2>
+            <button type="button" class="cb-icon-link" aria-label="Close" @onclick="() => _filterOpen = false">&times;</button>
+        </div>
+        <form class="cb-toolbar flex-wrap align-items-end" @onsubmit="ApplyFilterAsync" @onsubmit:preventDefault>
+            <div class="cb-field ea-groups">
+                <span class="form-label">Groups</span>
+                <details class="ea-dd">
+                    <summary>@GroupSummary</summary>
+                    <div class="ea-dd-body">
+                        <div class="ea-dd-tools">
+                            <button type="button" class="btn btn-link p-0" @onclick="SelectAll">All</button>
+                            <button type="button" class="btn btn-link p-0" @onclick="ClearGroups">Clear</button>
+                        </div>
+                        @foreach (var group in _view.Groups)
+                        {
+                            <label class="ea-dd-row" @key="group.Id">
+                                <input type="checkbox" checked="@_chosen.Contains(group.Id)"
+                                       @onchange="e => Toggle(group.Id, e.Value is true)" />
+                                <span data-no-tr>@group.Name@(group.IsArchived ? " (archived)" : "")</span>
+                            </label>
+                        }
+                    </div>
+                </details>
+            </div>
+            <div class="cb-field">
+                <label class="form-label" for="ea-from">From</label>
+                <input id="ea-from" class="form-control" type="date" @bind="_from" disabled="@_busy" />
+            </div>
+            <div class="cb-field">
+                <label class="form-label" for="ea-to">To</label>
+                <input id="ea-to" class="form-control" type="date" @bind="_to" disabled="@_busy" />
+            </div>
+            <button class="cb-button" type="submit" disabled="@_busy">Apply</button>
+        </form>
+    </div>
+    </div>
+    }
+
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Total earnings" Value="@Egp(_view.TotalNetEgp)" />
+        <PortalMetricCard Label="Payments received" Value="@Egp(_view.TotalGrossEgp)" Footnote="@($"{_view.PaymentCount} payment(s)")" />
+        <PortalMetricCard Label="This month" Value="@Egp(Current?.NetEgp ?? 0)" Footnote="@($"{Current?.NewStudents ?? 0} new student(s)")" />
+        <div class="ea-withdraw-card">
+            <button class="cb-button" type="button" @onclick="OpenWithdraw">Withdraw</button>
+            <small>@Egp(_view.AvailableEgp) available</small>
+            @if (_view.RequestedEgp is { } pending) { <small>@Egp(pending) requested</small> }
+        </div>
+    </div>
+
+    @if (_notice is not null && !_open) { <div class="alert alert-success" role="status">@_notice</div> }
+
+    @if (_open)
+    {
+    <div class="ea-modal" @onclick="CloseWithdraw" role="presentation">
+    <div class="ea-modal-box" role="dialog" aria-modal="true" aria-label="Withdraw" @onclick:stopPropagation>
+        <div class="ea-modal-head">
+            <h2 class="h5 mb-0">Withdraw</h2>
+            <button type="button" class="cb-icon-link" aria-label="Close" @onclick="CloseWithdraw">&times;</button>
+        </div>
+        <p class="text-muted small">Money from your groups whose payout is open. ClassBridge sends it to your withdrawal method.</p>
+        @if (_notice is not null) { <div class="alert alert-success" role="status">@_notice</div> }
+        @if (_actionError is not null) { <div class="alert alert-danger" role="alert">@_actionError</div> }
+        <div class="cb-metric-grid">
+            <PortalMetricCard Label="Available to withdraw" Value="@Egp(_view.AvailableEgp)" />
+            <PortalMetricCard Label="On hold" Value="@Egp(_view.OnHoldEgp)" Footnote="Unlocks when a group reaches its student goal" />
+            <PortalMetricCard Label="Already paid to you" Value="@Egp(_view.PaidOutEgp)" />
+        </div>
+
+        <div class="ea-withdraw">
+            @if (_view.RequestedEgp is { } asked)
+            {
+                <p class="mb-0"><strong>@Egp(asked)</strong> <span>Withdrawal requested. ClassBridge will send it.</span></p>
+            }
+            else
+            {
+                <button class="cb-button" type="button" @onclick="WithdrawAsync"
+                        disabled="@(_busy || _view.Withdrawal is null || _view.AvailableEgp < WithdrawalRules.MinimumEgp)">Withdraw</button>
+                <small>
+                    @(_view.Withdrawal is null ? "Set up a withdrawal method first."
+                        : _view.AvailableEgp < WithdrawalRules.MinimumEgp ? $"You can withdraw from {Egp(WithdrawalRules.MinimumEgp)}."
+                        : "This asks for everything that is available.")
+                </small>
+            }
+        </div>
+
+        <h3 class="h6 mt-3">Withdraw method</h3>
+        @if (_view.Withdrawal is { } method && !_editing)
+        {
+            <p class="mb-2">
+                <strong>@WithdrawalMethods.Label(method.Method)</strong>@if (!string.IsNullOrWhiteSpace(method.BankName)) { <span data-no-tr> · @method.BankName</span> }<br />
+                <span data-no-tr>@method.HolderName</span><br />
+                <span data-no-tr dir="ltr">@method.Account</span>
+            </p>
+            <button class="cb-button is-secondary" type="button" @onclick="EditMethod">Change</button>
+        }
+        else
+        {
+            <EditForm Model="_form" OnValidSubmit="SaveMethodAsync" FormName="withdraw-method">
+                <DataAnnotationsValidator />
+                <div class="cb-field">
+                    <label class="form-label" for="wd-method">Send my money by</label>
+                    <InputSelect id="wd-method" class="form-select" @bind-Value="_form.Method">
+                        <option value="@WithdrawalMethods.InstaPay">InstaPay</option>
+                        <option value="@WithdrawalMethods.Wallet">Mobile wallet (Vodafone Cash, Orange Cash…)</option>
+                        <option value="@WithdrawalMethods.Bank">Bank account (IBAN)</option>
+                    </InputSelect>
+                </div>
+                <div class="cb-field">
+                    <label class="form-label" for="wd-holder">Account holder's name</label>
+                    <InputText id="wd-holder" class="form-control" @bind-Value="_form.HolderName" maxlength="150" />
+                    <ValidationMessage For="() => _form.HolderName" />
+                </div>
+                @if (_form.Method == WithdrawalMethods.Wallet)
+                {
+                    <div class="cb-field">
+                        <label class="form-label" for="wd-wallet">Wallet</label>
+                        <InputSelect id="wd-wallet" class="form-select" @bind-Value="_form.BankName">
+                            @foreach (var provider in WalletProviders.All) { <option value="@provider">@provider</option> }
+                        </InputSelect>
+                    </div>
+                }
+                else if (_form.Method == WithdrawalMethods.Bank)
+                {
+                    <div class="cb-field">
+                        <label class="form-label" for="wd-bank">Bank name</label>
+                        <InputText id="wd-bank" class="form-control" @bind-Value="_form.BankName" maxlength="100" />
+                    </div>
+                }
+                <div class="cb-field">
+                    <label class="form-label" for="wd-account">
+                        @(_form.Method switch
+                        {
+                            WithdrawalMethods.Wallet => "Wallet mobile number",
+                            WithdrawalMethods.Bank => "Account number or IBAN",
+                            _ => "InstaPay address or mobile number"
+                        })
+                    </label>
+                    <InputText id="wd-account" class="form-control" dir="ltr" @bind-Value="_form.Account" maxlength="100" />
+                    <ValidationMessage For="() => _form.Account" />
+                </div>
+                <p class="small text-muted">Card numbers are never asked for. Use your bank account or IBAN, InstaPay or a wallet number.</p>
+                <div class="cb-toolbar mt-2">
+                    <button class="cb-button" type="submit" disabled="@_busy">Save</button>
+                    @if (_view.Withdrawal is not null)
+                    { <button class="cb-button is-secondary" type="button" @onclick="() => _editing = false">Cancel</button> }
+                </div>
+            </EditForm>
+        }
+    </div>
+    </div>
+    }
+
+    @foreach (var line in Highlights())
+    {
+        <p class="ea-good" role="status"><PortalIcon Name="sparkles" Size="18" /> <span data-no-tr>@line</span></p>
+    }
+
+    <div class="ea-charts">
+        <PortalPanel Title="Earnings, last 12 months" Description="What you earned, month by month.">
+            @{ var max = Math.Max(_view.Months.Max(m => m.NetEgp), 1m); }
+            <svg class="ea-chart" viewBox="0 0 640 230" role="img" aria-label="Earnings by month">
+                @for (var i = 0; i <= 2; i++)
+                {
+                    var y = Y(i / 2m, 230);
+                    <line class="ea-grid" x1="46" x2="628" y1="@y" y2="@y" />
+                    @Label(40, y + 4, "end", Compact(max * i / 2))
+                }
+                @for (var i = 0; i < _view.Months.Count; i++)
+                {
+                    var month = _view.Months[i];
+                    <line class="ea-stem" x1="@X(i)" x2="@X(i)" y1="190" y2="@Y(month.NetEgp / max, 230)" />
+                    <circle class="ea-dot" cx="@X(i)" cy="@Y(month.NetEgp / max, 230)" r="4.5">
+                        <title>@($"{month.Label}: {Egp(month.NetEgp)}")</title>
+                    </circle>
+                    @if (i % 2 == 1 || i == _view.Months.Count - 1)
+                    {
+                        @Label(X(i), 222, "middle", month.Label)
+                    }
+                }
+            </svg>
+        </PortalPanel>
+
+        <PortalPanel Title="New students, last 12 months" Description="Students who joined your selected groups.">
+            @{ var top = Math.Max(_view.Months.Max(m => m.NewStudents), 1); }
+            <svg class="ea-chart" viewBox="0 0 640 230" role="img" aria-label="New students by month">
+                @for (var i = 0; i <= 2; i++)
+                {
+                    var y = Y(i / 2m, 230);
+                    <line class="ea-grid" x1="46" x2="628" y1="@y" y2="@y" />
+                    @Label(40, y + 4, "end", (top * i / 2m).ToString("0.#", CultureInfo.InvariantCulture))
+                }
+                @for (var i = 0; i < _view.Months.Count; i++)
+                {
+                    var month = _view.Months[i];
+                    var h = (190m - 10m) * month.NewStudents / top;
+                    <line class="ea-stem" x1="@X(i)" x2="@X(i)" y1="190" y2="@(190 - h)" />
+                    <circle class="ea-dot" cx="@X(i)" cy="@(190 - h)" r="4.5">
+                        <title>@($"{month.Label}: {month.NewStudents} new student(s)")</title>
+                    </circle>
+                    @if (i % 2 == 1 || i == _view.Months.Count - 1)
+                    {
+                        @Label(X(i), 222, "middle", month.Label)
+                    }
+                }
+            </svg>
+        </PortalPanel>
+    </div>
+
+    <PortalPanel Title="All payments received">
+        @if (_view.Payments.Count == 0)
+        {
+            <PortalEmptyState Icon="report" Title="No payments yet" Description="Payments appear here as soon as students pay for your groups." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Payments received</caption>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Student</th><th scope="col">Group</th><th scope="col">Type</th>
+                        <th scope="col">Paid</th><th scope="col">You earned</th></tr></thead>
+                    <tbody>
+                        @foreach (var payment in _view.Payments)
+                        {
+                            <tr @key="payment.Id">
+                                <td>@WorkspaceTime.ToLocal(payment.PaidAtUtc, _zone).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)</td>
+                                <td data-no-tr>@payment.StudentName</td>
+                                <td data-no-tr>@payment.GroupName</td>
+                                <td>@payment.Kind</td>
+                                <td>@Egp(payment.GrossEgp)</td>
+                                <td><strong>@Egp(payment.NetEgp)</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (_view.PaymentsTruncated)
+            {
+                <p class="small text-muted mt-2">Showing the newest @_view.Payments.Count of @_view.PaymentCount payments. The totals include all of them.</p>
+            }
+        }
+    </PortalPanel>
+}
+else if (_error is null)
+{
+    <p role="status">Loading…</p>
+}
+
+@code {
+    private string _zone => _view?.TimeZoneId ?? WorkspaceTime.DefaultId;
+
+    private EarningsView? _view;
+    private readonly HashSet<int> _chosen = [];
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _busy;
+    private string? _error;
+
+    private EarningsMonth? Current => _view?.Months.LastOrDefault();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private SaveWithdrawalRequest _form = new();
+    private bool _editing, _open, _filterOpen;
+
+    private async Task ApplyFilterAsync()
+    {
+        await LoadAsync();
+        _filterOpen = false;
+    }
+    private string? _notice, _actionError;
+
+    // With no method saved yet the form opens straight away.
+    private void OpenWithdraw()
+    {
+        _notice = _actionError = null;
+        _editing = false;
+        _open = true;
+    }
+
+    private void CloseWithdraw() => _open = false;
+
+    // The saved account is masked, so it is typed again to change it.
+    private void EditMethod()
+    {
+        _notice = null;
+        _form = new SaveWithdrawalRequest
+        {
+            Method = _view!.Withdrawal!.Method,
+            HolderName = _view.Withdrawal.HolderName,
+            BankName = _view.Withdrawal.BankName
+        };
+        _editing = true;
+    }
+
+    private Task SaveMethodAsync() => ActAsync(async () =>
+    {
+        if (_form.Method == WithdrawalMethods.Wallet && !WalletProviders.All.Contains(_form.BankName ?? ""))
+            _form.BankName = WalletProviders.All[0];
+        _notice = (await Source.SaveWithdrawalAsync(_form)).Message;
+        _form = new();
+        _editing = false;
+    });
+
+    private Task WithdrawAsync() => ActAsync(async () => _notice = (await Source.RequestWithdrawalAsync()).Message);
+
+    private async Task ActAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _notice = _actionError = null;
+        try
+        {
+            await action();
+            _view = await Source.GetAsync([.. _chosen],
+                _from is { } f ? DateOnly.FromDateTime(f) : null,
+                _to is { } t ? DateOnly.FromDateTime(t) : null);
+        }
+        catch (AdminOperationException exception) { _actionError = exception.Message; }
+        catch (Exception) { _actionError = "The request could not be completed. Please try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            _view = await Source.GetAsync([.. _chosen],
+                _from is { } f ? DateOnly.FromDateTime(f) : null,
+                _to is { } t ? DateOnly.FromDateTime(t) : null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Only teachers can see earnings.";
+        }
+        catch (Exception)
+        {
+            _error = "Earnings could not be loaded. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Toggle(int id, bool on)
+    {
+        if (on) _chosen.Add(id); else _chosen.Remove(id);
+    }
+
+    private void SelectAll()
+    {
+        if (_view is null) return;
+        foreach (var group in _view.Groups) _chosen.Add(group.Id);
+    }
+
+    private void ClearGroups() => _chosen.Clear();
+
+    private string GroupSummary =>
+        _chosen.Count == 0 || _view is null ? "All groups"
+        : _chosen.Count == 1 ? _view.Groups.FirstOrDefault(g => g.Id == _chosen.First())?.Name ?? "1 group"
+        : $"{_chosen.Count} groups";
+
+    // Only good news is shown.
+    private IEnumerable<string> Highlights()
+    {
+        if (_view is null || _view.Months.Count < 2) yield break;
+        var now = _view.Months[^1];
+        var before = _view.Months[^2];
+
+        if (before.NetEgp > 0 && now.NetEgp > before.NetEgp)
+        {
+            var gain = (int)Math.Round((now.NetEgp - before.NetEgp) * 100 / before.NetEgp);
+            yield return $"You earned {Egp(now.NetEgp)} this month. That's {gain}% better than last month!";
+        }
+        if (before.NewStudents > 0 && now.NewStudents > before.NewStudents)
+        {
+            var gain = (int)Math.Round((now.NewStudents - before.NewStudents) * 100m / before.NewStudents);
+            yield return $"{now.NewStudents} new students joined this month. That's {gain}% more than last month!";
+        }
+        else if (before.NewStudents == 0 && now.NewStudents > 0)
+        {
+            yield return $"{now.NewStudents} new student(s) joined this month. Your groups are growing!";
+        }
+        if (now.NetEgp > 0 && _view.Months.Count(m => m.NetEgp > 0) > 2 && now.NetEgp >= _view.Months.Max(m => m.NetEgp))
+        {
+            yield return "This is your best month of the last year!";
+        }
+    }
+
+    // The chart area is 46..628 across and 10..190 up and down.
+    private double X(int index) => _view!.Months.Count <= 1 ? 337 : 46 + index * (582.0 / (_view.Months.Count - 1));
+
+    private static double Y(decimal share, int height) => 190 - (double)share * 180;
+
+    private string Points(IEnumerable<decimal> values, decimal max) =>
+        string.Join(" ", values.Select((v, i) => $"{X(i).ToString("0.#", CultureInfo.InvariantCulture)},{Y(v / max, 230).ToString("0.#", CultureInfo.InvariantCulture)}"));
+
+    // Razor reads a text tag as its own, so the SVG labels are written out here.
+    private static MarkupString Label(double x, double y, string anchor, string text) =>
+        new($"<text class=\"ea-axis\" x=\"{x.ToString("0.#", CultureInfo.InvariantCulture)}\" y=\"{y.ToString("0.#", CultureInfo.InvariantCulture)}\" text-anchor=\"{anchor}\">{System.Net.WebUtility.HtmlEncode(text)}</text>");
+
+    private static string Compact(decimal value) =>
+        value >= 1000 ? (value / 1000).ToString("0.#", CultureInfo.InvariantCulture) + "k" : value.ToString("0", CultureInfo.InvariantCulture);
+
+    private static string Egp(decimal value) => value.ToString("N2", CultureInfo.InvariantCulture) + " EGP";
+}

@@ -17,4 +17,14 @@ public interface IAssignmentGateway
     Task<AssignmentDetails?> UpdateAssignmentAsync(
         int id,
         SaveAssignmentRequest request);
+
+    Task<List<AssignmentMaterialItem>> GetAssignmentMaterialsAsync(int assignmentId);
+
+    Task<AssignmentMaterialItem> UploadAssignmentMaterialAsync(
+        int assignmentId,
+        string? title,
+        string fileName,
+        Stream content);
+
+    Task DeleteAssignmentMaterialAsync(int id);
 }

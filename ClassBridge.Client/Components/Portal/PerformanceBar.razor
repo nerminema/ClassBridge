@@ -1,0 +1,52 @@
+@namespace ClassBridge.Client.Components.Portal
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+
+<section class="cb-perf @(Compact ? "is-compact" : null)" aria-label="@Title">
+    <div class="cb-perf-head">
+        <h2>@Title</h2>
+        @if (Summary?.Percent is { } percent)
+        {
+            <span class="cb-perf-rating tone-@PerformanceRating.Tone(percent)">
+                @PerformanceRating.Label(percent) · <span data-no-tr>@percent.ToString("0.#", CultureInfo.InvariantCulture)%</span>
+            </span>
+        }
+    </div>
+
+    @if (Summary?.Percent is { } value)
+    {
+        <div class="cb-perf-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+             aria-valuenow="@Math.Round(value).ToString(CultureInfo.InvariantCulture)"
+             aria-label="@($"{Title}: {PerformanceRating.Label(value)}")">
+            <div class="cb-perf-fill tone-@PerformanceRating.Tone(value)"
+                 style="width:@(Math.Max(2m, Math.Min(100m, value)).ToString("0.#", CultureInfo.InvariantCulture))%"></div>
+        </div>
+
+        @if (!Compact)
+        {
+            <ul class="cb-perf-parts">
+                @foreach (var part in Summary.Parts)
+                {
+                    <li>
+                        <span>@part.Name</span>
+                        <b data-no-tr>@part.Percent.ToString("0.#", CultureInfo.InvariantCulture)%</b>
+                    </li>
+                }
+            </ul>
+        }
+    }
+    else
+    {
+        <div class="cb-perf-track" aria-hidden="true"></div>
+        <p class="cb-perf-empty">@(Loading ? "Loading..." : "Not enough marks or attendance yet.")</p>
+    }
+</section>
+
+@code {
+    [Parameter] public PerformanceSummary? Summary { get; set; }
+    [Parameter] public string Title { get; set; } = "Overall performance";
+    [Parameter] public bool Loading { get; set; }
+
+    // A smaller bar without the part list, for cards.
+    [Parameter] public bool Compact { get; set; }
+}

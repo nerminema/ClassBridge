@@ -84,7 +84,21 @@ public sealed class MaterialService
                 Title = material.Title,
                 FileName = material.FileName,
                 SizeBytes = material.SizeBytes,
-                IsPublished = material.IsPublished
+                IsPublished = material.IsPublished,
+                Qualities = material.Variants
+                    .OrderByDescending(variant => variant.Height)
+                    .Select(variant => variant.Label)
+                    .ToList(),
+                EbookId = context.Ebooks
+                    .Where(ebook => ebook.MaterialId == material.Id)
+                    .Select(ebook => (int?)ebook.Id)
+                    .FirstOrDefault(),
+                EbookStatus = context.Ebooks
+                    .Where(ebook => ebook.MaterialId == material.Id)
+                    .Select(ebook => ebook.Status.ToString())
+                    .FirstOrDefault(),
+                EbookPublished = context.Ebooks
+                    .Any(ebook => ebook.MaterialId == material.Id && ebook.IsPublished)
             })
             .ToListAsync();
     }
@@ -196,7 +210,9 @@ public sealed class MaterialService
                 ContentType = ContentTypes[extension],
                 SizeBytes = size,
                 StoredFileName = storedFileName,
-                IsPublished = false,
+                // Students see a new file straight away; the teacher can unpublish it.
+                IsPublished = true,
+                PublishedAtUtc = now,
                 UploadedAtUtc = now,
                 UploadedByUserId = user.FindFirstValue(
                     ClaimTypes.NameIdentifier)
@@ -288,6 +304,10 @@ public sealed class MaterialService
         var key = DbFileStore.Key(
             DbFileStore.MaterialsArea, workspaceId, material.StoredFileName);
 
+        // The interactive ebook of a PDF goes with it.
+        await Ebooks.EbookService.DeleteForMaterialAsync(
+            context, _files, workspaceId, id);
+
         context.LessonMaterials.Remove(material);
         await context.SaveChangesAsync();
 
@@ -303,10 +323,13 @@ public sealed class MaterialService
         return true;
     }
 
-    // Returns null when the material or its file is missing.
+    // Returns null when the material or its file is missing. quality picks
+    // a lower-resolution encode (e.g. "480p") made by VideoTranscodeService;
+    // null, unknown, or not-yet-ready falls back to the original upload.
     public async Task<MaterialDownload?> OpenMaterialAsync(
         ClaimsPrincipal user,
-        int id)
+        int id,
+        string? quality = null)
     {
         await using var context =
             await _contextFactory.CreateDbContextAsync();
@@ -322,7 +345,11 @@ public sealed class MaterialService
             {
                 item.StoredFileName,
                 item.FileName,
-                item.ContentType
+                item.ContentType,
+                Variant = item.Variants
+                    .Where(variant => variant.Label == quality)
+                    .Select(variant => (string?)variant.StoredFileName)
+                    .FirstOrDefault()
             })
             .FirstOrDefaultAsync();
 
@@ -331,8 +358,11 @@ public sealed class MaterialService
             return null;
         }
 
+        var storedFileName = material.Variant ?? material.StoredFileName;
+        var contentType = material.Variant is null ? material.ContentType : "video/mp4";
+
         var stream = _files.Open(DbFileStore.Key(
-            DbFileStore.MaterialsArea, workspaceId, material.StoredFileName));
+            DbFileStore.MaterialsArea, workspaceId, storedFileName));
 
         if (stream is null)
         {
@@ -342,14 +372,17 @@ public sealed class MaterialService
         return new MaterialDownload(
             stream,
             material.FileName,
-            material.ContentType);
+            contentType);
     }
 
     // A student opens a published material of a lesson in a group they
-    // are paid up in. Null when anything does not match.
+    // are paid up in. Null when anything does not match. quality picks a
+    // lower-resolution encode (e.g. "480p"); null, unknown, or
+    // not-yet-ready falls back to the original upload.
     public async Task<MaterialDownload?> OpenForStudentAsync(
         ClaimsPrincipal user,
-        int id)
+        int id,
+        string? quality = null)
     {
         await using var context =
             await _contextFactory.CreateDbContextAsync();
@@ -367,7 +400,11 @@ public sealed class MaterialService
                 item.FileName,
                 item.ContentType,
                 GroupId = item.Lesson.GroupId,
-                item.Lesson
+                item.Lesson,
+                Variant = item.Variants
+                    .Where(variant => variant.Label == quality)
+                    .Select(variant => (string?)variant.StoredFileName)
+                    .FirstOrDefault()
             })
             .FirstOrDefaultAsync();
 
@@ -395,8 +432,11 @@ public sealed class MaterialService
             return null;
         }
 
+        var storedFileName = material.Variant ?? material.StoredFileName;
+        var contentType = material.Variant is null ? material.ContentType : "video/mp4";
+
         var stream = _files.Open(DbFileStore.Key(
-            DbFileStore.MaterialsArea, material.WorkspaceId, material.StoredFileName));
+            DbFileStore.MaterialsArea, material.WorkspaceId, storedFileName));
 
         if (stream is null)
         {
@@ -406,7 +446,7 @@ public sealed class MaterialService
         return new MaterialDownload(
             stream,
             material.FileName,
-            material.ContentType);
+            contentType);
     }
 
     private static MaterialListItem ToItem(LessonMaterial material)

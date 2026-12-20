@@ -1,4 +1,7 @@
 @using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Services
+@inject IGroupPerformanceGateway Performance
 
 <div class="mb-3">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
@@ -65,6 +68,11 @@
         }
     }
 
+    @if (Group.IsStaff)
+    {
+        <PerformanceBar Summary="_performance" Loading="_performanceLoading" Title="Group performance" />
+    }
+
     <ul class="nav nav-tabs">
         @Tab("classroom", "Classroom")
         @Tab("members", "Members")
@@ -87,6 +95,34 @@
     // Called after a locked student pays, so the page reloads unlocked.
     [Parameter]
     public EventCallback OnPaid { get; set; }
+
+    private PerformanceSummary? _performance;
+    private bool _performanceLoading;
+    private int _performanceGroup;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Group.IsStaff || _performanceGroup == Group.Id)
+        {
+            return;
+        }
+
+        _performanceGroup = Group.Id;
+        _performanceLoading = true;
+
+        try
+        {
+            _performance = await Performance.GetAsync(Group.Id);
+        }
+        catch (Exception)
+        {
+            _performance = null;
+        }
+        finally
+        {
+            _performanceLoading = false;
+        }
+    }
 
     private string StaffFootnote
     {

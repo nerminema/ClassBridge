@@ -48,6 +48,8 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             var progress = await ReadProgressAsync(child.Key);
             if (!await linked.AnyAsync(u => u.Id == child.Key)) continue;
             foreach (var quiz in progress.Quizzes) quiz.InProgressAttemptId = null;
+            // A parent sees which exercises were done, never the marks.
+            foreach (var exercise in progress.Exercises) exercise.Score = exercise.MaxScore = null;
             var childIds = child.Select(x => x.ProfileId).ToHashSet();
             var sessions = records.Where(r => childIds.Contains(r.StudentId))
                 .Select(r => new FamilySession(r.Title, Utc(r.StartsAtUtc), r.Status,
@@ -342,6 +344,61 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             quizItems.Add(item);
         }
 
+        // --------------------------------------------------------- exercises
+        // Interactive ebooks the student can open: published, ready, in a
+        // lesson of their groups (or of the whole workspace).
+        var ebooks = await context.Ebooks
+            .AsNoTracking()
+            .Where(e => e.IsPublished && e.Status == Models.EbookStatus.Ready &&
+                        e.Material.IsPublished && !e.Material.Lesson.IsArchived &&
+                        ((e.Material.Lesson.GroupId != null && groupIds.Contains(e.Material.Lesson.GroupId.Value)) ||
+                         (e.Material.Lesson.GroupId == null && workspaceIds.Contains(e.WorkspaceId))))
+            .Select(e => new
+            {
+                e.Id, e.WorkspaceId, e.Material.Title, GroupId = e.Material.Lesson.GroupId
+            })
+            .ToListAsync();
+
+        var ebookIds = ebooks.Select(e => e.Id).ToList();
+        var tries = await context.EbookAttempts
+            .AsNoTracking()
+            .Where(t => ebookIds.Contains(t.EbookId) && studentIds.Contains(t.StudentId) && t.AssignmentId == null)
+            .Select(t => new
+            {
+                t.EbookId, t.Status, t.SubmittedAtUtc, t.Score, t.MaxScore,
+                Started = t.Answers.Any(a => a.Text != null && a.Text != "")
+            })
+            .ToListAsync();
+
+        var exercises = new List<StudentExerciseItem>();
+
+        foreach (var e in ebooks)
+        {
+            var group = GroupFor(e.WorkspaceId, e.GroupId);
+            var mine = tries.Where(t => t.EbookId == e.Id).ToList();
+            var submitted = mine.Where(t => t.Status != Models.EbookAttemptStatus.InProgress).ToList();
+            var best = submitted
+                .Where(t => t.Status == Models.EbookAttemptStatus.Graded && t.MaxScore > 0)
+                .OrderByDescending(t => t.Score / t.MaxScore)
+                .FirstOrDefault();
+
+            exercises.Add(new StudentExerciseItem
+            {
+                EbookId = e.Id,
+                GroupId = group.GroupId,
+                GroupName = group.GroupName,
+                IsLocked = group.IsLocked,
+                Title = e.Title,
+                Status = submitted.Count > 0 ? StudentExerciseStatus.Done
+                    : mine.Any(t => t.Started) ? StudentExerciseStatus.InProgress
+                    : StudentExerciseStatus.NotStarted,
+                TriesDone = submitted.Count,
+                DoneAtUtc = submitted.Count == 0 ? null : Utc(submitted.Max(t => t.SubmittedAtUtc ?? DateTime.UtcNow)),
+                Score = best?.Score,
+                MaxScore = best?.MaxScore
+            });
+        }
+
         // ----------------------------------------------------------- summary
         foreach (var group in groups.Values)
         {
@@ -353,8 +410,45 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             group.Grades = group.Grades.OrderByDescending(g => g.DateUtc).ToList();
         }
 
+        // ------------------------------------------------------- performance
+        var attendanceRows = await (
+            from r in context.AttendanceRecords.AsNoTracking()
+            join session in context.ClassSessions.AsNoTracking() on r.SessionId equals session.Id
+            where studentIds.Contains(r.StudentId) && session.Status != Models.SessionStatus.Cancelled
+            group r by r.Status into g
+            select new { Status = g.Key, Count = g.Count() }).ToListAsync();
+
+        var attended = attendanceRows
+            .Where(r => r.Status is AttendanceStatus.Present or AttendanceStatus.Late)
+            .Sum(r => r.Count);
+        var counted = attended + attendanceRows
+            .Where(r => r.Status == AttendanceStatus.Absent)
+            .Sum(r => r.Count);
+
+        var quizMarks = quizItems
+            .Where(q => q.Status == StudentWorkStatus.Graded && q.Percent is not null)
+            .Select(q => q.Percent!.Value)
+            .Concat(quizItems.Where(q => q.Status == StudentWorkStatus.Missed).Select(_ => 0m))
+            .ToList();
+
+        var homeworkMarks = homework
+            .Where(h => h.Status == StudentWorkStatus.Graded && h.Score is not null && h.MaxScore > 0)
+            .Select(h => h.Score!.Value * 100m / h.MaxScore)
+            .Concat(homework.Where(h => h.Status == StudentWorkStatus.Missed).Select(_ => 0m))
+            .ToList();
+
+        var exerciseMarks = exercises
+            .Where(x => x.Score is not null && x.MaxScore > 0)
+            .Select(x => x.Score!.Value * 100m / x.MaxScore!.Value)
+            .ToList();
+
+        var performance = PerformanceCalc.Build(
+            counted == 0 ? null : attended * 100m / counted,
+            quizMarks, homeworkMarks, exerciseMarks);
+
         return new StudentProgressResponse
         {
+            Performance = performance,
             ServerNowUtc = now,
             Groups = groups.Values
                 .OrderBy(g => g.GroupId == 0)
@@ -369,6 +463,17 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                 .OrderBy(q => Rank(q.Status))
                 .ThenBy(q => q.Status is StudentWorkStatus.Upcoming or StudentWorkStatus.Open or StudentWorkStatus.InProgress
                     ? q.AvailableUntilUtc.Ticks : -q.AvailableUntilUtc.Ticks)
+                .ToList(),
+            // To do first (started ones before new ones), then the finished.
+            Exercises = exercises
+                .OrderBy(x => x.Status switch
+                {
+                    StudentExerciseStatus.InProgress => 0,
+                    StudentExerciseStatus.NotStarted => 1,
+                    _ => 2
+                })
+                .ThenBy(x => x.GroupName)
+                .ThenBy(x => x.Title)
                 .ToList()
         };
     }

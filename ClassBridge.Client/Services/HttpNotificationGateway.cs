@@ -45,6 +45,16 @@ public sealed class HttpNotificationGateway : INotificationGateway
         await EnsureSuccessAsync(response);
     }
 
+    public async Task DeleteAsync(int id)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"api/notifications/{id}");
+
+        request.Headers.Add("X-CSRF-TOKEN", await GetAntiforgeryTokenAsync());
+
+        using var response = await _httpClient.SendAsync(request);
+        await EnsureSuccessAsync(response);
+    }
+
     public async Task<int> MarkAllAsReadAsync()
     {
         using var response = await PostAsync("api/notifications/read-all");

@@ -818,6 +818,57 @@ public class AttendanceService
                         session.WorkspaceId, recipient, "Low attendance", message);
                 }
             }
+
+            // The fourth absence in a group: the student and the parent hear
+            // that it is now more than three.
+            var absentNow = notify
+                .Where(n => n.Status == AttendanceStatus.Absent)
+                .Select(n => n.StudentId)
+                .Distinct()
+                .ToList();
+
+            if (absentNow.Count > 0)
+            {
+                var absences = await (
+                    from r in context.AttendanceRecords.AsNoTracking()
+                    join s in context.ClassSessions.AsNoTracking()
+                        on r.SessionId equals s.Id
+                    where r.WorkspaceId == session.WorkspaceId &&
+                          s.GroupId == session.GroupId &&
+                          s.Status != SessionStatus.Cancelled &&
+                          r.Status == AttendanceStatus.Absent &&
+                          absentNow.Contains(r.StudentId)
+                    group r by r.StudentId into g
+                    select new { StudentId = g.Key, Count = g.Count() })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var row in absences.Where(a => a.Count == AttendanceLimits.AbsenceWarningAfter + 1))
+                {
+                    var student = students.First(s => s.Id == row.StudentId);
+
+                    if (student.UserId is null)
+                    {
+                        continue;
+                    }
+
+                    var warning =
+                        $"{student.FullName} has now been absent {row.Count} times, " +
+                        $"more than {AttendanceLimits.AbsenceWarningAfter}.";
+
+                    var warned = new List<string> { student.UserId };
+
+                    if (parents.TryGetValue(student.UserId, out var parent))
+                    {
+                        warned.Add(parent);
+                    }
+
+                    foreach (var recipient in warned)
+                    {
+                        await NotifyAsync(
+                            session.WorkspaceId, recipient, "Absent more than 3 times", warning);
+                    }
+                }
+            }
         }
         catch (Exception exception)
         {

@@ -1,0 +1,981 @@
+@page "/ebooks/{EbookId:int}/edit"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using ClassBridge.Client.Components.Shared
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+@implements IAsyncDisposable
+
+@inject IEbookGateway Ebooks
+@inject IJSRuntime JS
+
+<PageTitle>Interactive ebook - ClassBridge</PageTitle>
+
+<h1>Interactive ebook</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_view is null)
+{
+    <div class="alert alert-warning" role="alert">@(_loadError ?? "Ebook not found.")</div>
+}
+else
+{
+    <p class="text-muted">
+        <span data-no-tr>@_view.Title</span>
+        <span class="ms-2"><a href="/lessons/@_view.LessonId/materials">Back to materials</a></span>
+    </p>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+
+    @if (_view.Status == "Processing")
+    {
+        <BridgeLoader Text="Working on your file" />
+        <p class="text-center text-muted">
+            Converting the PDF into pages and looking for the places to write. This usually takes under a minute.
+        </p>
+    }
+    else if (_view.Status == "Failed")
+    {
+        <div class="alert alert-danger" role="alert">
+            <span data-no-tr>@_view.Error</span>
+            <div class="mt-2">
+                <button type="button" class="cb-button" @onclick="ReconvertAsync">Try again</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <section class="eb-bar" aria-label="Ebook settings">
+            <span class="cb-status @(_view.IsPublished ? "is-success" : null)">
+                @(_view.IsPublished ? "Published" : "Draft")
+            </span>
+
+            <span class="eb-bar-note">
+                <span data-no-tr>@FieldCount</span> answer spaces ·
+                <span data-no-tr>@_view.TotalPoints.ToString("0.##", CultureInfo.InvariantCulture)</span> points
+                @if (_view.TotalPoints == 0)
+                {
+                    <span>· Practice only: add answers to mark it.</span>
+                }
+            </span>
+
+            <div class="eb-bar-actions">
+                <button type="button" class="cb-button @(_view.IsPublished ? "is-secondary" : null)"
+                        disabled="@_busy" @onclick="TogglePublishedAsync">
+                    @(_view.IsPublished ? "Unpublish" : "Publish to students")
+                </button>
+
+                @if (_confirmAction == "reconvert")
+                {
+                    <span class="eb-ask">Find the answer spaces again? Your edits are lost.</span>
+                    <button type="button" class="cb-button is-danger" @onclick="ReconvertAsync">Yes</button>
+                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmAction = null">No</button>
+                }
+                else if (_confirmAction == "delete")
+                {
+                    <span class="eb-ask">Delete the interactive version and all answers?</span>
+                    <button type="button" class="cb-button is-danger" @onclick="DeleteAsync">Yes, delete</button>
+                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmAction = null">No</button>
+                }
+                else
+                {
+                    <button type="button" class="cb-button is-secondary" disabled="@(_view.AttemptCount > 0)"
+                            @onclick='() => _confirmAction = "reconvert"'>Detect again</button>
+                    <button type="button" class="cb-button is-danger"
+                            @onclick='() => _confirmAction = "delete"'>Delete</button>
+                }
+            </div>
+        </section>
+
+        <section class="eb-tools" aria-label="Tools">
+            <span class="eb-tools-label">Add an answer space:</span>
+            @Tool("select", "Select and move")
+            @Tool("Blank", "Short blank")
+            @Tool("Written", "Written answer")
+            @Tool("Choice", "Choice option")
+            <small class="eb-tools-hint">
+                Pick a tool, then click or drag on the page. Drag a space to move it, or drag its corner to resize.
+            </small>
+        </section>
+
+        <div class="eb-layout">
+            <div class="eb-pages @(_tool != "select" ? "is-drawing" : null)" @ref="_pagesRef">
+                @foreach (var leaf in _view.Pages)
+                {
+                    <div class="eb-page-wrap" @key="leaf.PageNumber">
+                        <div class="eb-page-no">
+                            Page <span data-no-tr>@leaf.PageNumber</span>
+                            @if (!leaf.HasText)
+                            {
+                                <span class="eb-scan">No text found: add the answer spaces yourself.</span>
+                            }
+                        </div>
+
+                        <div class="eb-page" data-page="@leaf.PageNumber"
+                             style="aspect-ratio: @leaf.WidthPx / @leaf.HeightPx">
+                            <img src="/api/ebooks/@_view.Id/pages/@leaf.PageNumber/image"
+                                 alt="Page @leaf.PageNumber" draggable="false" loading="lazy" />
+
+                            @foreach (var field in leaf.Fields)
+                            {
+                                <div class="eb-f eb-k-@field.Type.ToString().ToLowerInvariant() @(field.Id == _selectedId ? "is-selected" : null) @(IsKeyed(field) ? "has-key" : null) @(field.Type == EbookFieldType.Written && field.AllowUpload ? "is-upload" : null)"
+                                     data-id="@field.Id"
+                                     style="@Style(field)"
+                                     @key="field.Id">
+                                    @if (field.Type == EbookFieldType.Choice)
+                                    {
+                                        <span class="eb-f-label" data-no-tr>@field.Label</span>
+                                    }
+                                    @if (field.Type == EbookFieldType.Written && field.AllowUpload)
+                                    {
+                                        <svg class="eb-f-img" viewBox="0 0 24 24" aria-label="Photo or PDF upload" role="img">
+                                            <rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                                            <circle cx="8.5" cy="9.5" r="1.8" fill="currentColor" />
+                                            <path d="M4 18l5.5-5.5 3.5 3.5 2.5-2.5L20 17.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+                                        </svg>
+                                    }
+                                    @if (field.Id == _selectedId)
+                                    {
+                                        <span class="eb-h" aria-hidden="true"></span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="eb-side">
+            <aside class="eb-panel" aria-label="Selected answer space">
+                @if (_edit is null)
+                {
+                    <p class="text-muted mb-0">Select an answer space on the page to set its answer and points.</p>
+                }
+                else
+                {
+                    <h2 class="h6">Answer space</h2>
+
+                    <label class="form-label" for="eb-type">Type</label>
+                    <select id="eb-type" class="form-select" @bind="_edit.Type">
+                        <option value="@EbookFieldType.Blank">Short blank</option>
+                        <option value="@EbookFieldType.Written">Written answer</option>
+                        <option value="@EbookFieldType.Choice">Choice option</option>
+                    </select>
+
+                    @if (_edit.Type == EbookFieldType.Choice)
+                    {
+                        <label class="form-label mt-2" for="eb-label">Option letter</label>
+                        <input id="eb-label" class="form-control" maxlength="5" @bind="_edit.Label" />
+
+                        <label class="form-label mt-2" for="eb-group">Question group</label>
+                        <input id="eb-group" class="form-control" maxlength="50" @bind="_edit.GroupKey" />
+                        <small class="text-muted">Options with the same group are one question.</small>
+
+                        <div class="form-check mt-2">
+                            <input id="eb-correct" type="checkbox" class="form-check-input"
+                                   checked="@(_edit.AnswerKey == "1")"
+                                   @onchange='e => _edit.AnswerKey = (bool)e.Value! ? "1" : null' />
+                            <label class="form-check-label" for="eb-correct">This is the correct option</label>
+                        </div>
+                    }
+                    else
+                    {
+                        @if (_edit.Type == EbookFieldType.Blank)
+                        {
+                            <label class="form-label mt-2" for="eb-key">Correct answers</label>
+                            <input id="eb-key" class="form-control" maxlength="500" @bind="_keyText" />
+                            <small class="text-muted">Separate accepted answers with |. Small spelling mistakes are accepted.</small>
+                        }
+                        else
+                        {
+                            <label class="form-label mt-2" for="eb-question">Question</label>
+                            <textarea id="eb-question" class="form-control" rows="2" maxlength="500" dir="auto"
+                                      @bind="_edit.QuestionText"></textarea>
+                            <small class="text-muted d-block">Shown to you when marking. Read from the PDF; correct it if needed.</small>
+
+                            <label class="form-label mt-2" for="eb-key">Model answer</label>
+                            <textarea id="eb-key" class="form-control" rows="3" maxlength="500" @bind="_keyText"></textarea>
+                        }
+
+                        @if (_edit.Type == EbookFieldType.Written)
+                        {
+                            <div class="form-check mt-2">
+                                <input id="eb-upload" type="checkbox" class="form-check-input"
+                                       checked="@_edit.AllowUpload"
+                                       @onchange="e => _edit.AllowUpload = (bool)e.Value!" />
+                                <label class="form-check-label" for="eb-upload">Students can upload a photo or PDF of their working</label>
+                            </div>
+                            <small class="text-muted d-block">
+                                For long problems in physics, maths or chemistry. The AI chose this when the
+                                ebook was converted; change it if you disagree. You mark uploaded answers yourself.
+                            </small>
+                        }
+
+                        <fieldset class="mt-2">
+                            <legend class="form-label fs-6 mb-1">Words or sentences the answer must include</legend>
+                            <small class="text-muted d-block mb-1">
+                                Each one found in the answer earns an equal share of the points.
+                                Small spelling mistakes are accepted, and a longer sentence only has
+                                to be close. Put a word in quotes, like "alkane", when it must be
+                                spelled exactly.
+                                @(_edit.Type == EbookFieldType.Written
+                                    ? "Without includes, you mark written answers yourself."
+                                    : "Leave everything empty for practice only.")
+                            </small>
+
+                            @for (var i = 0; i < _terms.Count; i++)
+                            {
+                                var index = i;
+
+                                <div class="input-group input-group-sm mb-1" @key="_terms[index]">
+                                    <input class="form-control" maxlength="200" aria-label="Include"
+                                           value="@_terms[index].Text"
+                                           @onchange="e => _terms[index].Text = e.Value?.ToString() ?? string.Empty" />
+                                    <button type="button" class="cb-button is-danger"
+                                            @onclick="() => _terms.RemoveAt(index)">Remove</button>
+                                </div>
+                            }
+
+                            <button type="button" class="cb-button" @onclick="() => _terms.Add(new IncludeTerm())">
+                                Add an include
+                            </button>
+                        </fieldset>
+                    }
+
+                    <label class="form-label mt-2" for="eb-points">Points</label>
+                    <input id="eb-points" type="number" min="0" max="1000" step="0.5" class="form-control"
+                           @bind="_edit.Points" />
+
+                    <div class="d-flex gap-2 mt-3">
+                        <button type="button" class="cb-button" disabled="@_busy" @onclick="SaveEditAsync">Save</button>
+                        <button type="button" class="cb-button is-danger" disabled="@_busy" @onclick="DeleteFieldAsync">Delete</button>
+                    </div>
+                }
+            </aside>
+
+        @if (_view.Status == "Ready" && _view.Pages.Count > 0)
+        {
+            <section class="eb-panel eb-hw" aria-labelledby="eb-hw">
+                <h2 id="eb-hw" class="h6">Give pages as homework</h2>
+
+                @if (!_view.IsPublished)
+                {
+                    <p class="text-muted">Publish the ebook first, so students can open it.</p>
+                }
+                else
+                {
+                    <p class="text-muted">
+                        Choose the pages. Students fill in only those pages, and their mark goes to the gradebook.
+                    </p>
+
+                    <details class="eb-dd mb-2">
+                        <summary class="form-select">
+                            @if (_hwPages.Count == 0)
+                            {
+                                <span>Choose pages</span>
+                            }
+                            else
+                            {
+                                <span data-no-tr>@EbookPageList.Format(_hwPages)</span>
+                            }
+                        </summary>
+                        <div class="eb-dd-list">
+                            <div class="d-flex gap-2 mb-1">
+                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                        @onclick="() => _hwPages = _view.Pages.Select(p => p.PageNumber).ToHashSet()">All pages</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                        @onclick="() => _hwPages = []">Clear</button>
+                            </div>
+                            @foreach (var leaf in _view.Pages)
+                            {
+                                var number = leaf.PageNumber;
+
+                                <label class="eb-dd-item" @key="number">
+                                    <input type="checkbox" checked="@_hwPages.Contains(number)"
+                                           @onchange="e => TogglePage(number, (bool)e.Value!)" />
+                                    <span>Page <span data-no-tr>@number</span></span>
+                                </label>
+                            }
+                        </div>
+                    </details>
+
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label" for="eb-hw-title">Title (optional)</label>
+                            <input id="eb-hw-title" class="form-control" maxlength="150" @bind="_hwTitle" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="eb-hw-due">Due</label>
+                            <InputDate id="eb-hw-due" class="form-control" Type="InputDateType.DateTimeLocal"
+                                       @bind-Value="_hwDueLocal" />
+                            <div class="form-text">Times are in your local time (Cairo).</div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="cb-button mt-3" disabled="@(_busy || _hwPages.Count == 0)"
+                            @onclick="CreateHomeworkAsync">Create homework</button>
+
+                    @if (_hwMessage is not null)
+                    {
+                        <p class="mt-2" role="status">
+                            <span>@_hwMessage</span>
+                            @if (_hwAssignmentId is { } assignmentId)
+                            {
+                                <a href="/assignments/@assignmentId">Open the homework</a>
+                            }
+                        </p>
+                    }
+                }
+            </section>
+        }
+            </div>
+        </div>
+
+        <section class="mt-4" aria-labelledby="eb-att">
+            <h2 id="eb-att" class="h5">Student answers</h2>
+
+            @if (_attempts.Count == 0)
+            {
+                <p class="text-muted">No student has submitted this ebook yet.</p>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    @if (_recheck == "all")
+                    {
+                        <span class="eb-ask">Mark every submitted answer again? Marks you gave by hand are replaced.</span>
+                        <button type="button" class="cb-button" disabled="@_busy" @onclick="() => RecheckAsync(null)">Yes, recheck all</button>
+                        <button type="button" class="cb-button is-secondary" disabled="@_busy" @onclick="() => _recheck = null">No</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="cb-button is-secondary" disabled="@_busy"
+                                @onclick='() => _recheck = "all"'>Recheck all answers</button>
+                    }
+
+                    @if (_recheckMessage is not null)
+                    {
+                        <span class="text-muted" role="status">@_recheckMessage</span>
+                    }
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Try</th>
+                                <th>Status</th>
+                                <th>Score</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _attempts)
+                            {
+                                <tr @key="row.AttemptId">
+                                    <td data-no-tr>@row.StudentName</td>
+                                    <td data-no-tr>@row.AttemptNumber</td>
+                                    <td>@(row.Status == "AwaitingMarking" ? "Needs marking" : row.Status == "Graded" ? "Marked" : row.Status)</td>
+                                    <td data-no-tr>@(row.MaxScore > 0 ? $"{row.Score:0.##} / {row.MaxScore:0.##}" : "-")</td>
+                                    <td class="text-nowrap">
+                                        <a href="/ebooks/attempts/@row.AttemptId/mark" class="btn btn-sm btn-outline-primary">Open</a>
+                                        @if (row.Status != "InProgress")
+                                        {
+                                            @if (_recheck == row.AttemptId.ToString())
+                                            {
+                                                <button type="button" class="btn btn-sm btn-primary" disabled="@_busy"
+                                                        @onclick="() => RecheckAsync(row.AttemptId)">Replace marks</button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                                                        @onclick="() => _recheck = null">No</button>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy"
+                                                        @onclick="() => _recheck = row.AttemptId.ToString()">Recheck</button>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public int EbookId { get; set; }
+
+    private EbookEditorView? _view;
+    private List<EbookAttemptRow> _attempts = [];
+    private string? _loadError;
+    private string? _error;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _confirmAction;
+
+    // "all", or the id of the attempt waiting for "Replace marks".
+    private string? _recheck;
+    private string? _recheckMessage;
+
+    // Giving pages as homework.
+    private HashSet<int> _hwPages = [];
+    private string? _hwTitle;
+    private DateTime _hwDueLocal = WorkspaceTime.ToLocal(DateTime.UtcNow).Date.AddDays(7).AddHours(23);
+    private string? _hwMessage;
+    private int? _hwAssignmentId;
+
+    private void TogglePage(int number, bool on)
+    {
+        if (on)
+        {
+            _hwPages.Add(number);
+        }
+        else
+        {
+            _hwPages.Remove(number);
+        }
+    }
+
+    private async Task CreateHomeworkAsync()
+    {
+        _busy = true;
+        _hwMessage = null;
+        _hwAssignmentId = null;
+
+        try
+        {
+            _hwAssignmentId = await Ebooks.CreateHomeworkAsync(EbookId, new EbookHomeworkRequest
+            {
+                Title = _hwTitle,
+                Pages = _hwPages.OrderBy(page => page).ToList(),
+                DueAtUtc = WorkspaceTime.ToUtc(_hwDueLocal)
+            });
+
+            _hwMessage = "Homework created. Students are notified.";
+            _hwPages = [];
+            _hwTitle = null;
+        }
+        catch (Exception exception)
+        {
+            _hwMessage = Describe(exception, "Unable to create the homework.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RecheckAsync(int? attemptId)
+    {
+        _busy = true;
+        _error = null;
+        _recheckMessage = null;
+        _recheck = null;
+
+        try
+        {
+            await Ebooks.RecheckAsync(EbookId, attemptId);
+            _attempts = await Ebooks.GetAttemptsAsync(EbookId);
+            _recheckMessage = "Answers rechecked.";
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to recheck the answers.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string _tool = "select";
+    private int? _selectedId;
+    private EbookFieldSave? _edit;
+
+    private ElementReference _pagesRef;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<EbookEditor>? _self;
+    private bool _jsReady;
+    private Timer? _poll;
+
+    private int FieldCount => _view?.Pages.Sum(page => page.Fields.Count) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+        _loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            _view = await Ebooks.GetEditorAsync(EbookId);
+
+            if (_view is { Status: "Ready" })
+            {
+                _attempts = await Ebooks.GetAttemptsAsync(EbookId);
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _view = null;
+            _loadError = "Only the teacher, or an assistant of its group, can open this.";
+        }
+        catch (Exception)
+        {
+            _view = null;
+            _loadError = "Unable to load the ebook. Please try again.";
+        }
+
+        UpdatePolling();
+    }
+
+    // While the PDF is being converted, look again every few seconds.
+    private void UpdatePolling()
+    {
+        if (_view is { Status: "Processing" })
+        {
+            _poll ??= new Timer(async _ =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    await ReloadAsync();
+                    StateHasChanged();
+                });
+            }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+        }
+        else if (_poll is not null)
+        {
+            _poll.Dispose();
+            _poll = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var ready = _view is { Status: "Ready" };
+
+        if (ready && !_jsReady)
+        {
+            _jsReady = true;
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cb-ebook.js");
+            _self ??= DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("init", _pagesRef, _self);
+            await _module.InvokeVoidAsync("setTool", _tool);
+        }
+        else if (!ready)
+        {
+            _jsReady = false;
+        }
+    }
+
+    private RenderFragment Tool(string tool, string text) =>
+        @<button type="button" class="eb-tool @(_tool == tool ? "is-active" : null)"
+                 aria-pressed="@(_tool == tool ? "true" : "false")" @onclick="() => SetToolAsync(tool)">@text</button>;
+
+    private async Task SetToolAsync(string tool)
+    {
+        _tool = tool;
+
+        if (_module is not null)
+        {
+            await _module.InvokeVoidAsync("setTool", tool);
+        }
+    }
+
+    private static string Pct(double value) =>
+        (value * 100).ToString("0.###", CultureInfo.InvariantCulture) + "%";
+
+    private static string Style(EbookFieldView field) =>
+        $"left:{Pct(field.X)};top:{Pct(field.Y)};width:{Pct(field.Width)};height:{Pct(field.Height)}";
+
+    private static bool IsKeyed(EbookFieldView field) =>
+        !string.IsNullOrWhiteSpace(field.AnswerKey);
+
+    private EbookFieldView? Find(int id) =>
+        _view?.Pages.SelectMany(page => page.Fields).FirstOrDefault(field => field.Id == id);
+
+    private EbookPageView? PageOf(int fieldId) =>
+        _view?.Pages.FirstOrDefault(page => page.Fields.Any(field => field.Id == fieldId));
+
+    // ---------------------------------------------------------------
+    // Called from the browser (js/cb-ebook.js)
+    // ---------------------------------------------------------------
+
+    [JSInvokable]
+    public Task OnSelect(int id) => InvokeAsync(() =>
+    {
+        Select(id);
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task OnFieldChanged(int id, double x, double y, double width, double height) =>
+        InvokeAsync(async () =>
+        {
+            var field = Find(id);
+            var page = PageOf(id);
+
+            if (field is null || page is null)
+            {
+                return;
+            }
+
+            field.X = x;
+            field.Y = y;
+            field.Width = width;
+            field.Height = height;
+
+            await SaveAsync(page.PageNumber, field);
+            Select(id);
+            StateHasChanged();
+        });
+
+    [JSInvokable]
+    public Task OnDrawn(int pageNumber, double x, double y, double width, double height) =>
+        InvokeAsync(async () =>
+        {
+            var page = _view?.Pages.FirstOrDefault(item => item.PageNumber == pageNumber);
+
+            if (page is null || !Enum.TryParse<EbookFieldType>(_tool, out var type))
+            {
+                return;
+            }
+
+            var aspect = page.HeightPx / (double)Math.Max(page.WidthPx, 1);
+
+            // A click makes the usual size; a drag keeps what was drawn.
+            var (defaultW, defaultH) = type switch
+            {
+                EbookFieldType.Written => (0.7, 0.1),
+                EbookFieldType.Choice => (0.024 * aspect, 0.024),
+                _ => (0.16, 0.028)
+            };
+
+            if (width < 0.01 || height < 0.008)
+            {
+                width = defaultW;
+                height = defaultH;
+                x -= width / 2;
+                y -= height / 2;
+            }
+
+            var save = new EbookFieldSave
+            {
+                PageNumber = pageNumber,
+                Type = type,
+                X = Math.Clamp(x, 0, 1 - width),
+                Y = Math.Clamp(y, 0, 1 - height),
+                Width = width,
+                Height = height,
+                Points = 1
+            };
+
+            if (type == EbookFieldType.Choice)
+            {
+                // Carry on the last question of this page: a, then b, then c.
+                var last = page.Fields.LastOrDefault(field =>
+                    field.Type == EbookFieldType.Choice);
+
+                save.GroupKey = last?.GroupKey ?? $"p{pageNumber}g1";
+                save.Label = NextLetter(last?.Label);
+            }
+
+            _error = null;
+
+            try
+            {
+                var id = await Ebooks.SaveFieldAsync(EbookId, save);
+                await ReloadAsync();
+                Select(id);
+            }
+            catch (Exception exception)
+            {
+                _error = Describe(exception, "Unable to add the answer space.");
+            }
+
+            StateHasChanged();
+        });
+
+    private static string NextLetter(string? letter)
+    {
+        if (letter is { Length: 1 } && (letter[0] is >= 'a' and < 'z' || letter[0] is >= 'A' and < 'Z'))
+        {
+            return ((char)(letter[0] + 1)).ToString();
+        }
+
+        return "a";
+    }
+
+    // ---------------------------------------------------------------
+    // Saving
+    // ---------------------------------------------------------------
+
+    private void Select(int id)
+    {
+        _selectedId = id;
+        var field = Find(id);
+        var page = PageOf(id);
+
+        _edit = field is null || page is null
+            ? null
+            : new EbookFieldSave
+            {
+                Id = field.Id,
+                PageNumber = page.PageNumber,
+                Type = field.Type,
+                X = field.X,
+                Y = field.Y,
+                Width = field.Width,
+                Height = field.Height,
+                Label = field.Label,
+                GroupKey = field.GroupKey,
+                AnswerKey = field.AnswerKey,
+                Points = field.Points,
+                AllowUpload = field.AllowUpload,
+                QuestionText = field.QuestionText
+            };
+
+        // A choice option's key is only "1" (the correct option).
+        var (text, terms) = IncludeLines.Split(
+            field?.Type == EbookFieldType.Choice ? null : field?.AnswerKey);
+        _keyText = text;
+        _terms = terms.Select(term => new IncludeTerm { Text = term }).ToList();
+    }
+
+    // The accepted answers or model answer, and its include words, which
+    // are saved as "include:" lines of the answer key.
+    private string? _keyText;
+    private List<IncludeTerm> _terms = [];
+
+    private sealed class IncludeTerm
+    {
+        public string Text { get; set; } = string.Empty;
+    }
+
+    private async Task SaveAsync(int pageNumber, EbookFieldView field)
+    {
+        _error = null;
+
+        try
+        {
+            await Ebooks.SaveFieldAsync(EbookId, new EbookFieldSave
+            {
+                Id = field.Id,
+                PageNumber = pageNumber,
+                Type = field.Type,
+                X = field.X,
+                Y = field.Y,
+                Width = field.Width,
+                Height = field.Height,
+                Label = field.Label,
+                GroupKey = field.GroupKey,
+                AnswerKey = field.AnswerKey,
+                Points = field.Points,
+                AllowUpload = field.AllowUpload,
+                QuestionText = field.QuestionText
+            });
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to save the answer space.");
+        }
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_edit is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        if (_edit.Type != EbookFieldType.Choice)
+        {
+            _edit.AnswerKey = IncludeLines.Join(_keyText, _terms.Select(term => term.Text));
+        }
+
+        try
+        {
+            var id = await Ebooks.SaveFieldAsync(EbookId, _edit);
+
+            // Only one option of a question can be the correct one.
+            if (_edit.Type == EbookFieldType.Choice && _edit.AnswerKey == "1")
+            {
+                var others = _view!.Pages
+                    .First(page => page.PageNumber == _edit.PageNumber)
+                    .Fields
+                    .Where(field => field.Id != id &&
+                                    field.Type == EbookFieldType.Choice &&
+                                    field.GroupKey == _edit.GroupKey &&
+                                    field.AnswerKey == "1")
+                    .ToList();
+
+                foreach (var other in others)
+                {
+                    other.AnswerKey = null;
+                    await SaveAsync(_edit.PageNumber, other);
+                }
+            }
+
+            await ReloadAsync();
+            Select(id);
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to save the answer space.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteFieldAsync()
+    {
+        if (_edit is null)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            await Ebooks.DeleteFieldAsync(EbookId, _edit.Id);
+            _edit = null;
+            _selectedId = null;
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to delete the answer space.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TogglePublishedAsync()
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Ebooks.SetPublishedAsync(EbookId, !_view.IsPublished);
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to change publishing.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReconvertAsync()
+    {
+        _busy = true;
+        _error = null;
+        _confirmAction = null;
+
+        try
+        {
+            await Ebooks.ReprocessAsync(EbookId);
+            _edit = null;
+            _selectedId = null;
+            _jsReady = false;
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to convert the PDF again.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            await Ebooks.DeleteAsync(EbookId);
+            _view = null;
+            _loadError = "The interactive version was deleted.";
+            UpdatePolling();
+        }
+        catch (Exception exception)
+        {
+            _error = Describe(exception, "Unable to delete the interactive version.");
+        }
+        finally
+        {
+            _busy = false;
+            _confirmAction = null;
+        }
+    }
+
+    private static string Describe(Exception exception, string fallback) =>
+        exception switch
+        {
+            ValidationException => exception.Message,
+            UnauthorizedAccessException =>
+                "Only the teacher, or an assistant of its group, can open this.",
+            _ => fallback + " Please try again."
+        };
+
+    public async ValueTask DisposeAsync()
+    {
+        _poll?.Dispose();
+
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("dispose");
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone.
+        }
+
+        _self?.Dispose();
+    }
+}

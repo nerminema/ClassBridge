@@ -325,7 +325,11 @@ public sealed class LessonService
                     Title = material.Title,
                     FileName = material.FileName,
                     SizeBytes = material.SizeBytes,
-                    IsPublished = material.IsPublished
+                    IsPublished = material.IsPublished,
+                    Qualities = material.Variants
+                        .OrderByDescending(variant => variant.Height)
+                        .Select(variant => variant.Label)
+                        .ToList()
                 })
                 .ToList()
         });

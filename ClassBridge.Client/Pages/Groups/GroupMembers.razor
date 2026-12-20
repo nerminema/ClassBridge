@@ -486,7 +486,7 @@ else
     private IEnumerable<string> Filters =>
         IsStaff
             ? ["all", "teacher", "assistant", "student", "banned"]
-            : ["all", "teacher", "assistant", "student"];
+            : ["all", "teacher", "assistant"];
 
     protected override async Task OnGroupLoadedAsync()
     {

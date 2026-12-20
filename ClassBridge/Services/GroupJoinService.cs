@@ -542,10 +542,17 @@ public sealed class GroupJoinService
         }
 
         // The platform fee is fixed now, so later changes don't rewrite it.
-        var feePercent = await context.PlatformSettings
+        var standardPercent = await context.PlatformSettings
             .Where(settings => settings.Id == 1)
             .Select(settings => (decimal?)settings.PlatformFeePercent)
             .FirstOrDefaultAsync() ?? PlatformFees.DefaultPercent;
+
+        var discountPercent = await context.Workspaces
+            .Where(workspace => workspace.Id == group.WorkspaceId)
+            .Select(workspace => workspace.PlatformFeeDiscountPercent)
+            .FirstOrDefaultAsync();
+
+        var feePercent = PlatformFees.EffectivePercent(standardPercent, discountPercent);
 
         var payment = new GroupPayment
         {

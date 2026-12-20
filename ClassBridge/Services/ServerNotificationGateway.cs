@@ -46,6 +46,14 @@ public sealed class ServerNotificationGateway : INotificationGateway
         }
     }
 
+    public async Task DeleteAsync(int id)
+    {
+        if (!await _notificationService.DeleteAsync(await GetUserAsync(), id))
+        {
+            throw new KeyNotFoundException("Notification not found.");
+        }
+    }
+
     public async Task<int> MarkAllAsReadAsync()
     {
         return await _notificationService.MarkAllAsReadAsync(

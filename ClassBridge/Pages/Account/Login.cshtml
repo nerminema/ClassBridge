@@ -17,7 +17,7 @@
     <a href="/account/login" aria-current="page">Sign in</a>
 </nav>
 
-<form class="view" method="post" asp-page="/Account/Login" asp-antiforgery="false" data-check>
+<form class="view" method="post" asp-page="/Account/Login" asp-antiforgery="false" data-check data-signin>
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="ReturnUrl" />
 

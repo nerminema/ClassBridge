@@ -10,7 +10,21 @@
 
 <PageTitle>Lesson details - ClassBridge</PageTitle>
 
-<h1>Lesson details</h1>
+<div class="ld-heading">
+    <h1>Lesson details</h1>
+
+    @if (_lesson is not null)
+    {
+        @if (_lesson.GroupId is { } groupId)
+        {
+            <a class="ld-group" href="@($"/groups/{groupId}/classroom")" data-no-tr>@(_lesson.GroupName ?? $"Group #{groupId}")</a>
+        }
+        else
+        {
+            <span class="ld-group is-none">No group</span>
+        }
+    }
+</div>
 
 @if (_loading)
 {
@@ -41,47 +55,25 @@ else if (_lesson is not null)
                 </p>
             }
 
-            <div class="text-muted mb-3">
-                @if (_lesson.GroupId is { } groupId)
-                {
-                    <a href="@($"/groups/{groupId}/classroom")">@(_lesson.GroupName ?? $"Group #{groupId}")</a>
-                }
-                else
-                {
-                    <span>No group</span>
-                }
-                @if (_lesson.SessionStartsAtUtc is { } startsAt)
-                {
-                    <span>
-                        - Session: @_lesson.SessionTitle
-                        (@WorkspaceTime.ToLocal(startsAt).ToString("dd MMM yyyy HH:mm"))
-                    </span>
-                }
-            </div>
-
-            @if (string.IsNullOrWhiteSpace(_lesson.Summary))
+            @if (_lesson.SessionStartsAtUtc is { } startsAt)
             {
-                <p class="text-muted">No summary.</p>
+                <p class="text-muted mb-2">
+                    Session: @_lesson.SessionTitle
+                    (@WorkspaceTime.ToLocal(startsAt).ToString("dd MMM yyyy HH:mm"))
+                </p>
             }
-            else
+
+            @if (!string.IsNullOrWhiteSpace(_lesson.Summary))
             {
                 <p style="white-space: pre-wrap">@_lesson.Summary</p>
             }
 
-            <div class="d-flex gap-2">
-                <a class="btn btn-outline-secondary" href="/lessons">
-                    Back
-                </a>
-            </div>
-        </div>
-    </div>
-
     @* The open file (the first video, to begin with) sits above the list. *@
     @if (_selected is not null)
     {
-        <div class="card mb-4">
-            <div class="card-header">@_selected.Title</div>
-            <div class="card-body p-0">
+        <div class="ld-viewer mb-3">
+            <div class="ld-viewer-title">@_selected.Title</div>
+            <div>
                 @switch (GetViewerKind(_selected.FileName))
                 {
                     case ViewerKind.Frame:
@@ -93,11 +85,26 @@ else if (_lesson is not null)
 
                     case ViewerKind.Video:
                         @* data-auto-ar (cb-video.js): the box takes the file's own resolution once it loads, like YouTube's player. *@
-                        <div class="ld-video" data-auto-ar>
+                        <div class="ld-video" data-auto-ar data-fs-target>
                             <video controls preload="metadata"
+                                   data-src-base="/api/materials/@_selected.Id/download?inline=true"
                                    src="/api/materials/@_selected.Id/download?inline=true">
                                 Your browser cannot play this video. Use Download instead.
                             </video>
+                            @if (_selected.Qualities.Count > 0)
+                            {
+                                <div class="cb-quality" data-quality-menu>
+                                    <button type="button" class="cb-qbtn" data-quality-toggle aria-label="Quality" title="Quality">&#x2699;</button>
+                                    <div class="cb-quality-list" data-quality-list role="menu" hidden>
+                                        <button type="button" class="cb-quality-opt is-active" data-quality="" role="menuitem">Auto</button>
+                                        @foreach (var quality in _selected.Qualities)
+                                        {
+                                            <button type="button" class="cb-quality-opt" data-quality="@quality" data-no-tr role="menuitem">@quality</button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            <button type="button" class="cb-fs" data-player-fs aria-label="Full screen" title="Full screen">&#x26F6;</button>
                         </div>
                         break;
 
@@ -118,7 +125,7 @@ else if (_lesson is not null)
         </div>
     }
 
-    <h2 class="h5">Materials (@_lesson.Materials.Count)</h2>
+    <h3 class="h6">Materials (@_lesson.Materials.Count)</h3>
 
     @if (_lesson.Materials.Count == 0)
     {
@@ -126,7 +133,7 @@ else if (_lesson is not null)
     }
     else
     {
-        <ul class="list-group mb-4">
+        <ul class="list-group mb-3">
             @foreach (var material in InOrder)
             {
                 <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
@@ -174,6 +181,12 @@ else if (_lesson is not null)
             }
         </ul>
     }
+
+            <a class="btn btn-outline-secondary" href="/lessons">
+                Back
+            </a>
+        </div>
+    </div>
 }
 
 @code {

@@ -63,6 +63,10 @@ transition:background-color var(--dur-ui) var(--ease-out),border-color var(--dur
 /* language and theme */
 .lang{font:500 14px/20px var(--latin);color:var(--text-muted);border:1px solid var(--line);background:var(--surface);border-radius:var(--r-pill);min-height:40px;padding:0 14px;cursor:pointer;white-space:nowrap;transition:border-color var(--dur-ui),color var(--dur-ui),transform var(--dur-press) var(--ease-out)}
 html[lang=en] .lang{font-family:var(--sans)}
+.support-link{display:inline-flex;align-items:center;font:500 14px/20px var(--latin);color:var(--text-muted);border:1px solid var(--line);background:var(--surface);border-radius:var(--r-pill);min-height:40px;padding:0 14px;white-space:nowrap;text-decoration:none;transition:border-color var(--dur-ui),color var(--dur-ui)}
+html[lang=en] .support-link{font-family:var(--sans)}
+@media (hover:hover){.support-link:hover{border-color:var(--border-strong);color:var(--ink)}}
+@media (max-width:640px){.support-link{padding:0 10px;font-size:13px}}
 .lang .when-ar,html[lang=ar] .lang .when-en{display:none}
 html[lang=ar] .lang .when-ar{display:inline}
 .lang:active,.theme-btn:active{transform:scale(.95)}
@@ -74,6 +78,17 @@ html[lang=ar] .lang .when-ar{display:inline}
 .theme-dark .theme-btn .i-sun{opacity:1;transform:none}
 @media (hover:hover){.theme-btn:hover{background:#134E4A;border-color:#134E4A;color:#FBBF24}.theme-btn:hover .i-moon{transform:rotate(-20deg)}.theme-dark .theme-btn:hover{background:#FBBF24;border-color:#FBBF24;color:#121212}.theme-dark .theme-btn:hover .i-sun{transform:rotate(45deg)}}
 @media (pointer:coarse){.lang{min-height:44px}.theme-btn{width:44px;height:44px}}
+/* "Stop motion" button (same rules as classbridge.css, for the signed-out pages). */
+.motion-btn{position:relative;flex:none;width:40px;height:40px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;overflow:hidden;transition:background-color .3s,color .3s,border-color .3s,transform .12s}
+.motion-btn svg{grid-area:1/1;width:20px;height:20px}
+.motion-btn .i-play{opacity:0}
+.no-motion .motion-btn .i-pause{opacity:0}
+.no-motion .motion-btn .i-play{opacity:1}
+.no-motion .motion-btn{background:var(--teal-soft);border-color:var(--teal)}
+.motion-btn:active{transform:scale(.94)}
+@media (hover:hover){.motion-btn:hover{background:#134E4A;border-color:#134E4A;color:#FBBF24}.theme-dark .motion-btn:hover{background:#FBBF24;border-color:#FBBF24;color:#121212}}
+@media (pointer:coarse){.motion-btn{width:44px;height:44px}}
+.no-motion *,.no-motion *::before,.no-motion *::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
 html.vt-theme::view-transition-old(root),html.vt-theme::view-transition-new(root){animation:none;mix-blend-mode:normal}
 html.vt-theme::view-transition-new(root){z-index:2}
 

@@ -62,6 +62,10 @@ public sealed class AdminUserDetails : AdminUserListItem
     public int PaidPayments { get; set; }
     public decimal PaidTotalEgp { get; set; }
 
+    // Set only when this user owns a workspace (a teacher).
+    public decimal? PlatformFeeDiscountPercent { get; set; }
+    public decimal StandardPlatformFeePercent { get; set; }
+
     public string? ParentUserId { get; set; }
     public string? ParentName { get; set; }
     public int LinkedChildren { get; set; }
@@ -84,6 +88,12 @@ public sealed class SetUserRoleRequest
 public sealed class SetAdminRequest
 {
     public bool IsAdmin { get; set; }
+}
+
+public sealed class SetPlatformFeeDiscountRequest
+{
+    [Range(0, 50, ErrorMessage = "Enter a discount between 0 and 50 percentage points.")]
+    public decimal? DiscountPercent { get; set; }
 }
 
 // -------------------------------------------------------------------- groups
@@ -335,6 +345,19 @@ public sealed class AdminPayoutsResponse
 {
     public List<AdminPayoutGroupItem> Groups { get; set; } = [];
     public List<AdminPayoutHistoryItem> History { get; set; } = [];
+
+    // Teachers who asked to withdraw what is waiting for them.
+    public List<AdminWithdrawalRequest> Withdrawals { get; set; } = [];
+}
+
+// A teacher's withdrawal request, with the full account to send the money to.
+public sealed class AdminWithdrawalRequest
+{
+    public string TeacherName { get; set; } = string.Empty;
+    public string? TeacherEmail { get; set; }
+    public decimal RequestedEgp { get; set; }
+    public DateTime RequestedAtUtc { get; set; }
+    public WithdrawalInfo? Withdrawal { get; set; }
 }
 
 public sealed class RecordPayoutRequest

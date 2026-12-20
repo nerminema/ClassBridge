@@ -1,12 +1,7 @@
+/* The base look (.cb-shield), watermark (.cb-mark) and cover (.cb-cover)
+   are shared with the view-only file viewer and styled globally in
+   classbridge.css. Only this video sizing is specific to this component. */
 .cb-shield {
-    position: relative;
-    overflow: hidden;
-    background: #000;
-    border-radius: var(--r-lg);
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
-
     /* Sized like YouTube's player: the box itself takes the file's own
        shape (set from JS once the resolution is known; 16:9 until then),
        scaled to fill the width available and capped by height so it never
@@ -24,90 +19,4 @@
     height: 100%;
     object-fit: contain;
     background: #000;
-}
-
-/* The student's code, tiled and slowly drifting so it cannot be cropped out. */
-.cb-mark {
-    position: absolute;
-    inset: -30%;
-    display: flex;
-    flex-wrap: wrap;
-    align-content: space-around;
-    justify-content: space-around;
-    gap: 12% 6%;
-    transform: rotate(-22deg);
-    pointer-events: none;
-    animation: cb-mark-drift 24s ease-in-out infinite alternate;
-}
-
-.cb-mark span {
-    color: #fff;
-    opacity: .3;
-    font: 700 clamp(14px, 2.4vw, 26px)/1 var(--sans, sans-serif);
-    letter-spacing: .06em;
-    white-space: nowrap;
-    text-shadow: 0 0 3px rgba(0, 0, 0, .85);
-}
-
-@keyframes cb-mark-drift {
-    from { transform: rotate(-22deg) translate3d(-4%, -3%, 0); }
-    to   { transform: rotate(-22deg) translate3d(4%, 3%, 0); }
-}
-
-/* Shown over the picture while the window is not in front. */
-.cb-cover {
-    position: absolute;
-    inset: 0;
-    display: none;
-    place-items: center;
-    background: #000;
-    color: #fff;
-    font-weight: 600;
-    pointer-events: none;
-}
-
-.cb-shield.is-covered .cb-cover {
-    display: grid;
-}
-
-/* The native full-screen button would leave the watermark behind, so the
-   player is made full screen instead. */
-.cb-fs {
-    position: absolute;
-    top: 8px;
-    inset-inline-end: 8px;
-    width: 36px;
-    height: 36px;
-    border: 0;
-    border-radius: 8px;
-    background: rgba(0, 0, 0, .55);
-    color: #fff;
-    font-size: 1.1rem;
-    line-height: 1;
-    cursor: pointer;
-}
-
-.cb-fs:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 2px;
-}
-
-.cb-shield:fullscreen {
-    border-radius: 0;
-    aspect-ratio: auto;
-    max-height: none;
-    width: 100%;
-    height: 100%;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .cb-mark {
-        animation: none;
-    }
-}
-
-@media print {
-    .cb-shield {
-        display: none !important;
-    }
 }

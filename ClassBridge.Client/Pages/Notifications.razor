@@ -1,6 +1,7 @@
 ﻿@page "/notifications"
 
 @using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
@@ -89,6 +90,8 @@ else if (_result is not null)
                 <div class="list-group-item @(item.IsRead ? "" : "list-group-item-primary")"
                      @key="item.Id">
                     <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <div class="d-flex gap-3 align-items-start">
+                        <NotificationIcon Item="item" />
                         <div>
                             <div class="mb-1">
                                 <span class="badge bg-secondary me-2">
@@ -108,6 +111,7 @@ else if (_result is not null)
                             <div class="small text-muted mt-1">
                                 @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")
                             </div>
+                        </div>
                         </div>
 
                         <div class="d-flex gap-2 align-items-start">
@@ -130,6 +134,14 @@ else if (_result is not null)
                                     Mark as read
                                 </button>
                             }
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger"
+                                    disabled="@_busy"
+                                    aria-label="Delete notification"
+                                    @onclick="() => DeleteAsync(item)">
+                                Delete
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -268,6 +280,33 @@ else if (_result is not null)
             _actionError = Describe(
                 exception,
                 "Unable to mark the notification as read.");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(NotificationItem item)
+    {
+        _actionError = null;
+        _busy = true;
+
+        try
+        {
+            await NotificationGateway.DeleteAsync(item.Id);
+            await LoadAsync(showLoading: false);
+        }
+        catch (KeyNotFoundException)
+        {
+            // Already gone (deleted in another tab): just refresh the list.
+            await LoadAsync(showLoading: false);
+        }
+        catch (Exception exception)
+        {
+            _actionError = Describe(
+                exception,
+                "Unable to delete the notification.");
         }
         finally
         {

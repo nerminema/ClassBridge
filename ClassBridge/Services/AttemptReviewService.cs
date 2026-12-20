@@ -115,6 +115,12 @@ public sealed class AttemptReviewService
             attempt.Score = total;
             attempt.Status = AttemptStatus.Graded;
             attempt.GradedAtUtc = now;
+
+            // The student sees the result as soon as the teacher finishes marking it.
+            if (attempt.Quiz.Marking == QuizMarking.Teacher)
+            {
+                attempt.PublishedAtUtc ??= now;
+            }
         }
 
         await context.SaveChangesAsync();

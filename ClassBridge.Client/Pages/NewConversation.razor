@@ -5,7 +5,7 @@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 
-@attribute [Authorize(Roles = "Teacher")]
+@attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject IConversationGateway ConversationGateway
 @inject NavigationManager Navigation
@@ -88,6 +88,9 @@ else
     private readonly StartConversationRequest _request = new();
     private List<ConversationRecipient> _recipients = [];
 
+    // Set by the "Message" links of the students and parents lists.
+    [SupplyParameterFromQuery(Name = "to")] public string? To { get; set; }
+
     private bool _loading = true;
     private bool _submitting;
     private string? _error;
@@ -98,10 +101,11 @@ else
         try
         {
             _recipients = await ConversationGateway.GetRecipientsAsync();
+            if (To is not null && _recipients.Any(r => r.UserId == To)) _request.RecipientUserId = To;
         }
         catch (UnauthorizedAccessException)
         {
-            _error = "Only teachers can start conversations.";
+            _error = "Only teachers and assistants can start conversations.";
         }
         catch (Exception)
         {

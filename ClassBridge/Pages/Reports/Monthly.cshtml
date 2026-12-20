@@ -2,7 +2,7 @@
 @model ClassBridge.Pages.Reports.MonthlyModel
 @{ Layout = "/Pages/Shared/_MonthlyLayout.cshtml"; }
 <nav><a href="/teacher/dashboard"><svg class="cb-dir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg><span>Teacher dashboard</span></a><a href="/reports/academic">Academic reports</a></nav>
-<h1 class="screen">Monthly report generator</h1>
+<h1 class="screen">Report generator</h1>
 @if (Model.Notice != null) { <p class="screen alert alert-success mt-3" role="status">@Model.Notice</p> }
 <div asp-validation-summary="All" class="screen" role="alert"></div>
 @if (!Model.Students.Any())
@@ -11,16 +11,58 @@
 }
 else
 {
-    <form method="get" action="/reports/monthly">
+    <form method="get" action="/reports/monthly" id="period-form">
         <label><span>Student</span>
-            <select asp-for="StudentId" class="form-select" required>
+            <select asp-for="StudentId" class="form-select">
                 <option value="">Choose a student</option>
                 @foreach (var student in Model.Students) { <option value="@student.Id">@student.Name</option> }
             </select>
         </label>
-        <label><span>Month</span><input asp-for="Period" class="form-control" type="month" required /></label>
+        <label><span>Period</span>
+            <select asp-for="Kind" class="form-select" data-period-kind>
+                <option value="day">Daily</option>
+                <option value="week">Weekly (Monday to Sunday)</option>
+                <option value="month">Monthly</option>
+                <option value="custom">Custom range</option>
+            </select>
+        </label>
+        <label data-for="month"><span>Month</span><input asp-for="Period" class="form-control" type="month" /></label>
+        <label data-for="day week"><span>Date</span><input asp-for="Day" class="form-control" type="date" /></label>
+        <label data-for="custom"><span>From</span><input asp-for="From" class="form-control" type="date" /></label>
+        <label data-for="custom"><span>To</span><input asp-for="To" class="form-control" type="date" /></label>
         <button type="submit" class="btn btn-primary">Preview report</button>
     </form>
+    <form method="post" asp-page-handler="All" data-enhance="false" class="mt-3"
+          onsubmit="return confirm('Publish this period for every student with a confirmed parent, and notify them?');">
+        <input type="hidden" name="Kind" value="@Model.Kind" />
+        <input type="hidden" name="Period" value="@Model.Period" />
+        <input type="hidden" name="Day" value="@Model.Day" />
+        <input type="hidden" name="From" value="@Model.From" />
+        <input type="hidden" name="To" value="@Model.To" />
+        <button class="btn btn-outline-secondary" type="submit">Publish for all students and notify</button>
+        <small>Sends the chosen period to every active student who has a confirmed parent, without a teacher note.</small>
+    </form>
+    <script>
+        (function () {
+            const form = document.getElementById('period-form');
+            const kind = form.querySelector('[data-period-kind]');
+            function sync() {
+                form.querySelectorAll('[data-for]').forEach(function (label) {
+                    const on = label.dataset.for.split(' ').includes(kind.value);
+                    label.hidden = !on;
+                    label.querySelectorAll('input').forEach(function (input) { input.disabled = !on; });
+                });
+            }
+            kind.addEventListener('change', sync);
+            sync();
+            form.addEventListener('submit', function (event) {
+                if (!form.querySelector('select[name="StudentId"]').value) {
+                    event.preventDefault();
+                    form.querySelector('select[name="StudentId"]').focus();
+                }
+            });
+        })();
+    </script>
 }
 @if (Model.Preview is { } preview)
 {
@@ -33,14 +75,18 @@ else
     {
         <form method="post" data-enhance="false">
             <input type="hidden" name="StudentId" value="@Model.StudentId" />
+            <input type="hidden" name="Kind" value="@Model.Kind" />
             <input type="hidden" name="Period" value="@Model.Period" />
+            <input type="hidden" name="Day" value="@Model.Day" />
+            <input type="hidden" name="From" value="@Model.From" />
+            <input type="hidden" name="To" value="@Model.To" />
             <input type="hidden" name="Token" value="@Model.Token" />
             <label class="notes"><span><span>Teacher note for</span> <bdi data-no-tr>@preview.Report.Student.Name</bdi></span>
                 <textarea asp-for="Note" class="form-control" maxlength="1500" rows="4" placeholder="Progress and next steps"></textarea>
                 <small>Review the note before publishing. The preview and PDF include your draft.</small>
             </label>
             <div class="grow"><span>Recipient</span> · <strong>@preview.Recipient</strong>
-                <small>@(preview.Published ? "Replaces this month’s report." : "The report will appear in the parent portal.")</small>
+                <small>@(preview.Published ? "Replaces the report already published for this period." : "The report will appear in the parent portal.")</small>
             </div>
             <button class="btn btn-primary" type="submit">@(preview.Published ? "Update and notify" : "Publish and notify")</button>
         </form>

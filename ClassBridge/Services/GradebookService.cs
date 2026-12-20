@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
+using ClassBridge.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClassBridge.Services;
@@ -125,8 +126,79 @@ public sealed class GradebookService
             row.Link = $"assignments/{row.AssessmentId}/submissions/{row.StudentId}";
         }
 
+        // Interactive ebooks that have an answer key. Always "published":
+        // the student sees the marks in the ebook itself.
+        var ebookQuery = context.EbookAttempts
+            .AsNoTracking()
+            .Where(a => a.WorkspaceId == workspaceId &&
+                        a.MaxScore > 0 &&
+                        a.Status != EbookAttemptStatus.InProgress &&
+                        !a.Student.IsArchived);
+
+        if (groupId is > 0)
+        {
+            var id = groupId.Value;
+
+            var groupStudentIds = GroupAccess
+                .StudentsInGroup(context, workspaceId, id)
+                .Select(student => student.Id);
+
+            ebookQuery = ebookQuery.Where(a =>
+                (a.Ebook.Material.Lesson.GroupId == id ||
+                 a.Ebook.Material.Lesson.GroupId == null) &&
+                groupStudentIds.Contains(a.StudentId));
+        }
+
+        var ebookAttempts = await ebookQuery
+            .Select(a => new
+            {
+                a.Id,
+                a.EbookId,
+                a.StudentId,
+                a.Student.StudentCode,
+                a.Student.FullName,
+                Title = a.Ebook.Material.Title,
+                a.Status,
+                a.Score,
+                a.MaxScore,
+                a.AttemptNumber,
+                Submitted = a.SubmittedAtUtc ?? a.StartedAtUtc
+            })
+            .ToListAsync();
+
+        var ebookRows = ebookAttempts
+            .GroupBy(a => new { a.StudentId, a.EbookId })
+            .Select(group =>
+            {
+                var attempt = group
+                    .OrderByDescending(a => a.Status == EbookAttemptStatus.AwaitingMarking)
+                    .ThenByDescending(a => a.Score / a.MaxScore)
+                    .ThenBy(a => a.AttemptNumber)
+                    .First();
+
+                var graded = attempt.Status == EbookAttemptStatus.Graded;
+
+                return new GradebookRow
+                {
+                    StudentId = attempt.StudentId,
+                    StudentCode = attempt.StudentCode,
+                    StudentName = attempt.FullName,
+                    Type = "Ebook",
+                    RecordId = attempt.Id,
+                    IsPublished = true,
+                    AssessmentId = attempt.EbookId,
+                    Title = attempt.Title,
+                    IsGraded = graded,
+                    Score = graded ? attempt.Score : null,
+                    MaxScore = attempt.MaxScore,
+                    SubmittedAtUtc = attempt.Submitted,
+                    Link = $"/ebooks/attempts/{attempt.Id}/mark"
+                };
+            });
+
         return quizRows
             .Concat(homeworkRows)
+            .Concat(ebookRows)
             .OrderBy(r => r.StudentName)
             .ThenByDescending(r => r.SubmittedAtUtc)
             .ToList();

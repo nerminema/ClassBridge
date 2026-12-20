@@ -74,7 +74,9 @@
                                                        Tone="@(parent.IsActivated ? "success" : "info")" /></td>
                                 <td>
                                     <div class="cb-toolbar">
-                                        <a href="@($"/parents/{parent.UserId}/edit")" aria-label="@($"Edit {parent.FullName}")">Edit</a>
+                                        @if (parent.IsActivated && parent.Children.Any())
+                                        { <a href="@($"/conversations/new?to={parent.UserId}")" aria-label="@($"Message {parent.FullName}")" title="Send message" class="cb-icon-link"><PortalIcon Name="message" Size="18" /></a> }
+                                        <a href="@($"/parents/{parent.UserId}/edit")" aria-label="@($"Edit {parent.FullName}")" title="Edit" class="cb-icon-link"><PortalIcon Name="edit" Size="18" /></a>
                                         @if (!parent.IsActivated)
                                         {
                                             <button class="btn btn-link p-0" type="button" disabled="@Busy"

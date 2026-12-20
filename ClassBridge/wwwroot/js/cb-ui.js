@@ -4,7 +4,10 @@
    the compositor and stays smooth while Blazor is busy. */
 (function () {
   const h = document.documentElement;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  // Motion is off when the visitor's system asks for less of it or they pressed the
+  // "stop motion" button (the html element then has .no-motion).
+  const systemReduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const reduced = { get matches() { return systemReduced.matches || h.classList.contains('no-motion'); } };
   const EASE = 'cubic-bezier(.22,1,.36,1)';
   const isArabic = () => h.lang !== 'en';
   const isDark = () => h.classList.contains('theme-dark');
@@ -49,12 +52,33 @@
     t.finished.finally(() => h.classList.remove('vt-theme'));
   }
 
+  /* ------------------------------------------------------------ motion */
+  function labelMotionButtons() {
+    const still = h.classList.contains('no-motion');
+    const text = still ? (isArabic() ? 'تشغيل الحركة' : 'Turn motion on')
+      : (isArabic() ? 'إيقاف الحركة' : 'Stop motion');
+    document.querySelectorAll('.motion-btn').forEach(b => {
+      if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text);
+      if (b.title !== text) b.title = text;
+      b.setAttribute('aria-pressed', String(still));
+    });
+  }
+
+  function toggleMotion() {
+    const still = !h.classList.contains('no-motion');
+    h.classList.toggle('no-motion', still);
+    remember('cb-motion', still ? 'off' : 'on');
+    // Running animations stop at once instead of finishing their cycle.
+    if (still) document.getAnimations().forEach(a => { try { a.finish(); } catch (e) { a.cancel(); } });
+    labelMotionButtons();
+  }
+
   /* ---------------------------------------------------------- language */
   // Signed-in pages are written in English. cb-ar.js holds the Arabic for their
   // labels; text without an entry (and people's own text) stays as written.
   const originals = new WeakMap();      // node -> { key: [english, shown] }
   const ATTRS = ['placeholder', 'aria-label', 'title', 'data-label'];
-  const SKIP = 'script,style,textarea,[data-no-tr],.lang,.theme-btn';
+  const SKIP = 'script,style,textarea,[data-no-tr],.lang,.theme-btn,.motion-btn';
   const translates = () => document.body && document.body.hasAttribute('data-translate');
 
   // The same labels come back on every page, so each is worked out once.
@@ -578,6 +602,7 @@
   document.addEventListener('click', e => {
     const theme = e.target.closest('.theme-btn');
     if (theme) { toggleTheme(theme); return; }
+    if (e.target.closest('.motion-btn')) { toggleMotion(); return; }
     if (e.target.closest('.lang')) { setLanguage(isArabic() ? 'en' : 'ar'); return; }
     // Menus built with <details> close when you press elsewhere.
     document.querySelectorAll('details.cb-account-menu[open]').forEach(d => {
@@ -591,6 +616,58 @@
       d.querySelector('summary').focus();
     });
   });
+  /* ---------------------------------------------------- busy buttons
+     A button that starts an action locks while it works and shows the bridge
+     animation. Blazor does not tell the page when a handler ends, so the lock
+     lifts once the page changes and settles, or after 20 seconds. Buttons that
+     toggle, close or copy opt out with data-no-busy. */
+  const BUSY_SKIP = '[data-no-busy],[data-bs-toggle],[aria-expanded],.btn-close,.cb-icon-button,.eye,.lang,.theme-btn,[data-check] .submit,summary,[disabled]';
+  const BUSY_MARK = '<span class="cb-busy-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="30" height="30" focusable="false">' +
+    '<path class="cbl-arch" d="M8 40 C14 18 50 18 56 40" pathLength="100"/><circle class="cbl-pier cbl-pier-l" cx="8" cy="40" r="6.5"/>' +
+    '<circle class="cbl-pier cbl-pier-r" cx="56" cy="40" r="6.5"/><circle class="cbl-dot" cx="0" cy="0" r="7"/></svg></span>';
+
+  function lockButton(button) {
+    if (!button.isConnected || button.classList.contains('is-busy')) return;
+    button.classList.add('is-busy');
+    button.setAttribute('aria-busy', 'true');
+    button.insertAdjacentHTML('beforeend', BUSY_MARK);
+    button.disabled = true;
+
+    let quiet = 0, observer = null;
+    const done = () => {
+      clearTimeout(quiet);
+      clearTimeout(limit);
+      observer && observer.disconnect();
+      if (!button.isConnected) return;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.classList.remove('is-busy');
+      button.querySelectorAll('.cb-busy-mark').forEach(m => m.remove());
+    };
+    const limit = setTimeout(done, 20000);
+    observer = new MutationObserver(records => {
+      // Only changes elsewhere on the page count, not the button's own.
+      if (!records.some(r => !button.contains(r.target) && r.target !== button)) return;
+      clearTimeout(quiet);
+      quiet = setTimeout(done, 350);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+  }
+
+  document.addEventListener('click', e => {
+    const button = e.target.closest('button.cb-button,button.btn,button[type=submit]');
+    if (!button || e.defaultPrevented || button.matches(BUSY_SKIP) || button.closest('[data-no-busy]')) return;
+    // After the click has reached its handler and the form has been collected.
+    setTimeout(() => lockButton(button));
+  });
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    document.querySelectorAll('button.is-busy').forEach(b => {
+      b.disabled = false; b.classList.remove('is-busy'); b.removeAttribute('aria-busy');
+      b.querySelectorAll('.cb-busy-mark').forEach(m => m.remove());
+    });
+  });
+
   // Only the sign-in pages animate between documents (register.css).
   addEventListener('pageswap', e => {
     const to = e.activation && e.activation.entry && e.activation.entry.url;
@@ -602,11 +679,41 @@
   // iOS only shows :active styles when a touch listener exists.
   document.addEventListener('touchstart', () => {}, { passive: true });
 
-  new MutationObserver(labelThemeButtons).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(() => { labelThemeButtons(); labelMotionButtons(); }).observe(document.documentElement, { childList: true, subtree: true });
 
-  window.CB = { confirm: confirmDialog, shift, reduced: () => reduced.matches, EASE };
+  window.CB = {
+    confirm: confirmDialog, shift, reduced: () => reduced.matches, EASE,
+    lang: () => (isArabic() ? 'ar' : 'en'),
+    // Scrolls so the element with this id is fully in view (after Blazor has drawn it).
+    scrollToId: id => requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+    }),
+    scrollEnd: el => { if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduced.matches ? 'auto' : 'smooth' }); }
+  };
+  // WhatsApp-style chat helpers: Enter sends, Shift+Enter adds a line, the box grows with the text.
+  const grow = box => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 140) + 'px'; };
+  window.cbChat = {
+    attach: (box, dotnet) => {
+      if (!box || box.__cbChat) return;
+      box.__cbChat = true;
+      box.addEventListener('input', () => grow(box));
+      box.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          // Make sure Blazor has the last typed characters before it sends.
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => dotnet.invokeMethodAsync('Submit'), 0);
+        }
+      });
+      box.focus();
+    },
+    reset: box => { if (box) { box.style.height = 'auto'; box.focus(); } },
+    scroll: el => { if (el) el.scrollTop = el.scrollHeight; }
+  };
   // Loaded at the end of <body>, so the page above is already there.
   labelThemeButtons();
+  labelMotionButtons();
   watch();
   if (!isArabic()) paintKeys();
 })();

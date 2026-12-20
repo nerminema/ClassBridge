@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="@(_arabic ? "ar" : "en")" dir="@(_arabic ? "rtl" : "ltr")"
-      class="@(_dark ? "theme-dark" : null)" data-bs-theme="@(_dark ? "dark" : "light")">
+      class="@(_dark ? "theme-dark" : null) @(_still ? "no-motion" : null)" data-bs-theme="@(_dark ? "dark" : "light")">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="@Assets["css/tokens.css"]" />
     <link rel="stylesheet" href="@Assets["css/fx.css"]" />
     <link rel="stylesheet" href="@Assets["css/classbridge.css"]" />
+    <link rel="stylesheet" href="@Assets["css/ebooks.css"]" />
     <link rel="stylesheet" href="@Assets["ClassBridge.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="img/brand/mark.svg" />
@@ -38,6 +39,7 @@
 
     private bool _arabic = true;
     private bool _dark;
+    private bool _still;
     private string Ltr => Assets["lib/bootstrap/dist/css/bootstrap.min.css"];
     private string Rtl => Assets["lib/bootstrap/dist/css/bootstrap.rtl.min.css"];
 
@@ -45,5 +47,6 @@
     {
         _arabic = Http?.Request.Cookies["cb-lang"] != "en";
         _dark = Http?.Request.Cookies["cb-theme"] == "dark";
+        _still = Http?.Request.Cookies["cb-motion"] == "off";
     }
 }

@@ -1,0 +1,404 @@
+@implements IDisposable
+
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+
+@inject IAiAssistantGateway Assistant
+@inject IJSRuntime JS
+
+<div class="ai @(Compact ? "is-compact" : null)">
+    @if (_home is null)
+    {
+        <p class="text-muted">Loading...</p>
+    }
+    else
+    {
+        @if (!_home.IsConfigured)
+        {
+            <div class="alert alert-warning">The AI assistant is not set up yet. Ask the administrator to add the OpenRouter key.</div>
+        }
+
+        <div class="ai-toolbar">
+            <button type="button" class="cb-button is-secondary" @onclick="() => ResetAsync(false)" disabled="@_busy">
+                New conversation
+            </button>
+        </div>
+
+        <section class="ai-shortcuts" aria-label="Shortcuts">
+            @foreach (var shortcut in _home.Shortcuts)
+            {
+                <button type="button" class="ai-shortcut" @key="shortcut.Key" disabled="@_busy"
+                        @onclick="() => RunShortcutAsync(shortcut)">
+                    <PortalIcon Name="@shortcut.Icon" Size="20" />
+                    <span class="ai-shortcut-text">
+                        @if (shortcut.Key.StartsWith("ask:"))
+                        {
+                            <b data-no-tr>@shortcut.Label</b>
+                        }
+                        else
+                        {
+                            <b>@shortcut.Label</b>
+                        }
+                        @if (shortcut.Detail is not null)
+                        {
+                            <small data-no-tr>@shortcut.Detail</small>
+                        }
+                        @if (shortcut.Reason is not null)
+                        {
+                            <em>@shortcut.Reason</em>
+                        }
+                    </span>
+                </button>
+            }
+        </section>
+
+        <section class="ai-chat" aria-live="polite" @ref="_chat">
+            @if (_transcript.Count == 0)
+            {
+                <div class="ai-empty">
+                    <span class="brandmark" aria-hidden="true"></span>
+                    @if (_home.IsStudent)
+                    {
+                        <p>I can remind you of your homework, quizzes and sessions.</p>
+                        <p class="text-muted small">For example: "What homework is due?" or "What sessions do I have this week?" I can't solve or answer your work.</p>
+                    }
+                    else
+                    {
+                        <p>Pick a shortcut or ask anything about your workspace.</p>
+                        <p class="text-muted small">For example: "Who missed the last two math sessions?" or "Write the parents of absent students a reminder."</p>
+                    }
+                </div>
+            }
+
+            @foreach (var entry in _transcript)
+            {
+                @switch (entry.Role)
+                {
+                    case "teacher":
+                        <div class="ai-msg is-teacher">
+                            <div class="ai-text" data-no-tr>@entry.Text</div>
+                            @if (entry.Attachments.Count > 0)
+                            {
+                                <div class="ai-chips">
+                                    @foreach (var name in entry.Attachments)
+                                    {
+                                        <span class="ai-chip"><PortalIcon Name="paperclip" Size="14" /><span data-no-tr>@name</span></span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        break;
+                    case "notice":
+                        <div class="ai-notice" role="status">@entry.Text</div>
+                        break;
+                    default:
+                        <div class="ai-msg is-assistant">
+                            @if (entry.Steps.Count > 0)
+                            {
+                                <ul class="ai-steps">
+                                    @foreach (var step in entry.Steps)
+                                    {
+                                        <li>@step</li>
+                                    }
+                                </ul>
+                            }
+                            @if (entry.Text.Length > 0)
+                            {
+                                <div class="ai-text" data-no-tr>@entry.Text</div>
+                            }
+                            @foreach (var kind in entry.Items.GroupBy(item => item.Kind))
+                            {
+                                <div class="ai-items">
+                                    @if (kind.Key is not null)
+                                    {
+                                        <b class="ai-items-kind">@kind.Key</b>
+                                    }
+                                    <ul>
+                                        @foreach (var item in kind)
+                                        {
+                                            <li><a href="@item.Route" data-no-tr>@item.Label</a></li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                            @foreach (var action in entry.Actions)
+                            {
+                                <div class="ai-action is-@action.Status" @key="action.Id">
+                                    <b>@action.Title</b>
+                                    <div class="ai-action-body" data-no-tr>@action.Details</div>
+                                    @switch (action.Status)
+                                    {
+                                        case "pending":
+                                            <div class="ai-action-buttons">
+                                                <button type="button" class="cb-button" disabled="@_busy"
+                                                        @onclick="() => ResolveAsync(action, true)">Confirm</button>
+                                                <button type="button" class="cb-button is-secondary" disabled="@_busy"
+                                                        @onclick="() => ResolveAsync(action, false)">Cancel</button>
+                                            </div>
+                                            break;
+                                        case "done":
+                                            <p class="ai-action-state">@action.Result</p>
+                                            break;
+                                        case "failed":
+                                            <p class="ai-action-state"><span>Could not be done:</span> <span data-no-tr>@action.Result</span></p>
+                                            break;
+                                        default:
+                                            <p class="ai-action-state">Not done</p>
+                                            break;
+                                    }
+                                </div>
+                            }
+                            @if (entry.Links.Count > 0)
+                            {
+                                <div class="ai-links">
+                                    @foreach (var link in entry.Links)
+                                    {
+                                        <a class="cb-button is-secondary" href="@link.Route">@link.Label</a>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        break;
+                }
+            }
+
+            @if (_busy)
+            {
+                <div class="ai-msg is-assistant ai-typing" aria-label="The assistant is working">
+                    <span></span><span></span><span></span>
+                </div>
+            }
+        </section>
+
+        @if (_attachError is not null)
+        {
+            <div class="alert alert-warning py-1 px-2 small mb-1" role="alert" data-no-tr>@_attachError</div>
+        }
+        @if (_home.Attachments.Count > 0)
+        {
+            <div class="ai-chips" aria-label="Attached files">
+                @foreach (var file in _home.Attachments)
+                {
+                    <span class="ai-chip" @key="file.Id">
+                        <PortalIcon Name="paperclip" Size="14" />
+                        <span data-no-tr>@file.Name</span>
+                        <button type="button" class="ai-chip-x" aria-label="Remove" disabled="@_busy"
+                                @onclick="() => RemoveAttachmentAsync(file.Id)">&times;</button>
+                    </span>
+                }
+            </div>
+        }
+
+        <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault>
+            @if (_home.CanAttach)
+            {
+                <label class="cb-button is-secondary ai-attach @(_busy || _attaching ? "is-disabled" : null)" title="Attach a file">
+                    <PortalIcon Name="paperclip" Size="18" />
+                    <span class="visually-hidden">Attach a file</span>
+                    <InputFile OnChange="AttachAsync" accept="@AiAttachmentLimits.Accept" multiple disabled="@(_busy || _attaching)" />
+                </label>
+            }
+            <label for="ai-message@(Compact ? "-compact" : null)" class="visually-hidden">Message</label>
+            <textarea id="ai-message@(Compact ? "-compact" : null)" class="form-control" rows="2" maxlength="2000"
+                      placeholder="@(_language == "en" ? "Ask something or describe a task (Ctrl+Enter to send)" : "اسأل أو صف مهمة (Ctrl+Enter للإرسال)")"
+                      @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyDownAsync" disabled="@_busy"></textarea>
+            <button type="submit" class="cb-button" disabled="@(_busy || string.IsNullOrWhiteSpace(_draft))">Send</button>
+        </form>
+
+        @if (!Compact && !_home.IsStudent)
+        {
+            <details class="ai-learned">
+                <summary>What the assistant has learned about you</summary>
+                @if (_home.StyleSummary is null && _home.Memory.Count == 0)
+                {
+                    <p class="text-muted small mb-2">Nothing yet. It learns your writing style from your messages and announcements, and remembers preferences you tell it.</p>
+                }
+                @if (_home.StyleSummary is not null)
+                {
+                    <h2 class="h6">Your writing style</h2>
+                    <p class="small" data-no-tr>@_home.StyleSummary</p>
+                }
+                @if (_home.Memory.Count > 0)
+                {
+                    <h2 class="h6">Remembered</h2>
+                    <ul class="small">
+                        @foreach (var note in _home.Memory)
+                        {
+                            <li data-no-tr>@note</li>
+                        }
+                    </ul>
+                }
+                <p class="text-muted small">Shortcuts come from the pages you open and what you ask, by day and time.</p>
+                <button type="button" class="cb-button is-secondary" @onclick="() => ResetAsync(true)" disabled="@_busy">
+                    Forget everything
+                </button>
+            </details>
+        }
+    }
+</div>
+
+@code {
+    // The small floating version leaves out the "what it learned" section.
+    [Parameter] public bool Compact { get; set; }
+
+    private readonly CancellationTokenSource _cancel = new();
+    private AiAssistantHome? _home;
+    private List<AiChatEntry> _transcript = [];
+    private ElementReference _chat;
+    private string _draft = string.Empty;
+    private bool _busy;
+    private bool _scroll;
+    private bool _attaching;
+    private string? _attachError;
+    private string _language = "ar";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _home = await Assistant.GetHomeAsync();
+        _transcript = _home.Transcript;
+        _scroll = _transcript.Count > 0;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // js/cb-ui.js does not translate text areas.
+            var language = await LanguageAsync();
+            if (language != _language)
+            {
+                _language = language;
+                StateHasChanged();
+            }
+        }
+        if (!_scroll) return;
+        _scroll = false;
+        try
+        {
+            await JS.InvokeVoidAsync("CB.scrollEnd", _chat);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        var text = _draft;
+        if (string.IsNullOrWhiteSpace(text) || _busy) return;
+        _draft = string.Empty;
+        await RunAsync(language => Assistant.SendAsync(text, language, null, _cancel.Token), text);
+        if (_home is not null) _home.Attachments = (await Assistant.GetHomeAsync()).Attachments;
+    }
+
+    private async Task AttachAsync(InputFileChangeEventArgs e)
+    {
+        if (_home is null || _busy || _attaching) return;
+        _attaching = true;
+        _attachError = null;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(AiAttachmentLimits.MaxFiles))
+            {
+                try
+                {
+                    await using var stream = file.OpenReadStream(AiAttachmentLimits.MaxBytes, _cancel.Token);
+                    _home.Attachments.Add(await Assistant.AttachAsync(file.Name, stream, _cancel.Token));
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _attachError = $"{file.Name}: {ex.Message}";
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _attaching = false;
+        }
+    }
+
+    private async Task RemoveAttachmentAsync(int id)
+    {
+        if (_home is null || _busy) return;
+        _attachError = null;
+        _home.Attachments = await Assistant.RemoveAttachmentAsync(id);
+    }
+
+    private Task RunShortcutAsync(AiShortcut shortcut) =>
+        RunAsync(language => Assistant.SendAsync(shortcut.Prompt, language, shortcut, _cancel.Token), shortcut.Prompt);
+
+    private Task ResolveAsync(AiPendingAction action, bool approve) =>
+        RunAsync(language => Assistant.ResolveActionAsync(action.Id, approve, language, _cancel.Token), null);
+
+    private async Task RunAsync(Func<string, Task<List<AiChatEntry>>> call, string? echo)
+    {
+        if (_busy) return;
+        _busy = true;
+        // Show the teacher's words straight away; the server's copy replaces this.
+        if (echo is not null) _transcript = [.. _transcript, new AiChatEntry { Role = "teacher", Text = echo }];
+        _scroll = true;
+        StateHasChanged();
+
+        try
+        {
+            _transcript = await call(await LanguageAsync());
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            _transcript = [.. _transcript, new AiChatEntry { Role = "notice", Text = "Something went wrong. Try again." }];
+        }
+        finally
+        {
+            _busy = false;
+            _scroll = true;
+        }
+    }
+
+    private async Task ResetAsync(bool forgetLearning)
+    {
+        if (_busy) return;
+        if (forgetLearning && !await JS.InvokeAsync<bool>("CB.confirm",
+                "Forget your writing style, saved notes and shortcut history?"))
+        {
+            return;
+        }
+        _home = await Assistant.ResetAsync(forgetLearning);
+        _transcript = _home.Transcript;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && (e.CtrlKey || e.MetaKey)) await SendAsync();
+    }
+
+    private async Task<string> LanguageAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<string>("CB.lang");
+        }
+        catch (JSException)
+        {
+            return "ar";
+        }
+    }
+
+    public void Dispose()
+    {
+        _cancel.Cancel();
+        _cancel.Dispose();
+    }
+}

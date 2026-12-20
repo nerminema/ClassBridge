@@ -14,11 +14,69 @@ namespace ClassBridge.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AssignmentsController : ControllerBase
 {
-    private readonly AssignmentService _assignmentService;
+    private const long UploadLimitBytes =
+        AssignmentMaterialLimits.MaxFileBytes + 1024 * 1024;
 
-    public AssignmentsController(AssignmentService assignmentService)
+    private readonly AssignmentService _assignmentService;
+    private readonly AssignmentMaterialService _materialService;
+
+    public AssignmentsController(
+        AssignmentService assignmentService,
+        AssignmentMaterialService materialService)
     {
         _assignmentService = assignmentService;
+        _materialService = materialService;
+    }
+
+    [HttpGet("{assignmentId:int}/materials")]
+    public Task<IActionResult> GetMaterials(int assignmentId)
+    {
+        return RunAsync(async () =>
+        {
+            var items = await _materialService.GetMaterialsAsync(
+                User,
+                assignmentId);
+
+            return items is null ? NotFound() : Ok(items);
+        });
+    }
+
+    [HttpPost("{assignmentId:int}/materials")]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(UploadLimitBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadLimitBytes)]
+    public Task<IActionResult> UploadMaterial(
+        int assignmentId,
+        [FromForm] string? title,
+        [FromForm] IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        return RunAsync(async () =>
+        {
+            await using var content = file.OpenReadStream();
+
+            var item = await _materialService.UploadAsync(
+                User,
+                assignmentId,
+                title,
+                file.FileName,
+                content,
+                cancellationToken);
+
+            return item is null ? NotFound() : Ok(item);
+        });
+    }
+
+    [HttpDelete("~/api/assignment-materials/{id:int}")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> DeleteMaterial(int id)
+    {
+        return RunAsync(async () =>
+        {
+            var deleted = await _materialService.DeleteMaterialAsync(User, id);
+
+            return deleted ? NoContent() : NotFound();
+        });
     }
 
     [HttpGet]
@@ -117,6 +175,25 @@ public class AssignmentsController : ControllerBase
                 request);
 
             return assignment is null ? NotFound() : Ok(assignment);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (ValidationException exception)
+        {
+            return Problem(
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    private async Task<IActionResult> RunAsync(
+        Func<Task<IActionResult>> action)
+    {
+        try
+        {
+            return await action();
         }
         catch (UnauthorizedAccessException)
         {

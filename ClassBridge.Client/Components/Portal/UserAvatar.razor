@@ -1,9 +1,11 @@
 @namespace ClassBridge.Client.Components.Portal
 @using Microsoft.AspNetCore.Components
 
-@* The picture covers the initials; without a picture the server sends an empty image. *@
-<span class="cb-avatar" aria-hidden="true" data-no-tr>@Initials<img src="/profile-pictures/me" alt="" /></span>
+@* The profile picture covers the role icon; without a picture the server sends
+   an empty image and the icon of the account's kind shows. *@
+<span class="cb-avatar @RoleAvatar.ColorClass(Role)" aria-hidden="true" data-no-tr><RoleAvatar Role="@Role" Size="22" /><img src="/profile-pictures/me" alt="" /></span>
 
 @code {
-    [Parameter, EditorRequired] public string Initials { get; set; } = "";
+    [Parameter] public string Initials { get; set; } = "";
+    [Parameter] public string? Role { get; set; }
 }

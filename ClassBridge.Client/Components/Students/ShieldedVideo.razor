@@ -2,11 +2,12 @@
    screen recording or photo shows whose copy it was; js/cb-video.js pauses
    it when the window loses focus, blocks the right-click menu and hides it
    during PrintScreen. A browser cannot stop a determined recording. *@
-<div class="cb-shield" data-shield data-auto-ar>
+<div class="cb-shield" data-shield data-auto-ar data-fs-target>
     <video controls preload="metadata" playsinline
            controlslist="nodownload nofullscreen noremoteplayback"
            disablepictureinpicture disableremoteplayback
            aria-label="@Title"
+           data-src-base="@Src"
            src="@Src">
         Your browser cannot play this video.
     </video>
@@ -23,7 +24,21 @@
 
     <div class="cb-cover" aria-hidden="true">Playback paused</div>
 
-    <button type="button" class="cb-fs" data-shield-fs aria-label="Full screen" title="Full screen">&#x26F6;</button>
+    @if (Qualities.Count > 0)
+    {
+        <div class="cb-quality" data-quality-menu>
+            <button type="button" class="cb-qbtn" data-quality-toggle aria-label="Quality" title="Quality">&#x2699;</button>
+            <div class="cb-quality-list" data-quality-list role="menu" hidden>
+                <button type="button" class="cb-quality-opt is-active" data-quality="" role="menuitem">Auto</button>
+                @foreach (var quality in Qualities)
+                {
+                    <button type="button" class="cb-quality-opt" data-quality="@quality" data-no-tr role="menuitem">@quality</button>
+                }
+            </div>
+        </div>
+    }
+
+    <button type="button" class="cb-fs" data-player-fs aria-label="Full screen" title="Full screen">&#x26F6;</button>
 </div>
 
 @code {
@@ -32,4 +47,6 @@
     [Parameter] public string Title { get; set; } = string.Empty;
 
     [Parameter] public string Watermark { get; set; } = string.Empty;
+
+    [Parameter] public List<string> Qualities { get; set; } = [];
 }

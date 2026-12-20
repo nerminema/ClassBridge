@@ -13,6 +13,11 @@ public static class PlatformFees
     public static decimal FeeFor(decimal amount, decimal percent) =>
         Math.Round(amount * percent / 100m, 2, MidpointRounding.AwayFromZero);
 
+    // An admin-granted discount lowers a teacher's percentage; it never goes
+    // below zero even if the discount exceeds the standard fee.
+    public static decimal EffectivePercent(decimal standardPercent, decimal? discountPercent) =>
+        Math.Max(0m, standardPercent - (discountPercent ?? 0m));
+
     public sealed record GroupBalance(decimal Collected, decimal Fees, decimal PaidOut, int PaymentCount)
     {
         public decimal Net => Collected - Fees;

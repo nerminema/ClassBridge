@@ -129,7 +129,13 @@
                         {
                             <tr @key="s.UserId">
                                 <td>
-                                    <div class="fw-semibold">@s.Name</div>
+                                    <div class="fw-semibold d-flex align-items-center gap-1">@s.Name
+                                        @if (s.Groups.Any(g => !g.IsArchived))
+                                        {
+                                            <a href="@($"/conversations/new?to={s.UserId}")" class="cb-icon-link" title="Send message"
+                                               aria-label="@($"Message {s.Name}")"><PortalIcon Name="message" Size="18" /></a>
+                                        }
+                                    </div>
                                     <small class="text-muted">@(s.Email ?? "—")</small>
                                 </td>
                                 <td>

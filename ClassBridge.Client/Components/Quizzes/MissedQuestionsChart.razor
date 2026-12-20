@@ -1,4 +1,5 @@
 @using ClassBridge.Client.Contracts
+@inject IJSRuntime JS
 
 <figure class="missed">
     <figcaption>
@@ -34,7 +35,7 @@
                             <div class="pt" style="bottom:@Height(row)%">
                                 <button type="button" class="dot" aria-pressed="@(chosen ? "true" : "false")"
                                         aria-controls="@_panelId" aria-label="@Tip(index, row)"
-                                        @onclick="() => _selected = at"></button>
+                                        @onclick="() => Pick(at)"></button>
                             </div>
                         </li>
                     }
@@ -45,7 +46,7 @@
                 @for (var index = 0; index < _rows.Count; index++)
                 {
                     var at = index;
-                    <li class="@(index == _selected ? "is-on" : null)" @onclick="() => _selected = at">
+                    <li class="@(index == _selected ? "is-on" : null)" @onclick="() => Pick(at)">
                         <strong>#@(index + 1)</strong>
                         <span>@_rows[index].Question.WrongCount/@_rows[index].Question.AnswerCount</span>
                     </li>
@@ -127,6 +128,34 @@
     private IReadOnlyList<MissedQuestion>? _shown;
 
     private readonly string _panelId = $"missed-{Guid.NewGuid():N}";
+
+    private bool _scrollToPanel;
+
+    // Choosing a circle brings its question into view.
+    private void Pick(int index)
+    {
+        _selected = index;
+        _scrollToPanel = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollToPanel)
+        {
+            return;
+        }
+
+        _scrollToPanel = false;
+
+        try
+        {
+            await JS.InvokeVoidAsync("CB.scrollToId", _panelId);
+        }
+        catch (Exception)
+        {
+            // The question is still shown under the graph.
+        }
+    }
 
     private static string Tip(int index, Row row) =>
         $"Question {index + 1}: {row.Question.WrongCount} wrong of " +

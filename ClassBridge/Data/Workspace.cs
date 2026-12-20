@@ -24,6 +24,11 @@ public class Workspace
 
     public int AttendanceThreshold { get; set; } = 85;
 
+    // An admin-granted discount, in percentage points, off the platform's
+    // standard fee for every payment this teacher's groups collect. Null
+    // means no discount: the standard fee applies.
+    public decimal? PlatformFeeDiscountPercent { get; set; }
+
     [System.ComponentModel.DataAnnotations.MaxLength(64)]
     public string TimeZoneId { get; set; } = "Africa/Cairo";
 

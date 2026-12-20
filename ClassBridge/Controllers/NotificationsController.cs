@@ -49,6 +49,16 @@ public sealed class NotificationsController : ControllerBase
                 : NotFound());
     }
 
+    [HttpDelete("{id:int}")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Delete(int id)
+    {
+        return RunAsync(async () =>
+            await _notifications.DeleteAsync(User, id)
+                ? NoContent()
+                : NotFound());
+    }
+
     [HttpPost("read-all")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> MarkAllAsRead()

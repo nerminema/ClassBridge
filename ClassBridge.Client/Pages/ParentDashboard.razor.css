@@ -10,6 +10,18 @@
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
 .grid .cb-panel,.family>.cb-panel{margin:0}
 .wide{grid-column:1/-1}
+/* The boards rise in one after the other, and lift when you point at them. */
+.grid .cb-panel{animation:board-in .45s cubic-bezier(.22,1,.36,1) backwards;transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s}
+.grid .cb-panel:nth-child(2){animation-delay:.05s}.grid .cb-panel:nth-child(3){animation-delay:.1s}.grid .cb-panel:nth-child(4){animation-delay:.15s}
+.grid .cb-panel:nth-child(5){animation-delay:.2s}.grid .cb-panel:nth-child(6){animation-delay:.25s}
+@media (hover:hover){.grid .cb-panel:hover{transform:translateY(-3px);box-shadow:0 10px 26px rgba(15,118,110,.14)}}
+@keyframes board-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.grid .cb-panel{animation:none;transition:none}.grid .cb-panel:hover{transform:none}}
+.see-more{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-weight:600;text-decoration:none}
+.see-more::after{content:"\2192";transition:transform .2s}
+.see-more:hover::after{transform:translateX(4px)}
+html[dir=rtl] .see-more::after{content:"\2190"}
+html[dir=rtl] .see-more:hover::after{transform:translateX(-4px)}
 .cb-panel h2{margin-bottom:4px}
 .cb-panel>small,.note{display:block;color:var(--text-muted);font-size:14px;line-height:22px}
 .cb-panel>p{color:var(--text-muted);margin:8px 0 0}
@@ -34,7 +46,8 @@
 .focus-homework{--accent:#0284C7;--tint:color-mix(in srgb,#0284C7 16%,var(--surface));--accent-ink:color-mix(in srgb,#0284C7 60%,var(--ink))}
 .focus-quizzes{--accent:#DB2777;--tint:color-mix(in srgb,#DB2777 14%,var(--surface));--accent-ink:color-mix(in srgb,#DB2777 60%,var(--ink))}
 /* dark theme: every section in grey; the open one is framed off-white like the teacher's */
-:root.theme-dark .spot .focus-attendance,:root.theme-dark .spot .focus-payments,:root.theme-dark .spot .focus-reports,:root.theme-dark .spot .focus-homework,:root.theme-dark .spot .focus-quizzes{--accent:#F4F1EA;--tint:#2A2A2A;--accent-ink:#F4F1EA}
+.focus-exercises{--accent:#0D9488;--tint:color-mix(in srgb,#0D9488 14%,var(--surface));--accent-ink:color-mix(in srgb,#0D9488 60%,var(--ink))}
+:root.theme-dark .spot .focus-attendance,:root.theme-dark .spot .focus-payments,:root.theme-dark .spot .focus-reports,:root.theme-dark .spot .focus-homework,:root.theme-dark .spot .focus-quizzes,:root.theme-dark .spot .focus-exercises{--accent:#F4F1EA;--tint:#2A2A2A;--accent-ink:#F4F1EA}
 @media(hover:hover){:root.theme-dark .spot-tile:hover{border-color:#FBBF24;background:#FBBF24;color:#121212}:root.theme-dark .spot-tile:hover .focus-name{color:#121212}}
 :root.theme-dark .banner label,:root.theme-dark .banner .picker-label,:root.theme-dark .caption{color:#D4D4D4}
 .family.is-spot{gap:12px}

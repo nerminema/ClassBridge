@@ -125,6 +125,36 @@
     ($('.field-validation-error', form) || form).closest('.field,.roles-pick');
   if (failed) setTimeout(() => shake(failed), still ? 0 : 250);
 
+  /* ---------- sign in: the email tells the account type ---------- */
+  if (form.hasAttribute('data-signin')) {
+    const sideBridge = $('.auth-side');
+    const email = $('input[type=email]', form);
+    let last = '', timer = 0;
+    const light = value => {
+      if (!sideBridge) return;
+      if (!value) { delete sideBridge.dataset.role; last = ''; return; }
+      if (sideBridge.dataset.role === value) return;
+      sideBridge.dataset.role = value;
+      if (still) return;
+      const node = $({ Teacher: '.n-t', Student: '.n-s', Parent: '.n-p' }[value], sideBridge);
+      if (node) node.animate({ transform: ['scale(1.5)', 'scale(1)'] }, { duration: 500, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    };
+    const lookup = () => {
+      const v = email.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { light(''); return; }
+      if (v === last) return;
+      last = v;
+      fetch('/account/role-hint?email=' + encodeURIComponent(v), { credentials: 'same-origin' })
+        .then(r => r.ok ? r.json() : { role: null })
+        .then(d => { if (email.value.trim() === v) light(d.role || ''); })
+        .catch(() => {});
+    };
+    email.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 350); });
+    email.addEventListener('blur', lookup);
+    if (email.value) lookup();
+    return;
+  }
+
   /* ---------- account type ---------- */
   if (!form.hasAttribute('data-register')) return;
   const linked = $('[data-linked]', form), teacher = $('[data-teacher]', form), passwords = $('[data-passwords]', form);

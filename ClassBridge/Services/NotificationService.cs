@@ -126,6 +126,45 @@ public sealed class NotificationService
         return true;
     }
 
+    // Returns false when the notification is not found for this user. Email
+    // delivery records stay (for the teacher's delivery history); they only
+    // lose the link to the notification that is gone.
+    public async Task<bool> DeleteAsync(ClaimsPrincipal user, int id)
+    {
+        var userId = GetUserId(user);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var owned = await context.Notifications
+            .AnyAsync(item => item.Id == id && item.RecipientUserId == userId);
+
+        if (!owned)
+        {
+            return false;
+        }
+
+        await using var transaction = context.Database.IsRelational()
+            ? await context.Database.BeginTransactionAsync()
+            : null;
+
+        await context.NotificationDeliveries
+            .Where(delivery => delivery.NotificationId == id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(delivery => delivery.NotificationId, (int?)null));
+
+        await context.Notifications
+            .Where(item => item.Id == id && item.RecipientUserId == userId)
+            .ExecuteDeleteAsync();
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync();
+        }
+
+        return true;
+    }
+
     // Returns how many notifications were marked as read.
     public async Task<int> MarkAllAsReadAsync(ClaimsPrincipal user)
     {

@@ -13,11 +13,13 @@
         : null;
     var arabic = Context.Request.Cookies["cb-lang"] != "en";
     var dark = Context.Request.Cookies["cb-theme"] == "dark";
+    var still = Context.Request.Cookies["cb-motion"] == "off";
+    var embedded = string.Equals(Context.Request.Headers["Sec-Fetch-Dest"], "iframe", StringComparison.OrdinalIgnoreCase);
     var css = ViewData["Css"] as string;
     const string bootstrap = "/lib/bootstrap/dist/css/bootstrap";
 }
 <!DOCTYPE html>
-<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null)" data-bs-theme="@(dark ? "dark" : "light")">
+<html lang="@(arabic ? "ar" : "en")" dir="@(arabic ? "rtl" : "ltr")" class="@(dark ? "theme-dark" : null) @(still ? "no-motion" : null)" data-bs-theme="@(dark ? "dark" : "light")">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -38,12 +40,81 @@
     }
 </head>
 <body data-translate>
+    @if (spot == null)
+    {
     <header class="cb-account-bar">
-        <a href="/" aria-label="ClassBridge"><span class="lockup"></span></a>
-        <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
+        <a href="/" aria-label="ClassBridge" target="_top"><span class="lockup"></span></a>
+        @* Inside the profile panel the buttons are not wanted: the panel has its own close button. *@
+        @if (!embedded)
+        {
+            <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
+        }
     </header>
+    }
     @if (spot != null)
     {
+        @* The same header as the app's own pages (MainLayout.razor), drawn on the server. *@
+        var mine = PortalNavigation.ForUser(User).ToList();
+        var chat = mine.Where(i => i.Menu == PortalNavigation.ChatMenu).ToList();
+        var name = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Account";
+        <header class="cb-header">
+            <div class="cb-topbar">
+                <a href="/" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
+                <div class="cb-search" role="search">
+                    <label>
+                        <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("search")" param-Size="19" />
+                        <input type="search" data-cb-search autocomplete="off" role="combobox" aria-expanded="false" aria-controls="cb-search-results"
+                               aria-label="Search" placeholder="Search pages, people, lessons" />
+                        <kbd aria-hidden="true">/</kbd>
+                    </label>
+                    <div class="cb-search-panel" id="cb-search-results" role="listbox" aria-label="Search results" hidden></div>
+                </div>
+                <div class="cb-topbar-right">
+                    <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
+                    @if (chat.Count > 0)
+                    {
+                        <details class="cb-drop" name="cb-menu" data-cb-nav>
+                            <summary class="cb-icon-button" aria-label="Messages" title="Messages">
+                                <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("message")" param-Size="22" />
+                            </summary>
+                            <div class="cb-pop cb-pop-end">
+                                @foreach (var item in chat)
+                                {
+                                    <component type="typeof(NavLinkItem)" render-mode="Static" param-Item="item" />
+                                }
+                            </div>
+                        </details>
+                    }
+                    <a class="cb-icon-button" href="/notifications" data-enhance-nav="false" title="Notifications" aria-label="Notifications">
+                        <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("notification")" param-Size="22" />
+                    </a>
+                    <details class="cb-drop" name="cb-menu" data-cb-nav>
+                        <summary class="cb-account-toggle" aria-label="Account menu">
+                            <component type="typeof(UserAvatar)" render-mode="Static" param-Role="@RoleAvatar.RoleOf(User)" />
+                        </summary>
+                        <div class="cb-pop cb-pop-end">
+                            <span class="cb-account-email" data-no-tr><b>@name</b>@User.Identity?.Name</span>
+                            <a class="cb-nav-link" href="/account/profile" data-enhance-nav="false">
+                                <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("students")" param-Size="19" /><span>My profile</span>
+                            </a>
+                            @foreach (var item in mine.Where(i => i.Menu == PortalNavigation.AccountMenu))
+                            {
+                                <component type="typeof(NavLinkItem)" render-mode="Static" param-Item="item" />
+                            }
+                            <a class="cb-nav-link" href="/account/logout" data-enhance-nav="false">
+                                <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("logout")" param-Size="19" /><span>Sign out</span>
+                            </a>
+                        </div>
+                    </details>
+                </div>
+            </div>
+            <component type="typeof(NavMenu)" render-mode="Static" param-User="User" />
+        </header>
+        <div class="cb-content report-content">
+        <button type="button" class="cb-back" data-cb-back data-home="/teacher/dashboard" aria-label="Go back" title="Go back">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
+            <span>Back</span>
+        </button>
         <div class="cb-frame is-spot report-frame" data-view="@spot.Route">
             <section class="cb-spot-main" data-flip="@spot.Route">
                 <div class="cb-spot-head">
@@ -63,6 +134,7 @@
                 }
             </nav>
         </div>
+        </div>
     }
     else if (css != null)
     {
@@ -74,5 +146,6 @@
     }
     <script src="~/js/cb-ar.js" asp-append-version="true"></script>
     <script src="~/js/cb-ui.js" asp-append-version="true"></script>
+    <script src="~/js/cb-back.js" asp-append-version="true"></script>
 </body>
 </html>

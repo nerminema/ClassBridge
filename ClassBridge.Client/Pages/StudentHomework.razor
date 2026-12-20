@@ -43,6 +43,22 @@ else
         </section>
     }
 
+    @if (_homework.Materials.Count > 0)
+    {
+        <section class="card card-body mb-3" style="max-width: 760px" aria-labelledby="materials-heading">
+            <h2 id="materials-heading" class="h5">Materials from your teacher</h2>
+            <ul class="mb-0">
+                @foreach (var material in _homework.Materials)
+                {
+                    <li @key="material.Id">
+                        <a href="@MaterialUrl(material.Id)">@material.FileName</a>
+                        <span class="small text-muted">(@Size(material.SizeBytes))</span>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
     @if (_homework.GradePublished)
     {
         <div class="alert alert-success" style="max-width: 760px" role="status">
@@ -70,7 +86,19 @@ else
         <div class="alert alert-danger" style="max-width: 760px" role="alert">@_error</div>
     }
 
-    @if (_homework.CanSubmit)
+    @if (_homework.EbookId is { } ebookId)
+    {
+        <section class="card card-body mb-3" style="max-width: 760px">
+            <h2 class="h5">Interactive exercise</h2>
+            <p>Fill in the pages your teacher chose, then submit. Your answers are marked and your grade appears here.</p>
+            <p class="mb-0">
+                <a class="cb-button" href="/student/ebooks/@ebookId?homework=@_homework.Id">
+                    @(_homework.SubmittedAtUtc is null ? "Open the exercise" : "Review your answers")
+                </a>
+            </p>
+        </section>
+    }
+    else if (_homework.CanSubmit)
     {
         @if (_homework.IsPastDue)
         {
@@ -377,6 +405,9 @@ else
 
     private static string FileUrl(int fileId) =>
         $"/api/student/homework-files/{fileId}";
+
+    private static string MaterialUrl(int materialId) =>
+        $"/api/student/assignment-materials/{materialId}/download";
 
     private static string Size(long bytes) =>
         bytes < 1024 * 1024

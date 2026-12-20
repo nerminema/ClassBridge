@@ -327,6 +327,13 @@ namespace ClassBridge.Migrations
                     b.Property<DateTime>("DueAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("EbookId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EbookPages")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("GoogleFormId")
                         .HasColumnType("nvarchar(max)");
 
@@ -372,6 +379,60 @@ namespace ClassBridge.Migrations
                     b.HasIndex("WorkspaceId", "DueAtUtc");
 
                     b.ToTable("Assignments", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.AssignmentMaterial", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AssignmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StoredFileName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UploadedByUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("AssignmentMaterials", (string)null);
                 });
 
             modelBuilder.Entity("ClassBridge.Models.AttendanceChange", b =>
@@ -661,6 +722,246 @@ namespace ClassBridge.Migrations
                     b.HasIndex("ConversationId");
 
                     b.ToTable("ConversationMessages");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.Ebook", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaterialId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PageCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MaterialId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("Ebooks", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookAnswer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AttachmentContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("AttachmentKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("AttachmentName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("EbookAttemptId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EbookFieldId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("PointsAwarded")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<string>("TeacherFeedback")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EbookFieldId");
+
+                    b.HasIndex("EbookAttemptId", "EbookFieldId")
+                        .IsUnique();
+
+                    b.ToTable("EbookAnswers", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookAttempt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AssignmentId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EbookId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("GradedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("MaxScore")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<decimal>("Score")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.HasIndex("EbookId", "StudentId", "AttemptNumber")
+                        .IsUnique();
+
+                    b.ToTable("EbookAttempts", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookField", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllowUpload")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("AnswerKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("EbookPageId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GroupKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<double>("Height")
+                        .HasColumnType("float");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Points")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)");
+
+                    b.Property<string>("QuestionText")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<double>("Width")
+                        .HasColumnType("float");
+
+                    b.Property<double>("X")
+                        .HasColumnType("float");
+
+                    b.Property<double>("Y")
+                        .HasColumnType("float");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EbookPageId");
+
+                    b.ToTable("EbookFields", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookPage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("EbookId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("HasText")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("HeightPx")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ImageName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("PageNumber")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WidthPx")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EbookId", "PageNumber")
+                        .IsUnique();
+
+                    b.ToTable("EbookPages", (string)null);
                 });
 
             modelBuilder.Entity("ClassBridge.Models.GradeRevision", b =>
@@ -1173,6 +1474,9 @@ namespace ClassBridge.Migrations
                     b.Property<string>("UploadedByUserId")
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<bool>("VariantsReady")
+                        .HasColumnType("bit");
+
                     b.Property<int>("WorkspaceId")
                         .HasColumnType("int");
 
@@ -1185,6 +1489,43 @@ namespace ClassBridge.Migrations
                     b.HasIndex("WorkspaceId", "LessonId");
 
                     b.ToTable("LessonMaterials", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.MaterialVariant", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("MaterialId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StoredFileName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MaterialId");
+
+                    b.ToTable("MaterialVariants", (string)null);
                 });
 
             modelBuilder.Entity("ClassBridge.Models.MessagingLimit", b =>
@@ -1940,6 +2281,86 @@ namespace ClassBridge.Migrations
                     b.ToTable("Referrers", (string)null);
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.StaffChat", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsCommunity")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int?>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique()
+                        .HasFilter("[WorkspaceId] IS NOT NULL");
+
+                    b.ToTable("StaffChats", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.StaffChatMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("SenderUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("StaffChatId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("StaffChatId", "SentAtUtc");
+
+                    b.ToTable("StaffChatMessages", (string)null);
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.StaffChatRead", b =>
+                {
+                    b.Property<int>("StaffChatId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime>("LastReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("StaffChatId", "UserId");
+
+                    b.ToTable("StaffChatReads", (string)null);
+                });
+
             modelBuilder.Entity("ClassBridge.Models.Student", b =>
                 {
                     b.Property<int>("Id")
@@ -2033,6 +2454,111 @@ namespace ClassBridge.Migrations
                     b.ToTable("Subjects", (string)null);
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.TeacherActivity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "OccurredAtUtc");
+
+                    b.ToTable("TeacherActivities");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.TeacherAiProfile", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Memory")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("StyleSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("StyleUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("TeacherAiProfiles");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.TeacherWithdrawal", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("DetailsProtected")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("RequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("RequestedEgp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("TeacherWithdrawals", (string)null);
+                });
+
             modelBuilder.Entity("ClassBridge.Models.Workspace", b =>
                 {
                     b.Property<int>("Id")
@@ -2075,6 +2601,10 @@ namespace ClassBridge.Migrations
                     b.Property<string>("OwnerUserId")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<decimal?>("PlatformFeeDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
 
                     b.Property<Guid?>("SettingsVersion")
                         .IsConcurrencyToken()
@@ -2354,6 +2884,32 @@ namespace ClassBridge.Migrations
                     b.Navigation("Workspace");
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.AssignmentMaterial", b =>
+                {
+                    b.HasOne("ClassBridge.Models.Assignment", "Assignment")
+                        .WithMany("Materials")
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "UploadedByUser")
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ClassBridge.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
+
+                    b.Navigation("UploadedByUser");
+
+                    b.Navigation("Workspace");
+                });
+
             modelBuilder.Entity("ClassBridge.Models.AttendanceChange", b =>
                 {
                     b.HasOne("ClassBridge.Data.ApplicationUser", null)
@@ -2459,6 +3015,91 @@ namespace ClassBridge.Migrations
                         .IsRequired();
 
                     b.Navigation("Conversation");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.Ebook", b =>
+                {
+                    b.HasOne("ClassBridge.Models.LessonMaterial", "Material")
+                        .WithMany()
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Material");
+
+                    b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookAnswer", b =>
+                {
+                    b.HasOne("ClassBridge.Models.EbookAttempt", "Attempt")
+                        .WithMany("Answers")
+                        .HasForeignKey("EbookAttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.EbookField", "Field")
+                        .WithMany()
+                        .HasForeignKey("EbookFieldId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Attempt");
+
+                    b.Navigation("Field");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookAttempt", b =>
+                {
+                    b.HasOne("ClassBridge.Models.Ebook", "Ebook")
+                        .WithMany()
+                        .HasForeignKey("EbookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Ebook");
+
+                    b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookField", b =>
+                {
+                    b.HasOne("ClassBridge.Models.EbookPage", "Page")
+                        .WithMany("Fields")
+                        .HasForeignKey("EbookPageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Page");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookPage", b =>
+                {
+                    b.HasOne("ClassBridge.Models.Ebook", "Ebook")
+                        .WithMany("Pages")
+                        .HasForeignKey("EbookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Ebook");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.GradeRevision", b =>
@@ -2671,6 +3312,17 @@ namespace ClassBridge.Migrations
                     b.Navigation("UploadedByUser");
 
                     b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.MaterialVariant", b =>
+                {
+                    b.HasOne("ClassBridge.Models.LessonMaterial", "Material")
+                        .WithMany("Variants")
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Material");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.MessagingLimit", b =>
@@ -2898,6 +3550,44 @@ namespace ClassBridge.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.StaffChat", b =>
+                {
+                    b.HasOne("ClassBridge.Models.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.StaffChatMessage", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClassBridge.Models.StaffChat", "Chat")
+                        .WithMany("Messages")
+                        .HasForeignKey("StaffChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Chat");
+
+                    b.Navigation("Sender");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.StaffChatRead", b =>
+                {
+                    b.HasOne("ClassBridge.Models.StaffChat", null)
+                        .WithMany()
+                        .HasForeignKey("StaffChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ClassBridge.Models.Student", b =>
                 {
                     b.HasOne("ClassBridge.Models.Workspace", "Workspace")
@@ -2925,6 +3615,35 @@ namespace ClassBridge.Migrations
                         .IsRequired();
 
                     b.Navigation("Workspace");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.TeacherActivity", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.TeacherAiProfile", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.TeacherWithdrawal", b =>
+                {
+                    b.HasOne("ClassBridge.Data.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("ClassBridge.Models.TeacherWithdrawal", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Workspace", b =>
@@ -3017,6 +3736,11 @@ namespace ClassBridge.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.Assignment", b =>
+                {
+                    b.Navigation("Materials");
+                });
+
             modelBuilder.Entity("ClassBridge.Models.AttendanceRecord", b =>
                 {
                     b.Navigation("Changes");
@@ -3025,6 +3749,21 @@ namespace ClassBridge.Migrations
             modelBuilder.Entity("ClassBridge.Models.Conversation", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.Ebook", b =>
+                {
+                    b.Navigation("Pages");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookAttempt", b =>
+                {
+                    b.Navigation("Answers");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.EbookPage", b =>
+                {
+                    b.Navigation("Fields");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Group", b =>
@@ -3044,6 +3783,11 @@ namespace ClassBridge.Migrations
                     b.Navigation("Payments");
                 });
 
+            modelBuilder.Entity("ClassBridge.Models.LessonMaterial", b =>
+                {
+                    b.Navigation("Variants");
+                });
+
             modelBuilder.Entity("ClassBridge.Models.QuestionBankItem", b =>
                 {
                     b.Navigation("Options");
@@ -3057,6 +3801,11 @@ namespace ClassBridge.Migrations
             modelBuilder.Entity("ClassBridge.Models.QuizQuestion", b =>
                 {
                     b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("ClassBridge.Models.StaffChat", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("ClassBridge.Models.Workspace", b =>

@@ -21,8 +21,10 @@ public sealed class DbFileStore
     public const long MaxFileBytes = int.MaxValue;
 
     public const string MaterialsArea = "materials";
+    public const string AssignmentsArea = "assignments";
     public const string HomeworkArea = "homework";
     public const string ProfilePicturesArea = "profile-pictures";
+    public const string EbooksArea = "ebooks";
 
     private const int WriteChunkBytes = 4 * 1024 * 1024;
 
@@ -366,7 +368,7 @@ public sealed class DbFileReadStream : Stream
             }
             catch (Exception exception) when (
                 cancellationToken.IsCancellationRequested &&
-                exception is OperationCanceledException or Microsoft.Data.SqlClient.SqlException)
+                exception is OperationCanceledException or InvalidOperationException or Microsoft.Data.SqlClient.SqlException)
             {
                 return 0;
             }

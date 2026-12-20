@@ -6,8 +6,8 @@ namespace ClassBridge.Client.Contracts;
 // Who marks written answers and when students see their results.
 public enum QuizMarking
 {
-    // Written answers without includes wait for the teacher; results are
-    // published by the teacher or when the quiz closes.
+    // Written answers wait for the teacher; each result is published as soon
+    // as the teacher finishes marking it (the rest when the quiz closes).
     Teacher = 0,
 
     // Everything is marked by the computer and each student sees the

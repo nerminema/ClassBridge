@@ -6,10 +6,12 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using ClassBridge.Client.Components.Groups
+@using ClassBridge.Client.Components.Portal
 
 @attribute [Authorize]
 
 @inject IGroupGateway GroupGateway
+@inject IGroupPerformanceGateway Performance
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -90,20 +92,37 @@ else
             <select id="group-status" class="form-select" @bind="_status">
                 <option value="">Any</option>
                 <option value="active">Open</option>
-                @if (_groups.Any(g => g.IsArchived)) { <option value="archived">Archived</option> }
-                @if (_groups.Any(g => g.IsSuspended)) { <option value="suspended">Suspended</option> }
-                @if (_groups.Any(g => g.SubscriptionExpired)) { <option value="due">Payment due</option> }
-                @if (_groups.Any(g => g.Role != GroupRole.Student)) { <option value="unpaid">Has unpaid students</option> }
+                @if (_groups.Any(g => g.IsSuspended && !g.IsArchived)) { <option value="suspended">Suspended</option> }
+                @if (_groups.Any(g => g.SubscriptionExpired && !g.IsArchived)) { <option value="due">Payment due</option> }
+                @if (_groups.Any(g => g.Role != GroupRole.Student && !g.IsArchived)) { <option value="unpaid">Has unpaid students</option> }
             </select>
         </div>
+        @if (ArchivedCount > 0)
+        {
+            <div class="col-auto ms-md-auto">
+                <button type="button" class="btn @(_showArchived ? "btn-primary" : "btn-outline-secondary") d-inline-flex align-items-center gap-2"
+                        aria-pressed="@(_showArchived ? "true" : "false")"
+                        @onclick="() => _showArchived = !_showArchived">
+                    <PortalIcon Name="archive" Size="18" />
+                    <span>Archived</span>
+                    <span class="badge bg-secondary" data-no-tr>@ArchivedCount</span>
+                </button>
+            </div>
+        }
     </form>
 
     var shown = Filtered.ToList();
+    var baseCount = _groups.Count(g => g.IsArchived == _showArchived);
 
-    @if (shown.Count != _groups.Count)
+    @if (_showArchived)
+    {
+        <p class="small text-muted" role="status">Archived groups. They are kept here and do not show on the main screen.</p>
+    }
+
+    @if (shown.Count != baseCount)
     {
         <p class="small text-muted" role="status">
-            @shown.Count of @_groups.Count group(s)
+            @shown.Count of @baseCount group(s)
             <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="ClearFilters">Clear filters</button>
         </p>
     }
@@ -168,6 +187,13 @@ else
                             }
                         </div>
 
+                        @if (group.Role != GroupRole.Student && !group.IsArchived)
+                        {
+                            <PerformanceBar Compact="true" Title="Group performance"
+                                            Summary="@_performance.GetValueOrDefault(group.Id)"
+                                            Loading="@(!_performance.ContainsKey(group.Id))" />
+                        }
+
                         @if (!group.IsArchived && !group.IsSuspended)
                         {
                             var recurring = BillingCycle.IsRecurring(group.BillingInterval);
@@ -228,7 +254,13 @@ else
     private List<string> Terms => _groups.Where(g => g.TermName is not null)
         .Select(g => g.TermName!).Distinct().Order().ToList();
 
+    // Archived groups live behind the Archived button, not on the main screen.
+    private bool _showArchived;
+
+    private int ArchivedCount => _groups.Count(g => g.IsArchived);
+
     private IEnumerable<GroupCard> Filtered => _groups.Where(g =>
+        g.IsArchived == _showArchived &&
         (string.IsNullOrWhiteSpace(_search) ||
          g.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
          (g.Description?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)) &&
@@ -238,7 +270,6 @@ else
         (_status switch
         {
             "active" => !g.IsArchived && !g.IsSuspended,
-            "archived" => g.IsArchived,
             "suspended" => g.IsSuspended,
             "due" => g.SubscriptionExpired,
             "unpaid" => g.Role != GroupRole.Student && g.PaidUpStudents < g.ActiveStudents,
@@ -248,6 +279,7 @@ else
     private void ClearFilters()
     {
         _search = _role = _subject = _term = _status = null;
+        _showArchived = false;
     }
 
     protected override async Task OnInitializedAsync()
@@ -267,6 +299,28 @@ else
         finally
         {
             _loading = false;
+        }
+
+        await LoadPerformanceAsync();
+    }
+
+    // Each group's overall bar, for the groups the user teaches or assists.
+    private readonly Dictionary<int, PerformanceSummary?> _performance = [];
+
+    private async Task LoadPerformanceAsync()
+    {
+        foreach (var group in _groups.Where(g => g.Role != GroupRole.Student && !g.IsArchived))
+        {
+            try
+            {
+                _performance[group.Id] = await Performance.GetAsync(group.Id);
+            }
+            catch (Exception)
+            {
+                _performance[group.Id] = null;
+            }
+
+            StateHasChanged();
         }
     }
 

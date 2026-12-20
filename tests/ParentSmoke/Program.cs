@@ -32,6 +32,8 @@ var attendance = DispatchProxy.Create<IAttendanceGateway, AttendanceFake>();
 services.AddSingleton(attendance);
 var work = DispatchProxy.Create<IStudentWorkGateway, StudentFake>();
 services.AddSingleton(work);
+services.AddSingleton(DispatchProxy.Create<IStudentMistakesGateway, MistakesFake>());
+services.AddSingleton(DispatchProxy.Create<IStudentAnnouncementsGateway, AnnouncementsFake>());
 services.AddSingleton<NavigationManager>(nav);
 await using var provider = services.BuildServiceProvider();
 var factory = provider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
@@ -437,6 +439,18 @@ foreach (var roleName in new[] { "Teacher", "Assistant", "Student", "Parent", "A
     var route = roleName == "Admin" ? "/admin" : $"/{roleName.ToLowerInvariant()}/dashboard";
     Check(Landing(Account("test", roleName)) is Microsoft.AspNetCore.Mvc.LocalRedirectResult r && r.Url == route,
         roleName + " bypasses the landing page");
+}
+
+public class AnnouncementsFake : DispatchProxy
+{
+    protected override object Invoke(MethodInfo? method, object?[]? args) =>
+        Task.FromResult(new List<StudentAnnouncementItem>());
+}
+
+public class MistakesFake : DispatchProxy
+{
+    protected override object Invoke(MethodInfo? method, object?[]? args) =>
+        Task.FromResult(new StudentMistakesResponse());
 }
 
 public class StudentFake : DispatchProxy

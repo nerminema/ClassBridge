@@ -13,7 +13,7 @@ else
     @foreach (var item in Model.Items)
     {
         <a class="publication" href="/family/reports/@item.Id">
-            <bdi data-no-tr>@item.Report.Student.Name</bdi> · <span>@item.Report.Month.ToString("MMMM yyyy")</span>
+            <bdi data-no-tr>@item.Report.Student.Name</bdi> · <span>@item.Report.Label</span>
             <small><bdi data-no-tr>@item.Report.School</bdi> · <span>Published</span> <bdi>@ClassBridge.Client.Services.WorkspaceTime.Format(item.PublishedUtc, item.Report.Zone) · @item.Report.Zone</bdi></small>
         </a>
     }

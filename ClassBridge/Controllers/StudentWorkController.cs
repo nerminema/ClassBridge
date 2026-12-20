@@ -22,15 +22,18 @@ public class StudentWorkController : ControllerBase
 
     private readonly StudentWorkService _work;
     private readonly MaterialService _materials;
+    private readonly AssignmentMaterialService _assignmentMaterials;
     private readonly StudentProgressService _progress;
 
     public StudentWorkController(
         StudentWorkService work,
         MaterialService materials,
+        AssignmentMaterialService assignmentMaterials,
         StudentProgressService progress)
     {
         _work = work;
         _materials = materials;
+        _assignmentMaterials = assignmentMaterials;
         _progress = progress;
     }
 
@@ -52,48 +55,79 @@ public class StudentWorkController : ControllerBase
         });
     }
 
+    // A student only ever sees this inside the page's own viewer: never as
+    // a download, and never as a browser tab or frame of its own (so the
+    // bytes cannot be saved, reopened unprotected, or linked around).
     [HttpGet("materials/{id:int}/download")]
     public async Task<IActionResult> Download(
         int id,
-        [FromQuery] bool inline = false)
+        [FromQuery] string? quality = null)
     {
         try
         {
-            var file = await _materials.OpenForStudentAsync(User, id);
+            var file = await _materials.OpenForStudentAsync(User, id, quality);
 
             if (file is null)
             {
                 return NotFound();
             }
 
+            var isVideo = file.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+
+            // No safe in-page viewer exists for this type (Office documents
+            // and the like); it is never handed to a student.
+            if (!isVideo && !MaterialsController.IsViewable(file.ContentType))
+            {
+                await file.Content.DisposeAsync();
+                return NotFound();
+            }
+
             // Never let the browser guess a different type.
             Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers.CacheControl = "no-store";
 
-            // Lesson videos only stream into the page's player: no
-            // download, and no opening the address in a tab of its own.
-            // (Sec-Fetch-Dest is "video" for the player, "document" for a tab.)
-            if (file.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+            // Sec-Fetch-Dest is "video"/"image" for the player's own tags,
+            // "iframe" for the page's own PDF/text viewer, "document" for a
+            // tab typed or pasted in directly. A video never needs an
+            // iframe of its own, so that is blocked for it too.
+            var dest = Request.Headers["Sec-Fetch-Dest"].ToString();
+            var blocked = isVideo
+                ? dest is "document" or "iframe" or "embed" or "object"
+                : dest is "document" or "embed" or "object";
+
+            if (blocked)
             {
-                var dest = Request.Headers["Sec-Fetch-Dest"].ToString();
-
-                if (dest is "document" or "iframe" or "embed" or "object")
-                {
-                    await file.Content.DisposeAsync();
-                    return NotFound();
-                }
-
-                Response.Headers.CacheControl = "no-store";
-                return File(file.Content, file.ContentType, enableRangeProcessing: true);
+                await file.Content.DisposeAsync();
+                return NotFound();
             }
 
-            // Only safe, viewable types may be shown in the browser.
-            // Range requests let lesson videos stream and seek.
-            if (inline && MaterialsController.IsViewable(file.ContentType))
+            // No file name: never offered as a "Save as", only shown inline.
+            return File(file.Content, file.ContentType, enableRangeProcessing: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
+    // A teacher-attached reference file (worksheet, reading): meant to be
+    // downloaded and filled in, unlike lesson materials, so this is an
+    // ordinary attachment download, not the view-only viewer above.
+    [HttpGet("assignment-materials/{id:int}/download")]
+    public async Task<IActionResult> DownloadAssignmentMaterial(int id)
+    {
+        try
+        {
+            var file = await _assignmentMaterials.OpenForStudentAsync(User, id);
+
+            if (file is null)
             {
-                return File(file.Content, file.ContentType, enableRangeProcessing: true);
+                return NotFound();
             }
 
-            return File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true);
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+            return File(file.Content, file.ContentType, file.FileName);
         }
         catch (UnauthorizedAccessException)
         {

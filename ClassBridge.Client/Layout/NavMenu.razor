@@ -20,6 +20,10 @@
                aria-current="@(isActive ? "page" : null)"
                data-enhance-nav="@(items[0].FullPageLoad ? "false" : null)">
                 <span>@(menu.Key == "Workspace" ? "Workspace" : items[0].Label)</span>
+                @if (items[0].Route == "/teacher/earnings")
+                {
+                    <PortalIcon Name="coin" Size="16" />
+                }
             </a>
         }
         else

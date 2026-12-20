@@ -106,7 +106,17 @@ public sealed class StudentWorkService
                 Title = item.Title,
                 FileName = item.FileName,
                 ContentType = item.ContentType,
-                SizeBytes = item.SizeBytes
+                SizeBytes = item.SizeBytes,
+                Qualities = item.Variants
+                    .OrderByDescending(variant => variant.Height)
+                    .Select(variant => variant.Label)
+                    .ToList(),
+                EbookId = context.Ebooks
+                    .Where(ebook => ebook.MaterialId == item.Id &&
+                                    ebook.IsPublished &&
+                                    ebook.Status == EbookStatus.Ready)
+                    .Select(ebook => (int?)ebook.Id)
+                    .FirstOrDefault()
             })
             .ToListAsync();
 
@@ -439,6 +449,7 @@ public sealed class StudentWorkService
     {
         return context.Assignments
             .AsNoTracking()
+            .Include(item => item.Materials)
             .FirstOrDefaultAsync(item =>
                 item.Id == assignmentId &&
                 item.IsPublished &&
@@ -450,6 +461,11 @@ public sealed class StudentWorkService
         HomeworkSubmission? submission,
         DateTime now)
     {
+        if (assignment.EbookId is not null)
+        {
+            return "This homework is done in the interactive ebook.";
+        }
+
         if (submission?.GradedAtUtc is not null)
         {
             return "This homework was already graded, so it can no " +
@@ -478,10 +494,22 @@ public sealed class StudentWorkService
             GroupId = assignment.GroupId ?? 0,
             Title = assignment.Title,
             Instructions = assignment.Instructions,
+            EbookId = assignment.EbookId,
             DueAtUtc = assignment.DueAtUtc,
             MaxScore = assignment.MaxScore,
             AllowLateSubmissions = assignment.AllowLateSubmissions,
             LatePenaltyPercent = assignment.LatePenaltyPercent,
+            Materials = assignment.Materials
+                .OrderBy(material => material.UploadedAtUtc)
+                .ThenBy(material => material.Id)
+                .Select(material => new AssignmentMaterialItem
+                {
+                    Id = material.Id,
+                    Title = material.Title,
+                    FileName = material.FileName,
+                    SizeBytes = material.SizeBytes
+                })
+                .ToList(),
             IsPastDue = now > assignment.DueAtUtc,
             CanSubmit = reason is null,
             CannotSubmitReason = reason,

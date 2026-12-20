@@ -11,7 +11,7 @@ namespace ClassBridge.Services;
 
 public sealed class StudentService(IDbContextFactory<ApplicationDbContext> contextFactory)
 {
-    private const int PageSize = 20;
+    private const int PageSize = 10;
 
     public async Task<StudentListResponse> GetStudentsAsync(ClaimsPrincipal user,
         string? search, int page = 1, bool includeArchived = false, int? groupId = null)
@@ -302,7 +302,7 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
     {
         Id = s.Id, StudentCode = s.StudentCode, FullName = s.FullName,
         Email = s.Email, PhoneNumber = s.PhoneNumber, DateOfBirth = s.DateOfBirth,
-        IsArchived = s.IsArchived, HasLoginAccount = !string.IsNullOrWhiteSpace(s.UserId),
+        IsArchived = s.IsArchived, HasLoginAccount = !string.IsNullOrWhiteSpace(s.UserId), UserId = s.UserId,
         CreatedAtUtc = DateTime.SpecifyKind(s.CreatedAtUtc, DateTimeKind.Utc),
         UpdatedAtUtc = s.UpdatedAtUtc.HasValue
             ? DateTime.SpecifyKind(s.UpdatedAtUtc.Value, DateTimeKind.Utc) : null

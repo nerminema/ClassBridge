@@ -1,0 +1,535 @@
+@page "/student/ebooks/{EbookId:int}"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Student")]
+
+@inject IEbookGateway Ebooks
+
+<PageTitle>Interactive ebook - ClassBridge</PageTitle>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_view is null)
+{
+    <div class="alert alert-warning" role="alert">
+        This ebook is not available. It may not be published yet, or your access to the lesson may have ended.
+    </div>
+}
+else
+{
+    <div class="eb-student">
+        <header class="eb-head">
+            <div>
+                <h1 class="h4 mb-1" data-no-tr>@_view.Title</h1>
+                @if (_view.HomeworkId is { } homeworkId)
+                {
+                    <a href="/student/homework/@homeworkId">Back to the homework</a>
+                }
+                else
+                {
+                    <a href="/student/lessons/@_view.LessonId">Back to the lesson</a>
+                }
+            </div>
+
+        </header>
+
+        @if (_view.HomeworkId is not null && !Submitted)
+        {
+            <div class="alert alert-info" role="status">
+                <b>Homework:</b> <span data-no-tr>@_view.HomeworkTitle</span>.
+                You can submit once. @(_view.HomeworkDueAtUtc is { } due ? "Due " + due.ToLocalTime().ToString("ddd d MMM, HH:mm", CultureInfo.InvariantCulture) + "." : "")
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@_error</div>
+        }
+
+        @if (Submitted)
+        {
+            <div class="eb-result @(_view.Status == "AwaitingMarking" ? "is-wait" : null)" role="status">
+                @if (_view.MaxScore <= 0)
+                {
+                    <b>Submitted.</b>
+                    <span>This ebook is for practice, so it has no score.</span>
+                }
+                else if (_view.Status == "AwaitingMarking")
+                {
+                    <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                    <span>so far. Your teacher still has to mark your written answers.</span>
+                }
+                else
+                {
+                    <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                    <span>Marked answers are shown in green or red.</span>
+                }
+            </div>
+        }
+
+        @if (_view.Pages.Count > 0)
+        {
+            var leaf = _view.Pages[Math.Clamp(_pageIndex, 0, _view.Pages.Count - 1)];
+
+            <div class="eb-stage" dir="ltr">
+                <button type="button" class="eb-flip-btn" aria-label="Previous page"
+                        disabled="@(_pageIndex <= 0)" @onclick="() => Flip(-1)">&#10094;</button>
+
+                <div class="eb-flip @_flipClass">
+                    <div class="eb-under @(_leaving is not null ? "is-revealing" : null)" @key="leaf.PageNumber">
+                        @Sheet(leaf)
+                    </div>
+
+                    @if (_leaving is not null)
+                    {
+                        <div class="eb-leaving" @key="@($"out{_leaving.PageNumber}")" inert aria-hidden="true">
+                            @Sheet(_leaving)
+                            <div class="eb-shade"></div>
+                        </div>
+                    }
+                </div>
+
+                <button type="button" class="eb-flip-btn" aria-label="Next page"
+                        disabled="@(_pageIndex >= _view.Pages.Count - 1)" @onclick="() => Flip(1)">&#10095;</button>
+            </div>
+
+            <p class="eb-pager" role="status">
+                <span>Page</span> <span data-no-tr>@(_pageIndex + 1) / @_view.Pages.Count</span>
+            </p>
+
+            @if (Submitted)
+            {
+                var reviewed = leaf.Fields
+                    .Where(f => f.Type == EbookFieldType.Written
+                                && _view.Results.TryGetValue(f.Id, out var r)
+                                && (r.Points is not null || !string.IsNullOrWhiteSpace(r.Feedback)))
+                    .ToList();
+
+                @if (reviewed.Count > 0)
+                {
+                    <section class="eb-review" aria-label="Marks and comments">
+                        <h2 class="h6">Marks and comments</h2>
+                        <ul>
+                            @foreach (var field in reviewed)
+                            {
+                                var result = _view.Results[field.Id];
+
+                                <li @key="field.Id">
+                                    @if (!string.IsNullOrWhiteSpace(field.QuestionText))
+                                    {
+                                        <span class="eb-review-q" dir="auto" data-no-tr>@Short(field.QuestionText)</span>
+                                    }
+                                    <b data-no-tr>@(result.Points is null ? "-" : Score(result.Points.Value)) / @Score(result.MaxPoints)</b>
+                                    @if (!string.IsNullOrWhiteSpace(result.Feedback))
+                                    {
+                                        <span dir="auto" data-no-tr>@result.Feedback</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">No comment.</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+            }
+        }
+
+        <div class="eb-foot">
+            @if (!Submitted)
+            {
+                @if (_confirmSubmit)
+                {
+                    <span class="eb-ask">Submit your answers? You cannot change them afterwards.</span>
+                    <button type="button" class="cb-button" disabled="@_busy" @onclick="SubmitAsync">Yes, submit</button>
+                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmSubmit = false">Keep working</button>
+                }
+                else
+                {
+                    <span class="eb-saved" role="status">@(_saveFailed ? "Not saved" : "Saved automatically")</span>
+                    <button type="button" class="cb-button" @onclick="() => _confirmSubmit = true">Submit</button>
+                }
+            }
+            else if (_view.HomeworkId is null)
+            {
+                <button type="button" class="cb-button is-secondary" disabled="@_busy" @onclick="TryAgainAsync">Try again</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int EbookId { get; set; }
+
+    // When set, this is homework: only the chosen pages, one attempt.
+    [SupplyParameterFromQuery(Name = "homework")] public int? HomeworkId { get; set; }
+
+    private EbookStudentView? _view;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _confirmSubmit;
+    private bool _saveFailed;
+    private string? _error;
+
+    // The page being shown, and the flip animation to play for it.
+    private int _pageIndex;
+    private string? _flipClass;
+
+    // The page that is turning away; kept on screen until the turn ends.
+    private EbookPageView? _leaving;
+    private int _flipId;
+
+    private const int FlipMilliseconds = 900;
+
+    private async Task Flip(int step)
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        var target = Math.Clamp(_pageIndex + step, 0, _view.Pages.Count - 1);
+
+        if (target == _pageIndex)
+        {
+            return;
+        }
+
+        _leaving = _view.Pages[_pageIndex];
+        _flipClass = step > 0 ? "is-next" : "is-prev";
+        _pageIndex = target;
+
+        var id = ++_flipId;
+        await Task.Delay(FlipMilliseconds);
+
+        if (id == _flipId)
+        {
+            _leaving = null;
+        }
+    }
+
+    private RenderFragment Sheet(EbookPageView leaf) =>
+        @<div class="cb-shield eb-sheet" data-shield>
+            <div class="eb-page" style="aspect-ratio: @leaf.WidthPx / @leaf.HeightPx">
+                <img src="/api/ebooks/@_view!.EbookId/pages/@leaf.PageNumber/image"
+                     alt="Page @leaf.PageNumber" draggable="false" />
+
+                @foreach (var field in leaf.Fields)
+                {
+                    @Field(field)
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_view.WatermarkText))
+            {
+                <div class="cb-mark" aria-hidden="true" data-no-tr>
+                    @for (var i = 0; i < 8; i++)
+                    {
+                        <span>@_view.WatermarkText</span>
+                    }
+                </div>
+            }
+
+            <div class="cb-cover" aria-hidden="true">Hidden while this window isn't active</div>
+        </div>;
+
+    // The current text of every field, by field id.
+    private Dictionary<int, string> _answers = [];
+
+    // Uploaded photos and PDFs by field id; the field being uploaded now.
+    private Dictionary<int, EbookAnswerFile> _files = [];
+    private int _uploading;
+
+    private EbookAnswerFile? GetFile(int fieldId) =>
+        _files.TryGetValue(fieldId, out var file) ? file : null;
+
+    private async Task UploadAsync(EbookFieldView field, InputFileChangeEventArgs e)
+    {
+        if (Submitted || _view is null || _uploading != 0)
+        {
+            return;
+        }
+
+        _error = null;
+
+        if (e.File.Size > EbookUploadLimits.MaxBytes)
+        {
+            _error = "The file is too big. The limit is 10 MB.";
+            return;
+        }
+
+        _uploading = field.Id;
+
+        try
+        {
+            await using var stream = e.File.OpenReadStream(EbookUploadLimits.MaxBytes);
+            _files[field.Id] = await Ebooks.UploadAnswerFileAsync(_view.AttemptId, field.Id, e.File.Name, stream);
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to upload the file. Please try again.";
+        }
+        finally
+        {
+            _uploading = 0;
+        }
+    }
+
+    private async Task RemoveFileAsync(EbookFieldView field)
+    {
+        if (Submitted || _view is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Ebooks.RemoveAnswerFileAsync(_view.AttemptId, field.Id);
+            _files.Remove(field.Id);
+        }
+        catch (Exception)
+        {
+            _error = "Unable to remove the file. Please try again.";
+        }
+    }
+
+    private bool Submitted => _view is { Status: not "InProgress" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Apply(await Ebooks.GetForStudentAsync(EbookId, HomeworkId));
+        }
+        catch (Exception)
+        {
+            _view = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Apply(EbookStudentView? view)
+    {
+        _view = view;
+        _answers = view is null ? [] : new Dictionary<int, string>(view.Answers);
+        _files = view is null ? [] : new Dictionary<int, EbookAnswerFile>(view.Files);
+        _confirmSubmit = false;
+    }
+
+    private RenderFragment Field(EbookFieldView field) =>
+        @<div class="eb-sf eb-k-@field.Type.ToString().ToLowerInvariant() @ResultClass(field)"
+              style="@Style(field)" @key="field.Id">
+            @if (field.Type == EbookFieldType.Written)
+            {
+                @if (!field.AllowUpload)
+                {
+                    <textarea class="eb-in" dir="auto" maxlength="2000" disabled="@Submitted"
+                              aria-label="Your answer"
+                              @onchange="e => ChangedAsync(field.Id, e.Value?.ToString())">@Get(field.Id)</textarea>
+                }
+                else
+                {
+                    <div class="eb-up">
+                        @if (GetFile(field.Id) is { } file)
+                        {
+                            <a class="eb-up-file" href="/api/ebooks/attempts/@_view!.AttemptId/fields/@field.Id/file"
+                               target="_blank" rel="noopener" data-no-tr>@file.Name</a>
+
+                            @if (!Submitted)
+                            {
+                                <button type="button" class="eb-up-x" aria-label="Remove the file"
+                                        disabled="@(_uploading == field.Id)"
+                                        @onclick="() => RemoveFileAsync(field)">&times;</button>
+                            }
+                        }
+                        else if (!Submitted)
+                        {
+                            <label class="eb-up-btn">
+                                <span>@(_uploading == field.Id ? "Uploading..." : "Upload photo or PDF")</span>
+                                <InputFile accept="@EbookUploadLimits.Accept" disabled="@(_uploading == field.Id)"
+                                           OnChange="e => UploadAsync(field, e)" />
+                            </label>
+                        }
+                    </div>
+                }
+            }
+            else if (field.Type == EbookFieldType.Blank)
+            {
+                <input class="eb-in" dir="auto" type="text" maxlength="200" disabled="@Submitted"
+                       aria-label="Your answer" autocomplete="off"
+                       value="@Get(field.Id)"
+                       @onchange="e => ChangedAsync(field.Id, e.Value?.ToString())" />
+            }
+            else
+            {
+                <button type="button" class="eb-choice @(Get(field.Id).Length > 0 ? "is-on" : null)"
+                        disabled="@Submitted"
+                        aria-label="@($"Option {field.Label}")"
+                        aria-pressed="@(Get(field.Id).Length > 0 ? "true" : "false")"
+                        @onclick="() => ChooseAsync(field)"></button>
+            }
+        </div>;
+
+    private string Get(int fieldId) =>
+        _answers.TryGetValue(fieldId, out var text) ? text : string.Empty;
+
+    private string ResultClass(EbookFieldView field)
+    {
+        if (!Submitted || _view is null || !_view.Results.TryGetValue(field.Id, out var result))
+        {
+            return string.Empty;
+        }
+
+        return result.IsCorrect switch
+        {
+            true => "is-right",
+            false when result.Points > 0 => "is-partial",
+            false => "is-wrong",
+            _ => "is-pending"
+        };
+    }
+
+    private static string Pct(double value) =>
+        (value * 100).ToString("0.###", CultureInfo.InvariantCulture) + "%";
+
+    private static string Style(EbookFieldView field) =>
+        $"left:{Pct(field.X)};top:{Pct(field.Y)};width:{Pct(field.Width)};height:{Pct(field.Height)}";
+
+    private static string Short(string text) =>
+        text.Length > 90 ? text[..90] + "…" : text;
+
+    private static string Score(decimal value) =>
+        value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private async Task ChangedAsync(int fieldId, string? text)
+    {
+        if (Submitted || _view is null)
+        {
+            return;
+        }
+
+        text = text?.Trim() ?? string.Empty;
+
+        if (text.Length == 0)
+        {
+            _answers.Remove(fieldId);
+        }
+        else
+        {
+            _answers[fieldId] = text;
+        }
+
+        await SaveAsync(new Dictionary<int, string> { [fieldId] = text });
+    }
+
+    // One option per question: choosing it clears the others.
+    private async Task ChooseAsync(EbookFieldView field)
+    {
+        if (Submitted || _view is null)
+        {
+            return;
+        }
+
+        var changes = new Dictionary<int, string>();
+        var wasOn = Get(field.Id).Length > 0;
+
+        var page = _view.Pages.First(item => item.Fields.Any(other => other.Id == field.Id));
+
+        foreach (var other in page.Fields.Where(other =>
+                     other.Type == EbookFieldType.Choice &&
+                     other.GroupKey == field.GroupKey &&
+                     other.Id != field.Id &&
+                     Get(other.Id).Length > 0))
+        {
+            _answers.Remove(other.Id);
+            changes[other.Id] = string.Empty;
+        }
+
+        if (wasOn)
+        {
+            _answers.Remove(field.Id);
+            changes[field.Id] = string.Empty;
+        }
+        else
+        {
+            _answers[field.Id] = "1";
+            changes[field.Id] = "1";
+        }
+
+        await SaveAsync(changes);
+    }
+
+    private async Task SaveAsync(Dictionary<int, string> changes)
+    {
+        try
+        {
+            await Ebooks.SaveAnswersAsync(_view!.AttemptId, changes);
+            _saveFailed = false;
+        }
+        catch (Exception)
+        {
+            _saveFailed = true;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_view is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            Apply(await Ebooks.SubmitAsync(_view.AttemptId, _answers));
+        }
+        catch (Exception exception)
+        {
+            _error = exception is ValidationException
+                ? exception.Message
+                : "Unable to submit. Please try again.";
+            _confirmSubmit = false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TryAgainAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            Apply(await Ebooks.NewAttemptAsync(EbookId));
+        }
+        catch (Exception)
+        {
+            _error = "Unable to start a new try. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

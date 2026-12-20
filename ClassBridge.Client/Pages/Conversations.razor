@@ -1,127 +1,434 @@
 ﻿@page "/conversations"
+@page "/conversations/{Id:int}"
+@page "/conversations/staff/{StaffId:int}"
 
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using ClassBridge.Client.Components.Portal
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
 
 @attribute [Authorize]
 
+@implements IAsyncDisposable
+
 @inject IConversationGateway ConversationGateway
+@inject IStaffChatGateway StaffGateway
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>Messages - ClassBridge</PageTitle>
 
-<h1>Messages</h1>
-
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <button type="button"
-            class="btn btn-outline-secondary"
-            disabled="@_loading"
-            @onclick="LoadAsync">
-        Refresh
-    </button>
-
-    <AuthorizeView Roles="Teacher">
-        <a class="btn btn-primary ms-md-auto" href="/conversations/new">
-            New conversation
-        </a>
-    </AuthorizeView>
-
-    <AuthorizeView Roles="Parent">
-        <a class="btn btn-primary ms-md-auto" href="/parent/teachers">
-            Write to a teacher
-        </a>
-    </AuthorizeView>
-</div>
-
-@if (_loading)
-{
-    <p role="status">Loading conversations...</p>
-}
-else if (_error is not null)
-{
-    <div class="alert alert-danger" role="alert">
-        @_error
-    </div>
-}
-else if (_result is not null)
-{
-    <p>
-        Unread messages: <strong>@_result.TotalUnread</strong>
-    </p>
-
-    @if (_result.Items.Count == 0)
-    {
-        <div class="alert alert-info">
-            You have no conversations yet.
+<div class="wa @(HasChat ? "has-chat" : "")">
+    <aside class="wa-side" aria-label="Chats">
+        <div class="wa-side-head">
+            <h1>Chats</h1>
+            <AuthorizeView Roles="Teacher,Assistant">
+                <a class="wa-round" href="/conversations/new" title="New conversation" aria-label="New conversation"><PortalIcon Name="message" Size="20" /></a>
+            </AuthorizeView>
+            <AuthorizeView Roles="Parent">
+                <a class="wa-round" href="/parent/teachers" title="Write to a teacher" aria-label="Write to a teacher"><PortalIcon Name="message" Size="20" /></a>
+            </AuthorizeView>
         </div>
-    }
-    else
-    {
-        <div class="list-group">
-            @foreach (var item in _result.Items)
+        <div class="wa-search">
+            <input type="search" placeholder="Search chats" aria-label="Search chats" @bind="_search" @bind:event="oninput" />
+        </div>
+
+        @if (_listError is not null)
+        {
+            <div class="alert alert-danger m-2" role="alert">@_listError</div>
+        }
+        else if (_loadingList)
+        {
+            <p class="wa-hint" role="status">Loading chats...</p>
+        }
+        else if (Rows.Count == 0)
+        {
+            <p class="wa-hint">@(string.IsNullOrWhiteSpace(_search) ? "You have no conversations yet." : "No chats match your search.")</p>
+        }
+
+        <ul class="wa-list">
+            @foreach (var row in Rows)
             {
-                <a class="list-group-item list-group-item-action @(item.UnreadCount > 0 ? "list-group-item-primary" : "")"
-                   href="/conversations/@item.Id"
-                   @key="item.Id">
-                    <div class="d-flex flex-wrap justify-content-between gap-2">
-                        <div>
-                            <div class="mb-1">
-                                <strong>@item.OtherName</strong>
-                                <span class="badge bg-secondary ms-2">@item.OtherRole</span>
+                <li @key="row.Key">
+                    <a class="wa-item @(row.Key == CurrentKey ? "is-active" : "")" href="@row.Href">
+                        <span class="wa-avatar @(row.IsGroup ? "is-group" : RoleAvatar.ColorClass(row.Role))" aria-hidden="true">@if (row.IsGroup) {<PortalIcon Name="groups" Size="22" />} else {<RoleAvatar Role="@row.Role" Size="24" />}</span>
+                        <span class="wa-item-body">
+                            <span class="wa-item-top">
+                                <b dir="auto" data-no-tr>@row.Name@if (row.IsGroup) {<span class="wa-pin" title="Pinned" aria-label="Pinned">&#128204;</span>}</b>
+                                @if (row.HasMessages) { <time class="@(row.Unread > 0 ? "is-new" : "")">@ListTime(row.AtUtc)</time> }
+                            </span>
+                            <span class="wa-item-bottom">
+                                <span class="wa-preview" dir="auto">@(row.Preview.Length > 0 ? row.Preview : row.Subtitle)</span>
+                                @if (row.Unread > 0) { <span class="wa-badge" aria-label="@($"{row.Unread} unread")">@row.Unread</span> }
+                            </span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </aside>
 
-                                @if (item.UnreadCount > 0)
-                                {
-                                    <span class="badge bg-primary ms-2">
-                                        @item.UnreadCount new
-                                    </span>
-                                }
-                            </div>
+    <section class="wa-main" aria-label="Conversation">
+        @if (!HasChat)
+        {
+            <div class="wa-empty">
+                <PortalIcon Name="message" Size="56" />
+                <h2>ClassBridge messages</h2>
+                <p>Choose a chat to start reading and writing.</p>
+            </div>
+        }
+        else if (_chatError is not null)
+        {
+            <div class="wa-head"><a class="wa-back" href="/conversations" aria-label="Back to chats"><PortalIcon Name="arrow" Size="20" /></a></div>
+            <div class="alert alert-danger m-3" role="alert">@_chatError</div>
+        }
+        else if (_chat is null)
+        {
+            <div class="wa-head"><a class="wa-back" href="/conversations" aria-label="Back to chats"><PortalIcon Name="arrow" Size="20" /></a></div>
+            <p class="wa-hint" role="status">Loading conversation...</p>
+        }
+        else
+        {
+            <header class="wa-head">
+                <a class="wa-back" href="/conversations" aria-label="Back to chats"><PortalIcon Name="arrow" Size="20" /></a>
+                <span class="wa-avatar @(_chat.IsGroup ? "is-group" : RoleAvatar.ColorClass(_chat.Role))" aria-hidden="true">@if (_chat.IsGroup) {<PortalIcon Name="groups" Size="22" />} else {<RoleAvatar Role="@_chat.Role" Size="24" />}</span>
+                <div class="wa-head-text">
+                    @if (_renaming)
+                    {
+                        <form class="wa-rename" @onsubmit="RenameAsync" @onsubmit:preventDefault>
+                            <input maxlength="@StaffChatLimits.MaxNameLength" aria-label="Chat name" @bind="_newName" />
+                            <button type="submit" class="wa-mini" disabled="@_sending">Save</button>
+                            <button type="button" class="wa-mini is-plain" @onclick="() => _renaming = false">Cancel</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <b dir="auto" data-no-tr>@_chat.Title</b>
+                        <small dir="auto" data-no-tr>@_chat.Subtitle</small>
+                    }
+                </div>
+                @if (_chat.CanRename && !_renaming)
+                {
+                    <button type="button" class="wa-round is-plain" title="Rename" aria-label="Rename chat" @onclick="StartRename"><PortalIcon Name="edit" Size="18" /></button>
+                }
+            </header>
 
-                            <div>@item.LastMessagePreview</div>
-                        </div>
-
-                        <div class="small text-muted">
-                            @WorkspaceTime.ToLocal(item.LastMessageAtUtc).ToString("dd MMM yyyy HH:mm")
+            <div class="wa-messages" @ref="_scroller" role="log" aria-live="polite">
+                @if (_chat.Messages.Count == 0)
+                {
+                    <p class="wa-note">No messages yet. Say hello!</p>
+                }
+                @foreach (var message in _chat.Messages)
+                {
+                    <div class="wa-row @(message.IsMine ? "is-mine" : "")" @key="message.Id">
+                        <div class="wa-bubble">
+                            @if (_chat.IsGroup && !message.IsMine)
+                            {
+                                <span class="wa-sender" style="@SenderColor(message.SenderName)" dir="auto" data-no-tr>@message.SenderName</span>
+                            }
+                            <span class="wa-text" dir="auto">@message.Body</span>
+                            <time data-no-tr>@WorkspaceTime.ToLocal(message.SentAtUtc).ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture)</time>
                         </div>
                     </div>
-                </a>
+                }
+            </div>
+
+            @if (_sendError is not null)
+            {
+                <div class="wa-error" role="alert">@_sendError</div>
             }
-        </div>
-    }
-}
+
+            <div class="wa-composer">
+                <textarea @ref="_input" rows="1" placeholder="Type a message" aria-label="Type a message"
+                          maxlength="@ConversationLimits.MaxMessageLength"
+                          @bind="_text" @bind:event="oninput"></textarea>
+                <button type="button" class="wa-send" aria-label="Send" disabled="@(_sending || string.IsNullOrWhiteSpace(_text))" @onclick="SendAsync">
+                    @if (_sending)
+                    {
+                        <svg class="wa-sending" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+                            <path class="cbl-arch" d="M8 40 C14 18 50 18 56 40" pathLength="100" />
+                            <circle class="cbl-pier cbl-pier-l" cx="8" cy="40" r="6.5" />
+                            <circle class="cbl-pier cbl-pier-r" cx="56" cy="40" r="6.5" />
+                            <circle class="cbl-dot" cx="0" cy="0" r="7" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <PortalIcon Name="arrow" Size="22" />
+                    }
+                </button>
+            </div>
+        }
+    </section>
+</div>
 
 @code {
-    private bool _loading = true;
-    private string? _error;
-    private ConversationListResponse? _result;
+    [Parameter] public int? Id { get; set; }
+    [Parameter] public int? StaffId { get; set; }
+
+    // What is open on the right: a normal conversation or the staff group.
+    private sealed class OpenChat
+    {
+        public string Key { get; init; } = "";
+        public string Title { get; init; } = "";
+        public string Subtitle { get; init; } = "";
+        public string Role { get; init; } = "";
+        public bool IsGroup { get; init; }
+        public bool CanRename { get; init; }
+        public List<ConversationMessageItem> Messages { get; set; } = [];
+    }
+
+    private sealed record Row(string Key, string Href, string Name, string Subtitle, string Preview,
+        DateTime AtUtc, int Unread, bool IsGroup, bool HasMessages, bool IsCommunity = false, string Role = "");
+
+    private sealed record Day(string Label, List<ConversationMessageItem> Messages);
+
+    private List<ConversationItem> _items = [];
+    private List<StaffChatSummary> _staff = [];
+    private OpenChat? _chat;
+    private string _search = "";
+    private string _text = "";
+    private string _newName = "";
+    private bool _loadingList = true, _sending, _renaming, _polling, _scrollNext, _attach = true;
+    private string? _listError, _chatError, _sendError;
+    private string? _loadedKey;
+    private ElementReference _scroller, _input;
+    private DotNetObjectReference<Conversations>? _self;
+    private Timer? _timer;
+    private bool _disposed;
+
+    private bool HasChat => Id is not null || StaffId is not null;
+    private string? CurrentKey => StaffId is not null ? "s" + StaffId : Id is not null ? "c" + Id : null;
+
+    private List<Row> Rows => _staff
+        .Select(s => new Row("s" + s.Id, $"/conversations/staff/{s.Id}", s.Name,
+            $"{s.MemberCount} members", s.LastMessagePreview, s.LastMessageAtUtc, s.UnreadCount, true, s.HasMessages, s.IsCommunity))
+        .Concat(_items.Select(c => new Row("c" + c.Id, $"/conversations/{c.Id}", c.OtherName, c.OtherRole,
+            c.LastMessagePreview, c.LastMessageAtUtc, c.UnreadCount, false, true, false, c.OtherRole)))
+        .Where(r => string.IsNullOrWhiteSpace(_search) || r.Name.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase))
+        .OrderByDescending(r => r.IsCommunity).ThenByDescending(r => r.IsGroup).ThenByDescending(r => r.HasMessages).ThenByDescending(r => r.AtUtc)
+        .ToList();
+
+    private IEnumerable<Day> Days
+    {
+        get
+        {
+            if (_chat is null) yield break;
+            var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
+            foreach (var group in _chat.Messages.GroupBy(m => WorkspaceTime.ToLocal(m.SentAtUtc).Date))
+            {
+                yield return new Day(
+                    group.Key == today ? "Today" : group.Key == today.AddDays(-1) ? "Yesterday"
+                        : group.Key.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
+                    group.ToList());
+            }
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadAsync();
+        _self = DotNetObjectReference.Create(this);
+        await LoadListAsync();
+        _timer = new Timer(_ => _ = PollAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
-    private async Task LoadAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        _loading = true;
-        _error = null;
+        if (CurrentKey == _loadedKey) return;
+
+        _loadedKey = CurrentKey;
+        _chat = null;
+        _chatError = _sendError = null;
+        _renaming = false;
+        _text = "";
+        _attach = true;
+        if (CurrentKey is null) return;
+
+        await LoadChatAsync();
+        await LoadListAsync(quiet: true);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_chat is null || _disposed) return;
 
         try
         {
-            _result = await ConversationGateway.GetConversationsAsync();
+            if (_attach)
+            {
+                _attach = false;
+                await JS.InvokeVoidAsync("cbChat.attach", _input, _self);
+            }
+
+            if (_scrollNext)
+            {
+                _scrollNext = false;
+                await JS.InvokeVoidAsync("cbChat.scroll", _scroller);
+            }
         }
-        catch (UnauthorizedAccessException)
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task LoadListAsync(bool quiet = false)
+    {
+        if (!quiet) _loadingList = true;
+        try
         {
-            _error = "You do not have access to messages.";
+            _items = (await ConversationGateway.GetConversationsAsync()).Items;
+            _staff = await StaffGateway.GetChatsAsync();
+            _listError = null;
         }
-        catch (Exception)
+        catch (UnauthorizedAccessException) { _listError = "You do not have access to messages."; }
+        catch (Exception) { if (!quiet) _listError = "Unable to load conversations. Please try again."; }
+        finally { _loadingList = false; }
+    }
+
+    private async Task LoadChatAsync()
+    {
+        try
         {
-            _error = "Unable to load conversations. Please try again.";
+            var previous = _chat?.Messages.Count ?? -1;
+            if (StaffId is int staffId)
+            {
+                var details = await StaffGateway.GetChatAsync(staffId);
+                _chat = new OpenChat
+                {
+                    Key = "s" + staffId, Title = details.Name, IsGroup = true, CanRename = details.CanRename,
+                    Subtitle = string.Join(", ", details.Members.Select(m => m.Name)),
+                    Messages = details.Messages
+                };
+            }
+            else if (Id is int id)
+            {
+                var details = await ConversationGateway.GetConversationAsync(id);
+                _chat = new OpenChat
+                {
+                    Key = "c" + id, Title = details.OtherName, Subtitle = details.OtherRole, Role = details.OtherRole,
+                    Messages = details.Messages
+                };
+            }
+
+            if (_chat is not null && _chat.Messages.Count != previous) _scrollNext = true;
         }
-        finally
+        catch (KeyNotFoundException) { _chatError = "Conversation not found."; }
+        catch (UnauthorizedAccessException) { _chatError = "You do not have access to this conversation."; }
+        catch (Exception) { _chatError = "Unable to load the conversation. Please try again."; }
+    }
+
+    // Every few seconds: new messages in the open chat and in the list.
+    private async Task PollAsync()
+    {
+        if (_polling || _disposed || _sending) return;
+        _polling = true;
+        try
         {
-            _loading = false;
+            await InvokeAsync(async () =>
+            {
+                if (_chat is not null && _chatError is null && !_renaming)
+                {
+                    var key = _loadedKey;
+                    var count = _chat.Messages.Count;
+                    var lastId = _chat.Messages.LastOrDefault()?.Id;
+                    await LoadChatAsync();
+                    if (key != _loadedKey) return;
+                    if (_chat?.Messages.LastOrDefault()?.Id == lastId && _chat?.Messages.Count == count) _scrollNext = false;
+                }
+                await LoadListAsync(quiet: true);
+                StateHasChanged();
+            });
         }
+        catch (Exception) { /* the next tick tries again */ }
+        finally { _polling = false; }
+    }
+
+    [JSInvokable]
+    public Task Submit() => InvokeAsync(SendAsync);
+
+    private async Task SendAsync()
+    {
+        var text = _text.Trim();
+        if (_chat is null || _sending || text.Length == 0) return;
+
+        _sending = true;
+        _sendError = null;
+        try
+        {
+            var request = new SendMessageRequest { Body = text };
+            var message = StaffId is int staffId
+                ? await StaffGateway.SendAsync(staffId, request)
+                : await ConversationGateway.SendMessageAsync(Id!.Value, request);
+
+            _chat.Messages.Add(message);
+            _text = "";
+            _scrollNext = true;
+            await JS.InvokeVoidAsync("cbChat.reset", _input);
+            await LoadListAsync(quiet: true);
+        }
+        catch (ValidationException exception) { _sendError = exception.Message; }
+        catch (UnauthorizedAccessException) { _sendError = "You are not allowed to send messages here."; }
+        catch (Exception) { _sendError = "Unable to send the message. Please try again."; }
+        finally { _sending = false; }
+    }
+
+    private void StartRename()
+    {
+        _newName = _chat?.Title ?? "";
+        _renaming = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (StaffId is not int staffId || _sending) return;
+        _sending = true;
+        _sendError = null;
+        try
+        {
+            await StaffGateway.RenameAsync(staffId, _newName);
+            _renaming = false;
+            await LoadChatAsync();
+            await LoadListAsync(quiet: true);
+        }
+        catch (ValidationException exception) { _sendError = exception.Message; }
+        catch (Exception) { _sendError = "Unable to rename the chat. Please try again."; }
+        finally { _sending = false; }
+    }
+
+    private static string ListTime(DateTime utc)
+    {
+        var local = WorkspaceTime.ToLocal(utc);
+        var today = WorkspaceTime.ToLocal(DateTime.UtcNow).Date;
+        return local.Date == today ? local.ToString("HH:mm", CultureInfo.InvariantCulture)
+            : local.Date == today.AddDays(-1) ? "Yesterday"
+            : local.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    }
+
+    private static string Initials(string name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 0 ? "?" : parts.Length == 1 ? parts[0][..1].ToUpperInvariant()
+            : (parts[0][..1] + parts[^1][..1]).ToUpperInvariant();
+    }
+
+    private static int Hue(string text)
+    {
+        var hash = 17;
+        foreach (var c in text ?? "") hash = unchecked(hash * 31 + c);
+        return Math.Abs(hash % 360);
+    }
+
+    private static string Tint(string name) => $"--h:{Hue(name)}";
+
+    private static string SenderColor(string name) => $"--h:{Hue(name)}";
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_timer is not null) await _timer.DisposeAsync();
+        _self?.Dispose();
     }
 }

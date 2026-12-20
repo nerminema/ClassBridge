@@ -137,11 +137,12 @@ public sealed class MaterialsController : ControllerBase
     [HttpGet("api/materials/{id:int}/download")]
     public async Task<IActionResult> Download(
     int id,
-    [FromQuery] bool inline = false)
+    [FromQuery] bool inline = false,
+    [FromQuery] string? quality = null)
     {
         try
         {
-            var file = await _materials.OpenMaterialAsync(User, id);
+            var file = await _materials.OpenMaterialAsync(User, id, quality);
 
             if (file is null)
             {

@@ -655,6 +655,13 @@ public sealed class GroupService
                 member.GroupId == groupId &&
                 member.Status == status);
 
+        // A student sees the teachers and assistants, and themselves, never
+        // the other students of the group.
+        if (!isStaff)
+        {
+            query = query.Where(member => member.Role != GroupRole.Student || member.UserId == userId);
+        }
+
         query = filter switch
         {
             "teacher" => query.Where(member => member.Role == GroupRole.Teacher),

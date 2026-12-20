@@ -1,0 +1,73 @@
+@namespace ClassBridge.Client.Components.Portal
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using ClassBridge.Client.Contracts
+
+<span class="cb-note-icon tone-@Tone(Item)" aria-hidden="true">
+    <PortalIcon Name="@Icon(Item.Type)" Size="18" />
+</span>
+
+@code {
+    [Parameter, EditorRequired] public NotificationItem Item { get; set; } = default!;
+
+    // A mark below this percentage is a bad grade (the same line the
+    // low-grade alert for teachers uses).
+    private const decimal BadGradePercent = 50m;
+
+    private static readonly Regex Score = new(
+        @"scored\s+(?<got>\d+(?:[.,]\d+)?)\s*/\s*(?<max>\d+(?:[.,]\d+)?)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // red: warnings, bad grades, attendance. yellow: payments. green: the rest.
+    public static string Tone(NotificationItem item)
+    {
+        if (item.Type is NotificationType.Attendance or NotificationType.StudentAlert)
+        {
+            return "red";
+        }
+
+        if (item.Title.Contains("warning", StringComparison.OrdinalIgnoreCase))
+        {
+            return "red";
+        }
+
+        if (item.Type == NotificationType.Payment)
+        {
+            return "yellow";
+        }
+
+        if (item.Type is NotificationType.Quiz or NotificationType.Homework && IsBadGrade(item.Message))
+        {
+            return "red";
+        }
+
+        return "green";
+    }
+
+    private static bool IsBadGrade(string message)
+    {
+        var match = Score.Match(message);
+
+        return match.Success &&
+               decimal.TryParse(match.Groups["got"].Value.Replace(',', '.'), NumberStyles.Number,
+                   CultureInfo.InvariantCulture, out var got) &&
+               decimal.TryParse(match.Groups["max"].Value.Replace(',', '.'), NumberStyles.Number,
+                   CultureInfo.InvariantCulture, out var max) &&
+               max > 0 && got * 100m / max < BadGradePercent;
+    }
+
+    private static string Icon(NotificationType type) => type switch
+    {
+        NotificationType.Announcement => "announcement",
+        NotificationType.Attendance => "attendance",
+        NotificationType.Message => "message",
+        NotificationType.Complaint => "warning",
+        NotificationType.Quiz => "quiz",
+        NotificationType.Homework => "homework",
+        NotificationType.Session => "calendar",
+        NotificationType.Payment => "payments",
+        NotificationType.Report => "report",
+        NotificationType.StudentAlert => "warning",
+        _ => "notification"
+    };
+}

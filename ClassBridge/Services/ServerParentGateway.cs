@@ -30,7 +30,7 @@ public sealed class ServerParentGateway(
 
     public async Task<List<FamilyReport>> GetPublishedReportsAsync() =>
         (await workspace.ParentPublicationsAsync(await UserAsync(), null))
-            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone))
+            .Select(p => new FamilyReport(p.Id, p.Report.Student.Id, p.Report.Month, p.Report.School, p.PublishedUtc, p.Report.Zone, p.Report.End))
             .ToList();
 
     public async Task<FamilyPaymentResult> PayChildGroupAsync(int profileId, int groupId) =>

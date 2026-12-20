@@ -49,6 +49,14 @@ public sealed class StudentMaterialItem
 
     public long SizeBytes { get; set; }
 
+    // Lower-resolution encodes, highest first (e.g. "720p", "480p"), made
+    // in the background after publishing. Empty until ready, or for
+    // anything that isn't a video.
+    public List<string> Qualities { get; set; } = [];
+
+    // Set when the teacher published an interactive version of this PDF.
+    public int? EbookId { get; set; }
+
     // PDF, images, plain text and common videos can open in the browser.
     public bool CanViewInBrowser =>
         ContentType == "application/pdf" ||
@@ -73,6 +81,9 @@ public sealed class StudentHomeworkView
 
     public string Instructions { get; set; } = string.Empty;
 
+    // Set when the homework is done in an interactive ebook.
+    public int? EbookId { get; set; }
+
     public DateTime DueAtUtc { get; set; }
 
     public decimal MaxScore { get; set; }
@@ -80,6 +91,9 @@ public sealed class StudentHomeworkView
     public bool AllowLateSubmissions { get; set; }
 
     public int LatePenaltyPercent { get; set; }
+
+    // Reference files the teacher attached (a worksheet, a reading).
+    public List<AssignmentMaterialItem> Materials { get; set; } = [];
 
     public bool IsPastDue { get; set; }
 

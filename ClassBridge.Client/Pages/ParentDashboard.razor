@@ -5,6 +5,7 @@
 @page "/parent/payments"
 @page "/parent/homework"
 @page "/parent/quizzes"
+@page "/parent/exercises"
 @page "/parent/links"
 @using System.Globalization
 @using ClassBridge.Client.Contracts
@@ -105,6 +106,7 @@
             else
             {
                 @Notices
+                <PerformanceBar Summary="data.Performance" Title="@($"Overall performance · {child.Name}")" />
                 <div class="cb-today" style="--n:4">
                     <a class="cb-tcard" href="/parent/attendance"><small><PortalIcon Name="attendance" />Attendance</small><span class="big"><PopNum Value="@StudentWorkText.Percent(Rate(sessions))" /></span></a>
                     <a class="cb-tcard" href="/parent/homework"><small><PortalIcon Name="homework" />Homework to do</small><span class="big"><PopNum Value="@pending.ToString()" /></span></a>
@@ -116,15 +118,31 @@
                     <section class="cb-panel wide" data-flip="payments">
                         <h2>Payments</h2>
                         <small>@Money(child.Payments.TotalPaidEgp) paid so far@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")</small>
-                        @foreach (var s in child.Payments.Subscriptions.Where(s => s.CanPay))
+                        @* What can be paid now first; with nothing due, the latest payments made. *@
+                        @{
+                            var payable = child.Payments.Subscriptions.Where(s => s.CanPay).Take(Preview).ToList();
+                            var lessonsDue = child.Payments.Lessons.Where(l => l.CanPay).Take(Preview - payable.Count).ToList();
+                        }
+                        @foreach (var s in payable)
                         {
                             @SubscriptionRow(child, s)
                         }
-                        @foreach (var l in child.Payments.Lessons.Where(l => l.CanPay).Take(Preview))
+                        @foreach (var l in lessonsDue)
                         {
                             @LessonRow(child, l)
                         }
-                        <a href="/parent/payments">All payments</a>
+                        @if (payable.Count + lessonsDue.Count == 0)
+                        {
+                            @if (child.Payments.History.Count == 0) { <p>No payments yet.</p> }
+                            @foreach (var p in child.Payments.History.Take(Preview))
+                            {
+                                <div class="entry">
+                                    <div><b>@p.GroupName · @p.Kind</b><small>@Day(p.DateUtc) · Paid by @p.PaidBy</small></div>
+                                    <span class="@(p.Status == "Failed" ? "failed" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
+                                </div>
+                            }
+                        }
+                        <a class="see-more" href="/parent/payments">See more</a>
                     </section>
                     <section class="cb-panel" data-flip="homework">
                         <h2>Homework</h2>
@@ -133,6 +151,10 @@
                     <section class="cb-panel" data-flip="quizzes">
                         <h2>Quizzes</h2>
                         @QuizList(quizzes, Preview)
+                    </section>
+                    <section class="cb-panel" data-flip="exercises">
+                        <h2>Exercises</h2>
+                        @ExerciseList(data.Exercises, Preview)
                     </section>
                     <section class="cb-panel" data-flip="reports">
                         <h2>Published results</h2>
@@ -188,6 +210,9 @@
                                 case "quizzes":
                                     <section class="cb-panel">@QuizList(quizzes, int.MaxValue)</section>
                                     break;
+                                case "exercises":
+                                    <section class="cb-panel">@ExerciseList(data.Exercises, int.MaxValue)</section>
+                                    break;
                                 default:
                                     var shared = published.Where(p => p.ProfileId == child.ProfileId).ToList();
                                     <section class="cb-panel">
@@ -196,7 +221,7 @@
                                         @foreach (var p in shared)
                                         {
                                             <div class="entry">
-                                                <div><b>@p.Month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</b><small>@p.School · Published @WorkspaceTime.Format(p.PublishedUtc, p.ZoneId)</small></div>
+                                                <div><b>@p.Period</b><small>@p.School · Published @WorkspaceTime.Format(p.PublishedUtc, p.ZoneId)</small></div>
                                                 <a href="/family/reports/@p.Id" data-enhance-nav="false">Open report</a>
                                             </div>
                                         }
@@ -239,8 +264,9 @@
         ("links", "Linking requests")];
     private static readonly (string Path, string Text, string Icon)[] Areas = [
         ("attendance", "Attendance", "attendance"), ("payments", "Payments", "payments"), ("reports", "Reports", "report"),
-        ("homework", "Homework", "homework"), ("quizzes", "Quizzes", "quiz")];
-    private const int Preview = 4;
+        ("homework", "Homework", "homework"), ("quizzes", "Quizzes", "quiz"), ("exercises", "Exercises", "homework")];
+    // Each board on the overview shows its two latest entries and a "See more".
+    private const int Preview = 2;
 
     // "/parent/children" was the old Progress tab, which repeated the overview.
     private string view
@@ -310,13 +336,15 @@
         var shared = published.Count(p => p.ProfileId == child.ProfileId);
         var homework = $"{child.Progress.Homework.Count(h => h.SubmittedAtUtc != null)} / {child.Progress.Homework.Count}";
         var quizzes = $"{child.Progress.Quizzes.Count(q => q.AttemptsUsed > 0)} / {child.Progress.Quizzes.Count}";
+        var exercises = $"{child.Progress.Exercises.Count(x => x.Status == StudentExerciseStatus.Done)} / {child.Progress.Exercises.Count}";
         return new()
         {
             ["attendance"] = (rate, rate),
             ["payments"] = due > 0 ? ($"{Money(due)} due now", Money(due)) : ("No subscription overdue", "Paid up"),
             ["reports"] = ($"{shared} from teachers", shared.ToString(CultureInfo.InvariantCulture)),
             ["homework"] = (homework, homework),
-            ["quizzes"] = (quizzes, quizzes)
+            ["quizzes"] = (quizzes, quizzes),
+            ["exercises"] = (exercises, exercises)
         };
     }
 
@@ -376,7 +404,7 @@
                     <span>@StudentWorkText.Label(h.Status)@(h.IsLocked ? " · Locked" : "")</span>
                 </div>
             }
-            @if (homework.Count > limit) { <a href="/parent/homework">All homework</a> }
+            @if (limit != int.MaxValue) { <a class="see-more" href="/parent/homework">See more</a> }
         </text>;
 
     private RenderFragment QuizList(List<StudentQuizListItem> quizzes, int limit) =>
@@ -390,7 +418,27 @@
                     <span>@(q.CanRetake ? "Retake available" : StudentWorkText.QuizLabel(q.Status))@(q.IsLocked ? " · Locked" : "")</span>
                 </div>
             }
-            @if (quizzes.Count > limit) { <a href="/parent/quizzes">All quizzes</a> }
+            @if (limit != int.MaxValue) { <a class="see-more" href="/parent/quizzes">See more</a> }
+        </text>;
+
+    // Which interactive exercises the child has done. No marks, on purpose.
+    private RenderFragment ExerciseList(List<StudentExerciseItem> exercises, int limit) =>
+        @<text>
+            <small>@exercises.Count(x => x.Status == StudentExerciseStatus.Done) of @exercises.Count done</small>
+            @if (exercises.Count == 0) { <p>No exercises to show.</p> }
+            @foreach (var x in exercises.Take(limit))
+            {
+                <div class="entry">
+                    <div><b>@x.Title</b><small>@x.GroupName@(x.DoneAtUtc is { } done ? " · " + StudentWorkText.Date(done) : "")</small></div>
+                    <span>@(x.Status switch
+                    {
+                        StudentExerciseStatus.Done => x.TriesDone > 1 ? "Done · tried again" : "Done",
+                        StudentExerciseStatus.InProgress => "In progress",
+                        _ => "Not started"
+                    })@(x.IsLocked ? " · Locked" : "")</span>
+                </div>
+            }
+            @if (limit != int.MaxValue) { <a class="see-more" href="/parent/exercises">See more</a> }
         </text>;
 
     private RenderFragment ResultList(List<(string Group, StudentGradeItem Mark)> marks, int limit) =>
@@ -405,7 +453,7 @@
                     <span>@StudentWorkText.Score(x.Mark.Score, x.Mark.MaxScore)<small>@StudentWorkText.Percent(x.Mark.Percent)</small></span>
                 </div>
             }
-            @if (marks.Count > limit) { <a href="/parent/reports">All results</a> }
+            @if (limit != int.MaxValue) { <a class="see-more" href="/parent/reports">See more</a> }
         </text>;
 
     private RenderFragment AttendanceList(List<FamilySession> sessions, int limit)
@@ -423,8 +471,8 @@
                         <span class="@(s.Status == AttendanceStatus.Absent ? "absent" : "")">@s.Status</span>
                     </div>
                 }
-                @if (sessions.Count > limit) { <a href="/parent/attendance">Full attendance</a> }
-                <small>Late counts as attended. Excused sessions are excluded.</small>
+                @if (limit == int.MaxValue) { <small>Late counts as attended. Excused sessions are excluded.</small> }
+                else { <a class="see-more" href="/parent/attendance">See more</a> }
             </text>;
     }
 

@@ -1,5 +1,6 @@
 @page "/students"
 @using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
 @using ClassBridge.Client.Components.Portal
 @using ClassBridge.Client.Components.Students
 @using Microsoft.AspNetCore.Components
@@ -53,16 +54,24 @@
                     <tbody>
                         @foreach (var student in _result.Items)
                         {
-                            <tr @key="student.Id">
+                            <tr @key="student.Id" class="cb-row-link" @onclick="() => OpenStudent(student.Id)">
                                 <td>@student.StudentCode</td><td>@student.FullName</td>
                                 <td><div>@(student.Email ?? "—")</div><small>@(student.PhoneNumber ?? "—")</small></td>
                                 <td><PortalStatusBadge Text="@(student.IsArchived ? "Archived" : "Active")"
                                                        Tone="@(student.IsArchived ? "neutral" : "success")" /></td>
                                 <td>
-                                    <div class="cb-toolbar">
-                                        <a href="@($"/students/{student.Id}")" aria-label="@($"View {student.FullName}")">View</a>
+                                    <div class="cb-toolbar" @onclick:stopPropagation="true">
+                                        <a href="@($"/students/{student.Id}")" aria-label="@($"View {student.FullName}")" title="View" class="cb-icon-link"><PortalIcon Name="view" Size="18" /></a>
                                         @if (!student.IsArchived)
-                                        { <a href="@($"/students/{student.Id}/edit")" aria-label="@($"Change the code of {student.FullName}")">Change code</a> }
+                                        { <a href="@($"/students/{student.Id}/edit")" aria-label="@($"Change the code of {student.FullName}")" title="Change code" class="cb-icon-link"><PortalIcon Name="edit" Size="18" /></a> }
+                                        @if (!student.IsArchived && student.HasLoginAccount)
+                                        { <a href="@($"/conversations/new?to={student.UserId}")" aria-label="@($"Message {student.FullName}")" title="Send message" class="cb-icon-link"><PortalIcon Name="message" Size="18" /></a> }
+                                        @if (!student.IsArchived)
+                                        {
+                                            <button type="button" class="cb-button is-warn" disabled="@Busy"
+                                                    aria-label="@($"Give {student.FullName} a warning")"
+                                                    @onclick="() => OpenWarning(student)">Warn</button>
+                                        }
                                     </div>
                                 </td>
                             </tr>
@@ -84,7 +93,97 @@
     }
 </PortalPanel>
 
+@if (_warnFor is { } target)
+{
+    <div class="wn-back" @onclick="CloseWarning">
+        <div class="wn-box" role="dialog" aria-modal="true" aria-labelledby="wn-title" @onclick:stopPropagation="true">
+            <h2 id="wn-title" class="h5">Warn @target.FullName</h2>
+            <p class="text-muted mb-2">
+                @(target.HasLoginAccount
+                    ? "The student and their linked parent get this as a notification."
+                    : "This student has no login account yet, so the warning cannot be delivered.")
+            </p>
+            <label class="form-label" for="wn-reason">Reason</label>
+            <textarea id="wn-reason" class="form-control" rows="4" maxlength="500" dir="auto"
+                      @bind="_warnReason" @bind:event="oninput"></textarea>
+            <small class="text-muted"><span data-no-tr>@(_warnReason?.Length ?? 0) / 500</span></small>
+
+            @if (_warnError is not null)
+            {
+                <div class="alert alert-danger mt-2 mb-0" role="alert">@_warnError</div>
+            }
+
+            <div class="d-flex justify-content-end gap-2 mt-3">
+                <button type="button" class="cb-button is-secondary" disabled="@_warnBusy" @onclick="CloseWarning">Cancel</button>
+                <button type="button" class="cb-button is-warn"
+                        disabled="@(_warnBusy || !target.HasLoginAccount || (_warnReason?.Trim().Length ?? 0) < 3)"
+                        @onclick="SendWarningAsync">Send warning</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_warnDone is not null)
+{
+    <div class="alert alert-success wn-toast" role="status">@_warnDone</div>
+}
+
 @code {
+    [Inject] private IStudentWarningGateway Warnings { get; set; } = default!;
+
+    private StudentListItem? _warnFor;
+    private string? _warnReason;
+    private string? _warnError;
+    private string? _warnDone;
+    private bool _warnBusy;
+
+    private void OpenStudent(int id) => Navigation.NavigateTo("/students/" + id);
+
+    private void OpenWarning(StudentListItem student)
+    {
+        _warnFor = student;
+        _warnReason = null;
+        _warnError = null;
+        _warnDone = null;
+    }
+
+    private void CloseWarning()
+    {
+        if (!_warnBusy)
+        {
+            _warnFor = null;
+        }
+    }
+
+    private async Task SendWarningAsync()
+    {
+        if (_warnFor is null || _warnBusy)
+        {
+            return;
+        }
+
+        _warnBusy = true;
+        _warnError = null;
+
+        try
+        {
+            _warnDone = await Warnings.WarnAsync(_warnFor.Id, _warnReason ?? string.Empty);
+            _warnFor = null;
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException exception)
+        {
+            _warnError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _warnError = "The warning could not be sent. Please try again.";
+        }
+        finally
+        {
+            _warnBusy = false;
+        }
+    }
+
     private string? _search;
     private bool _includeArchived;
     private int? _groupFilter;
