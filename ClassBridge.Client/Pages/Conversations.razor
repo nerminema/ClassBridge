@@ -62,7 +62,8 @@
                                 @if (row.HasMessages) { <time class="@(row.Unread > 0 ? "is-new" : "")">@ListTime(row.AtUtc)</time> }
                             </span>
                             <span class="wa-item-bottom">
-                                <span class="wa-preview" dir="auto">@(row.Preview.Length > 0 ? row.Preview : row.Subtitle)</span>
+                                @if (row.Preview.Length > 0) { <span class="wa-preview" dir="auto" data-no-tr>@row.Preview</span> }
+                                else { <span class="wa-preview" dir="auto">@row.Subtitle</span> }
                                 @if (row.Unread > 0) { <span class="wa-badge" aria-label="@($"{row.Unread} unread")">@row.Unread</span> }
                             </span>
                         </span>
@@ -108,7 +109,9 @@
                     else
                     {
                         <b dir="auto" data-no-tr>@_chat.Title</b>
-                        <small dir="auto" data-no-tr>@_chat.Subtitle</small>
+                        @* A group lists its members' names; a person shows their role, which is translated. *@
+                        @if (_chat.IsGroup) { <small dir="auto" data-no-tr>@_chat.Subtitle</small> }
+                        else { <small>@_chat.Subtitle</small> }
                     }
                 </div>
                 @if (_chat.CanRename && !_renaming)
@@ -130,8 +133,8 @@
                             {
                                 <span class="wa-sender" style="@SenderColor(message.SenderName)" dir="auto" data-no-tr>@message.SenderName</span>
                             }
-                            <span class="wa-text" dir="auto">@message.Body</span>
-                            <time data-no-tr>@WorkspaceTime.ToLocal(message.SentAtUtc).ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture)</time>
+                            <span class="wa-text" dir="auto" data-no-tr>@message.Body</span>
+                            <time>@WorkspaceTime.ToLocal(message.SentAtUtc).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)</time>
                         </div>
                     </div>
                 }
@@ -260,8 +263,11 @@
         {
             if (_attach)
             {
+                // The chat can finish loading before its message box is drawn. Then this
+                // answers false and the next render tries again.
+                var key = _loadedKey;
+                if (!await JS.InvokeAsync<bool>("cbChat.attach", _input, _self) || key != _loadedKey) return;
                 _attach = false;
-                await JS.InvokeVoidAsync("cbChat.attach", _input, _self);
             }
 
             if (_scrollNext)

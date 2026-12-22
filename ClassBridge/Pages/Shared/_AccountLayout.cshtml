@@ -3,6 +3,7 @@
 @using ClassBridge.Client.Layout
 @using ClassBridge.Client.Components.Portal
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@inject ClassBridge.Services.NotificationService Notifications
 @{
 // The server project has its own PortalIcon under the same name; either one draws these.
 #pragma warning disable CS0436
@@ -57,6 +58,9 @@
         var mine = PortalNavigation.ForUser(User).ToList();
         var chat = mine.Where(i => i.Menu == PortalNavigation.ChatMenu).ToList();
         var name = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Account";
+        var unread = 0;
+        try { unread = await Notifications.GetUnreadCountAsync(User); }
+        catch (Exception) { /* the page still opens when the count cannot be loaded */ }
         <header class="cb-header">
             <div class="cb-topbar">
                 <a href="/" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
@@ -85,8 +89,12 @@
                             </div>
                         </details>
                     }
-                    <a class="cb-icon-button" href="/notifications" data-enhance-nav="false" title="Notifications" aria-label="Notifications">
+                    <a class="cb-icon-button" href="/notifications" data-enhance-nav="false" title="Notifications" aria-label="@(unread > 0 ? $"Notifications, {unread} unread" : "Notifications")">
                         <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("notification")" param-Size="22" />
+                        @if (unread > 0)
+                        {
+                            <span class="dot" aria-hidden="true">@(unread > 99 ? "99+" : unread.ToString())</span>
+                        }
                     </a>
                     <details class="cb-drop" name="cb-menu" data-cb-nav>
                         <summary class="cb-account-toggle" aria-label="Account menu">
@@ -101,6 +109,9 @@
                             {
                                 <component type="typeof(NavLinkItem)" render-mode="Static" param-Item="item" />
                             }
+                            <a class="cb-nav-link cb-support-item" href="mailto:classbridgesupport@gmail.com?subject=ClassBridge%20support" data-enhance-nav="false">
+                                <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("message")" param-Size="19" /><span>Contact support</span>
+                            </a>
                             <a class="cb-nav-link" href="/account/logout" data-enhance-nav="false">
                                 <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@("logout")" param-Size="19" /><span>Sign out</span>
                             </a>

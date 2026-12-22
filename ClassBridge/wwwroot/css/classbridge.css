@@ -162,7 +162,10 @@ input[type=range]{accent-color:var(--teal)}
 /* One bar on top: brand, search and account, then the row of tabs.
    It has no blur behind it: that would trap the fixed drop-downs on phones. */
 .cb-header{position:sticky;top:0;z-index:30;background:var(--surface);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
-.cb-header>*{width:100%;max-width:1240px;margin-inline:auto;padding-inline:32px}
+/* The page follows the window: it widens with the screen and keeps 92px free at
+   each side, where the assistant button sits, so the button never covers anything. */
+:root{--page-width:clamp(1240px,100vw - 120px,2560px)}
+.cb-header>*{width:100%;max-width:var(--page-width);margin-inline:auto;padding-inline:32px}
 .cb-brand{display:flex;flex:none;align-items:center;min-height:44px;text-decoration:none}
 .cb-brand .lockup{height:30px}
 .cb-brand .brandmark{display:none}
@@ -185,7 +188,7 @@ input[type=range]{accent-color:var(--teal)}
 .cb-icon-link:hover,.cb-icon-link:focus-visible{background:var(--teal-soft)}
 
 /* WhatsApp-style messages */
-.wa{--wa-mine:#d9fdd3;--wa-theirs:#fff;--wa-wall:#efeae2;--wa-text:#111b21;display:grid;grid-template-columns:minmax(260px,360px) 1fr;height:calc(100vh - 150px);min-height:460px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.wa{--wa-mine:#d9fdd3;--wa-theirs:#fff;--wa-wall:#efeae2;--wa-text:#111b21;display:grid;grid-template-columns:minmax(260px,360px) 1fr;height:calc(100dvh - 238px);min-height:460px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
 :root.theme-dark .wa{--wa-mine:#005c4b;--wa-theirs:#202c33;--wa-wall:#0b141a;--wa-text:#e9edef}
 .wa-side{display:flex;flex-direction:column;min-height:0;border-inline-end:1px solid var(--line)}
 .wa-side-head{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1rem}
@@ -232,6 +235,8 @@ input[type=range]{accent-color:var(--teal)}
 .wa-rename input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:.3rem .5rem;background:var(--bg);color:var(--text)}
 .wa-mini{border:0;border-radius:8px;padding:.3rem .7rem;background:var(--teal-strong);color:#fff}
 .wa-mini.is-plain{background:var(--tint);color:var(--text)}
+/* An English name on an Arabic page still sits beside the picture. */
+[dir=rtl] .wa-head-text>:is(b,small){text-align:right}
 .wa-messages{flex:1;overflow-y:auto;padding:1rem clamp(.6rem,5%,3rem);display:flex;flex-direction:column;gap:.25rem}
 .wa-note{align-self:center;background:var(--surface);color:var(--text-muted);padding:.3rem .8rem;border-radius:8px;font-size:.85rem}
 .wa-day{align-self:center;margin:.6rem 0}
@@ -250,7 +255,9 @@ input[type=range]{accent-color:var(--teal)}
 .wa-send{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:#25d366;color:#fff;display:inline-grid;place-items:center;cursor:pointer}
 .wa-send:disabled{background:var(--line);cursor:default}
 @media (max-width:760px){
-  .wa{grid-template-columns:1fr;height:calc(100vh - 120px)}
+  .wa{grid-template-columns:1fr;height:calc(100dvh - 290px);min-height:360px}
+  /* The assistant's round button would cover Send. */
+  body:has(.wa.has-chat) .cb-ai-fab{display:none}
   .wa .wa-main{display:none}
   .wa.has-chat .wa-side{display:none}
   .wa.has-chat .wa-main{display:flex}
@@ -282,6 +289,8 @@ input[type=range]{accent-color:var(--teal)}
 .ea-chart{width:100%;height:auto;display:block}
 .ea-grid{stroke:var(--line);stroke-width:1}
 .ea-axis{font:500 11px var(--sans);fill:var(--text-muted)}
+/* In a right-to-left page "end" would mean the other side and put the scale on the grid lines. */
+.ea-axis[text-anchor=end]{direction:ltr}
 .ea-line{fill:none;stroke:var(--teal);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .ea-dot{fill:var(--surface);stroke:var(--teal);stroke-width:3}
 .ea-stem{stroke:var(--teal);stroke-width:3;stroke-linecap:round}
@@ -509,7 +518,7 @@ html.vt-theme::view-transition-new(root){z-index:2}
 @media (hover:hover){.cb-note-row:hover{background:var(--tint)}}
 .cb-pop-foot{display:flex;align-items:center;justify-content:center;min-height:44px;font-weight:600;font-size:14px}
 
-.cb-content{flex:1;width:100%;max-width:1240px;margin-inline:auto;padding:32px;min-width:0;outline:none}
+.cb-content{flex:1;width:100%;max-width:var(--page-width);margin-inline:auto;padding:32px;min-width:0;outline:none}
 .cb-back{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;padding:6px 14px 6px 10px;min-height:40px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background-color var(--dur-ui) var(--ease-out),border-color var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
 .cb-back:active{transform:scale(.97)}
 .cb-back:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
@@ -522,7 +531,7 @@ html.vt-theme::view-transition-new(root){z-index:2}
    between places, which must not scroll the page sideways. */
 .cb-content:has([data-view]){overflow-x:clip}
 .cb-content:has(.is-spot){padding-block:16px}
-.cb-content:has(.is-spot)~.cb-page-footer{display:none}
+.cb-content:has(.is-spot,.wa)~.cb-page-footer{display:none}
 /* The referrer's dashboard is one screen. */
 .cb-content:has(.rf){padding-block:16px}
 .cb-content:has(.rf)~.cb-page-footer{display:none}
@@ -533,6 +542,8 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .theme-dark .cb-tcard.is-highlight small{color:#D4D4D4}.cb-frame:not(.is-spot),.cb-frame:not(.is-spot)>.cb-spot-main,.cb-frame:not(.is-spot)>.cb-spot-main>.cb-spot-body{display:contents}
 .cb-frame.is-spot{display:grid;grid-template-columns:minmax(0,1fr) 136px;gap:16px;height:calc(100dvh - var(--spot-off,150px));min-height:460px}
 .is-spot>.cb-spot-main{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+/* A window opened inside the frame must cover the sticky header (z-index 30) and the assistant button (900). */
+.is-spot>.cb-spot-main:has(.ea-modal,.wn-back){z-index:1060}
 /* The report pages sit in the same frame, width and padding as the app's own pages. */
 .report-frame .report{max-width:none;margin:0;padding:20px 8px}
 /* Only the top edge of the frame: a faint bar with the logo's mark. */
@@ -540,8 +551,28 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-spot-head .brandmark{flex:none;width:28px;height:28px}
 .cb-spot-head b{font:700 18px/24px var(--display)}
 .cb-spot-head small{margin-inline-start:auto;font-size:13px}
-.is-spot .cb-spot-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 8px}
+/* Positioned, so hidden labels inside scroll with it instead of making the window taller. */
+.is-spot .cb-spot-body{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 8px}
 .cb-content .is-spot .cb-spot-body .sticky-top{top:0}
+/* The Back button above a frame takes 56px of the window's height. */
+.cb-back~.cb-frame.is-spot{--spot-off:206px}
+.cb-content:has(>.cb-back) .family.is-spot>.spot{height:calc(100dvh - 271px)}
+/* The parent's sections are plain white cards with the site's teal, not a colour each. Dark mode is neutral already. */
+:root:not(.theme-dark) .family.is-spot :is(.spot-main,.spot-tile){--accent:var(--teal);--tint:var(--surface);--accent-ink:var(--teal)}
+:root:not(.theme-dark) .family.is-spot .spot-main{border:1px solid var(--line);background:var(--bg)}
+:root:not(.theme-dark) .family.is-spot .spot-tile{background:var(--surface)}
+:root:not(.theme-dark) .family.is-spot .spot-main :is(h2,.focus-head b){color:var(--ink)}
+@media(hover:hover){:root:not(.theme-dark) .family.is-spot .spot-tile:hover{border-color:var(--teal)}}
+/* The children's names wrap on a phone instead of pushing the parent's page wider than the screen. */
+.family{grid-template-columns:minmax(0,1fr)}
+@media(max-width:620px){.family :is(.banner,.spot-bar) .cb-seg{flex-wrap:wrap}}
+/* Arrows follow the reading direction. */
+[dir=rtl] .wa-back{transform:none}
+[dir=rtl] .wa-send>svg:not(.wa-sending){transform:scaleX(-1)}
+/* A framed chat fills its frame, so the message box is always in view. */
+@media(min-width:861px){.is-spot .cb-spot-body>.wa{height:100%;min-height:0}}
+/* On a phone an open chat has its own header and needs the room. */
+@media(max-width:860px){.cb-frame.is-spot:has(.wa.has-chat) :is(.cb-spot-side,.cb-spot-head){display:none}}
 .cb-spot-side{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,136px);align-content:start;gap:12px;min-height:0}
 .cb-spot-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:0;overflow:hidden;padding:8px;border-radius:var(--r-md);background:var(--mute);color:var(--on-mute);font-weight:600;font-size:13px;line-height:17px;text-align:center;text-decoration:none;transition:background-color var(--dur-ui) var(--ease-out),color var(--dur-ui) var(--ease-out)}
 .cb-spot-tile:focus-visible,.cb-spot-tile:active{background:var(--spot);color:var(--on-spot)}
@@ -597,7 +628,7 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-quality-opt{border:0;border-radius:6px;background:none;color:#fff;font:inherit;font-size:13px;padding:6px 10px;text-align:start;cursor:pointer}
 .cb-quality-opt.is-active{background:rgba(255,255,255,.22);font-weight:600}
 @media(hover:hover){.cb-quality-opt:hover{background:rgba(255,255,255,.15)}}
-.cb-page-footer{width:100%;max-width:1240px;margin-inline:auto;padding:0 32px 24px;font-size:13px;color:var(--text-muted)}
+.cb-page-footer{width:100%;max-width:var(--page-width);margin-inline:auto;padding:0 32px 24px;font-size:13px;color:var(--text-muted)}
 .cb-page-footer span{margin-inline-start:12px}
 .cb-dir{transition:none}
 html[dir=rtl] .cb-dir{scale:-1 1}
@@ -624,6 +655,14 @@ html[dir=rtl] .cb-content :is(p,h1,h2,h3,h4,li,td,th,small,dt,dd,legend,.form-te
 .cb-metric-card{padding:16px 24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
 .cb-metric-label{font-size:13px;line-height:20px;font-weight:500;color:var(--text-muted)}
 .cb-metric-value{font:700 30px/40px var(--display);color:var(--ink);margin:4px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+/* Money: plain, even digits, clear commas, and the piastres and currency smaller. */
+.cb-metric-value.is-money{font-family:var(--latin);letter-spacing:-.01em}
+.is-money>[dir=ltr]{unicode-bidi:isolate;white-space:nowrap}
+@media(max-width:620px){.cb-metric-card:has(>.is-money):not(.ea-modal-box *){container-type:inline-size}
+.cb-metric-card:not(.ea-modal-box *)>.is-money{font-size:min(24px,19cqi);line-height:1.2}
+.cb-metric-card:not(.ea-modal-box *)>.is-money.is-long{font-size:min(24px,15cqi)}}
+.money-comma{margin:0 .08em 0 .03em;font-size:1.25em;line-height:0;color:var(--teal)}
+.money-small{font-size:.6em;font-weight:600;letter-spacing:0;color:var(--text-muted)}
 .cb-metric-foot{font-size:13px;line-height:20px;color:var(--text-muted)}
 .cb-metric-foot.is-warning{color:var(--amber-ink)}
 .cb-split{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr);gap:24px}
@@ -718,7 +757,8 @@ a.cb-tcard:active{transform:scale(.98)}
 .cb-tcard.is-highlight :focus-visible{outline-color:#fff}
 .cb-cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
 .cb-cols.is-even{grid-template-columns:repeat(2,minmax(0,1fr))}
-.cb-stack{display:grid;gap:24px;min-width:0}
+/* cb-mobile.js puts the same class on tables, which must keep their own layout. */
+div.cb-stack{display:grid;gap:24px;min-width:0}
 .cb-home .cb-panel{margin:0}
 .cb-panel-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:12px}
 .cb-panel-title h2{flex:1 1 0;min-width:min(100%,8em)}
@@ -794,6 +834,22 @@ html[dir=rtl] .cb-g-row .cb-g-name{padding:0 16px 0 4px}
 .blazor-error-boundary{background:var(--danger-soft);padding:16px;color:var(--danger);border-radius:var(--r-md)}
 .blazor-error-boundary::after{content:"An error has occurred."}
 
+/* Opening a page (cb-ui.js): empty boxes move, the logo plays, then the page appears.
+   Opacity, not visibility, so the page can still place the keyboard focus. */
+.cb-stage{position:fixed;inset:0;z-index:29;overflow:hidden;pointer-events:none}
+.cb-stage>i{position:absolute;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+.cb-stage>.is-tile{border:0;border-radius:var(--r-md);background:var(--mute)}
+.theme-dark .cb-stage-logo .cbl-arch{stroke:var(--ink)}
+.theme-dark .cb-stage-logo .cbl-pier{fill:var(--ink)}
+.cb-stage-logo{position:absolute;transform:translate(-50%,-50%)}
+.cb-stage-logo .cb-busy-mark{position:static}
+.cb-stage-logo svg{display:block;width:96px;height:96px;overflow:visible}
+.cb-stage-logo :is(.cbl-arch,.cbl-pier,.cbl-dot){animation-duration:1.3s}
+.cb-arriving :is(.cb-spot-head,.cb-spot-body>*){opacity:0!important;pointer-events:none}
+
+/* Wide screens: the side column takes a share of the extra room. */
+@media (min-width:1500px){.cb-cols:not(.is-even){grid-template-columns:minmax(0,1fr) minmax(340px,28%)}}
+
 /* =========================================================== breakpoints */
 @media (max-width:1200px){
 .cb-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -843,6 +899,10 @@ html[dir=rtl] .cb-g-row .cb-g-name{padding:0 16px 0 4px}
 .table-responsive>.table>tbody>tr>td:not([colspan]){min-width:108px}}
 @media (max-width:430px){.cb-search{min-width:44px}.cb-search:not(:focus-within) label{padding-inline:11px;gap:0}.cb-search:not(:focus-within) input::placeholder{color:transparent}.cb-search:focus-within{position:absolute;inset-inline:16px;z-index:2}}
 @media (max-width:480px){.cb-header .cb-brand{display:none}.cb-topbar,.cb-topbar-right{gap:4px}}
+/* No room for "Contact support" in a phone's top bar: it is in the account menu there. */
+.cb-support-item{display:none}
+@media (max-width:640px){.cb-topbar .support-link{display:none}.cb-support-item{display:flex}}
+@media (max-width:380px){.cb-topbar .motion-btn{display:none}}
 @media (max-width:359px){.cb-topbar,.cb-topbar-right{gap:0}.cb-topbar .theme-btn{display:none}}
 /* Small phones: the tabs wrap onto as many rows as they need, so every one is fully visible.
    The bar scrolls away with the page and the menus open right under it. */
@@ -857,7 +917,7 @@ html[dir=rtl] .cb-g-row .cb-g-name{padding:0 16px 0 4px}
 .cb-content .sticky-top{top:0}}
 /* Phones: tables become one card per row, labelled by cb-mobile.js. */
 @media (max-width:600px){
-.cb-stack{display:block;border:0;background:none}
+table.cb-stack{display:block;border:0;background:none}
 .cb-stack thead{display:none}
 .cb-stack tbody,.cb-stack tr{display:block}
 .cb-stack tr{margin-bottom:10px;padding:4px 0;border:1px solid var(--line)!important;border-radius:var(--r-md);background:var(--surface)}

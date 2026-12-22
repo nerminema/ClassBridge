@@ -75,8 +75,8 @@
         <PortalMetricCard Label="This month" Value="@Egp(Current?.NetEgp ?? 0)" Footnote="@($"{Current?.NewStudents ?? 0} new student(s)")" />
         <div class="ea-withdraw-card">
             <button class="cb-button" type="button" @onclick="OpenWithdraw">Withdraw</button>
-            <small>@Egp(_view.AvailableEgp) available</small>
-            @if (_view.RequestedEgp is { } pending) { <small>@Egp(pending) requested</small> }
+            <small>@($"{Egp(_view.AvailableEgp)} available")</small>
+            @if (_view.RequestedEgp is { } pending) { <small>@($"{Egp(pending)} requested")</small> }
         </div>
     </div>
 
@@ -185,7 +185,7 @@
 
     @foreach (var line in Highlights())
     {
-        <p class="ea-good" role="status"><PortalIcon Name="sparkles" Size="18" /> <span data-no-tr>@line</span></p>
+        <p class="ea-good" role="status"><PortalIcon Name="sparkles" Size="18" /> <span>@line</span></p>
     }
 
     <div class="ea-charts">
@@ -268,7 +268,7 @@
             </div>
             @if (_view.PaymentsTruncated)
             {
-                <p class="small text-muted mt-2">Showing the newest @_view.Payments.Count of @_view.PaymentCount payments. The totals include all of them.</p>
+                <p class="small text-muted mt-2">@($"Showing the newest {_view.Payments.Count} of {_view.PaymentCount} payments. The totals include all of them.")</p>
             }
         }
     </PortalPanel>

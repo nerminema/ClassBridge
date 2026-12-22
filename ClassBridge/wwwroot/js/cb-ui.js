@@ -78,7 +78,9 @@
   // labels; text without an entry (and people's own text) stays as written.
   const originals = new WeakMap();      // node -> { key: [english, shown] }
   const ATTRS = ['placeholder', 'aria-label', 'title', 'data-label'];
-  const SKIP = 'script,style,textarea,[data-no-tr],.lang,.theme-btn,.motion-btn';
+  const SKIP_ALL = 'script,style,[data-no-tr],.lang,.theme-btn,.motion-btn';
+  // What is typed in a textarea is never translated, but its placeholder and label are.
+  const SKIP = SKIP_ALL + ',textarea';
   const translates = () => document.body && document.body.hasAttribute('data-translate');
 
   // The same labels come back on every page, so each is worked out once.
@@ -160,7 +162,9 @@
     const known = store[key];
     // Unchanged since we last wrote it: work from the English original.
     const english = known && known[1] === now ? known[0] : now;
-    const shown = isArabic() ? arabic(english) : english;
+    // "Open" on a button is something to do; anywhere else it is a status.
+    const action = key === 'text' && english.trim() === 'Open' && node.parentElement && node.parentElement.matches('a,button,.btn');
+    const shown = !isArabic() ? english : action ? 'افتح' : arabic(english);
     store[key] = [english, shown];
     if (shown !== now) write(shown);
   }
@@ -178,10 +182,15 @@
       }
       return;
     }
-    if (root.nodeType !== 1 || root.closest(SKIP)) return;
+    if (root.nodeType !== 1 || root.closest(SKIP_ALL)) return;
     translateElement(root);
+    if (root.matches('textarea')) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-      acceptNode: n => n.nodeType === 1 && n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+      acceptNode: n => {
+        if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
+        if (!n.matches(SKIP_ALL)) translateElement(n);
+        return NodeFilter.FILTER_REJECT;
+      }
     });
     let n;
     while ((n = walker.nextNode())) {
@@ -198,7 +207,7 @@
       for (const m of list) {
         if (m.type === 'childList') m.addedNodes.forEach(translate);
         else if (m.type === 'characterData') translate(m.target);
-        else if (!m.target.closest(SKIP)) translateElement(m.target);
+        else if (!m.target.closest(SKIP_ALL)) translateElement(m.target);
       }
     });
     observer.observe(document.body, {
@@ -427,75 +436,153 @@
   });
 
   /* ---------------------------------------------------- page transitions */
-  // A short fade when the address changes. Playing it on the container keeps
-  // every component (and its state) in place.
-  let path = location.pathname;
+  // Opening a page plays in three steps: empty boxes move from what was clicked
+  // to where it goes, then the logo draws itself, then the page's text and
+  // buttons fade in. Only the empty boxes ever change size, never text.
+  const MOVE_MS = 460, LOGO_MS = 700, LOGO_MAX_MS = 3000;
+  let path = location.pathname, trip = null, clicked = null;
 
-  // Sections marked data-flip move from their old place to their new one when
-  // the page's data-view changes (the parent's and teacher's sections). The old
-  // places are noted before the address changes; the page is redrawn a moment
-  // later. A section opened from a menu or a card grows out of what was clicked.
-  let flip = null, clicked = null;
-  const places = root => new Map([...root.querySelectorAll('[data-flip]')]
-    .map(e => [e.dataset.flip, e.getBoundingClientRect()]));
+  // Sections marked data-flip exist before and after the change, in another place.
+  const plain = r => ({ left: r.left, top: r.top, width: r.width, height: r.height });
+  const places = () => new Map([...document.querySelectorAll('[data-view] [data-flip]')]
+    .map(e => [e.dataset.flip, plain(e.getBoundingClientRect())]).filter(([, r]) => r.width && r.height));
+
   document.addEventListener('click', e => {
-    const link = e.target.closest('a[href]'), view = document.querySelector('[data-view]');
-    if (!view || !link || !link.closest('.cb-pop, .cb-tabs, .cb-today, .cb-quick-actions, .cb-spot-side')) return;
-    const menu = link.closest('.cb-pop'), dest = new URL(link.href).pathname, rects = new Map();
-    (menu ? menu.querySelectorAll('a[href]') : [link]).forEach(a => {
-      const r = a.getBoundingClientRect();
-      if (r.width) rects.set(new URL(a.href).pathname, r);
+    const el = e.target.closest('a[href],button');
+    if (!el || (el.href && el.origin !== location.origin)) return;
+    const menu = el.href && el.closest('.cb-pop'), rects = new Map();
+    if (menu) menu.querySelectorAll('a[href]').forEach(a => {
+      const r = plain(a.getBoundingClientRect());
+      if (r.width) rects.set(a.pathname, r);
     });
-    clicked = { dest, at: Date.now(), rects };
+    // A button has no address; the page it opens starts from the button.
+    clicked = { dest: el.href ? el.pathname : null, at: Date.now(), rect: plain(el.getBoundingClientRect()), rects };
     // A page that loads in full forgets everything, so the places travel with it.
-    if (link.dataset.enhanceNav === 'false') {
-      const all = [...new Map([...rects, ...places(view)])]
-        .map(([key, r]) => [key, { left: r.left, top: r.top, width: r.width, height: r.height }]);
-      try { sessionStorage.setItem('cb-flip', JSON.stringify({ dest, at: Date.now(), all })); } catch (x) { /* private mode */ }
+    if (el.href && el.dataset.enhanceNav === 'false') {
+      try {
+        sessionStorage.setItem('cb-flip', JSON.stringify({
+          dest: clicked.dest, at: clicked.at, rect: clicked.rect, all: [...new Map([...rects, ...places()])]
+        }));
+      } catch (x) { /* private mode */ }
     }
   }, true);
   addEventListener('DOMContentLoaded', () => {
     let saved = null;
     try { saved = JSON.parse(sessionStorage.getItem('cb-flip')); sessionStorage.removeItem('cb-flip'); } catch (x) { /* nothing saved */ }
-    if (saved && !reduced.matches && saved.dest === location.pathname && Date.now() - saved.at < 6000)
-      requestAnimationFrame(() => slide(document, new Map(saved.all)));
+    if (saved && saved.dest === location.pathname && Date.now() - saved.at < 6000 && startTrip(new Map(saved.all), saved.rect))
+      trip.arrive();
   });
 
-  function noteSections(dest) {
-    const view = document.querySelector('[data-view]');
-    if (!view || reduced.matches) return;
-    if (flip) flip.stop();
-    const from = places(view);
-    if (clicked && clicked.dest === dest && Date.now() - clicked.at < 1500)
-      clicked.rects.forEach((r, key) => { if (!from.has(key)) from.set(key, r); });
-    // Whether something will slide; if not, the page fades as usual.
-    const last = dest.split('/').pop();
-    const animates = from.has(dest) || from.has(last) || (last === 'dashboard' && dest.startsWith('/parent/'));
-    const old = view.dataset.view;
-    const watcher = new MutationObserver(() => {
-      const next = document.querySelector('[data-view]');
-      if (next && next.dataset.view === old) return;
-      flip.stop();
-      if (next) slide(next, from);
+  // Called just before the address changes, while the old page is still there.
+  function leave(dest) {
+    // Moving between chats keeps the list on screen, so nothing is played.
+    const chat = p => p.startsWith('/conversations');
+    if (trip) trip.end();
+    if (chat(dest) && chat(path)) return;
+    const tap = clicked && (!clicked.dest || clicked.dest === dest) && Date.now() - clicked.at < 1500 ? clicked : null;
+    const from = places();
+    if (tap) {
+      tap.rects.forEach((r, key) => { if (!from.has(key)) from.set(key, r); });
+      if (!from.has(dest)) from.set(dest, tap.rect);
+    }
+    const old = document.querySelector('[data-view]')?.dataset.view;
+    if (!startTrip(from, tap && tap.rect)) return;
+    // The new page is drawn a moment later: another section opens, or the page body is replaced.
+    const go = () => { watcher.disconnect(); clearTimeout(timer); mine.arrive(); };
+    const mine = trip, timer = setTimeout(go, 500);
+    const watcher = new MutationObserver(list => {
+      if (document.querySelector('[data-view]')?.dataset.view !== old ||
+          list.some(m => m.type === 'childList' && m.target.matches('.cb-spot-body'))) go();
     });
-    const timer = setTimeout(() => flip && flip.stop(), 4000);
-    flip = { animates, stop() { watcher.disconnect(); clearTimeout(timer); flip = null; } };
     watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-view'] });
   }
-  function slide(view, from) {
-    view.querySelectorAll('[data-flip]').forEach(e => {
-      const a = from.get(e.dataset.flip), b = e.getBoundingClientRect();
-      if (!a || !b.width || !b.height) return;
-      const move = `translate(${a.left - b.left}px, ${a.top - b.top}px)`;
-      // A section that opens up is uncovered, so its text is never stretched;
-      // one that shrinks is scaled down into its new place.
-      const frames = b.width * b.height > a.width * a.height
-        ? [{ transform: move, clipPath: `inset(0 ${Math.max(0, b.width - a.width)}px ${Math.max(0, b.height - a.height)}px 0 round 14px)` },
-           { transform: 'none', clipPath: 'inset(0 0 0 0 round 14px)' }]
-        : [{ transformOrigin: '0 0', transform: `${move} scale(${a.width / b.width}, ${a.height / b.height})` },
-           { transformOrigin: '0 0', transform: 'none' }];
-      e.animate(frames, { duration: 520, easing: EASE });
-    });
+
+  const isLoading = content => [...content.querySelectorAll('[role=status],p.text-muted')]
+    .some(e => /^\s*(Loading|جار)/.test(e.textContent));
+
+  function startTrip(from, tapped) {
+    const content = document.querySelector('.cb-content');
+    if (!content || !content.querySelector('.cb-spot-body') || reduced.matches) return false;
+    const stage = document.createElement('div');
+    stage.className = 'cb-stage';
+    stage.setAttribute('aria-hidden', 'true');
+    stage.setAttribute('data-no-tr', '');
+    document.body.append(stage);
+    h.classList.add('cb-arriving');
+    let alive = true, arrived = false;
+    const me = trip = {
+      end() {
+        if (!alive) return;
+        alive = false;
+        clearTimeout(safety);
+        stage.remove();
+        h.classList.remove('cb-arriving');
+        if (trip === me) trip = null;
+      },
+      // Waits for the next frame, when the new page has its final layout.
+      arrive() {
+        if (arrived) return;
+        arrived = true;
+        requestAnimationFrame(() => { if (alive) move(); });
+      }
+    };
+    // Whatever goes wrong, the page itself must appear.
+    const safety = setTimeout(me.end, 6000);
+
+    const box = (a, b, tile) => {
+      const el = document.createElement('i');
+      if (tile) el.className = 'is-tile';
+      const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      Object.assign(el.style, at(b));
+      stage.append(el);
+      const motion = el.animate(a ? [at(a), at(b)] : [{ opacity: 0 }, { opacity: 1 }], { duration: MOVE_MS, easing: EASE });
+      // A tile beside the page shows itself once its box has landed.
+      if (tile) motion.onfinish = () => el.remove();
+    };
+    const inWindow = r => ({ ...r, height: Math.max(80, Math.min(r.top + r.height, innerHeight - 16) - r.top) });
+
+    function move() {
+      const main = content.querySelector('.is-spot>.cb-spot-main'), first = content.querySelector('.cb-spot-body>*');
+      const outer = plain((main || first || content).getBoundingClientRect());
+      const room = inWindow(main ? outer : { ...outer, height: innerHeight });
+      let covered = false;
+      document.querySelectorAll('[data-view] [data-flip]').forEach(e => {
+        const a = from.get(e.dataset.flip), b = plain(e.getBoundingClientRect());
+        if (!a || !b.width || !b.height || b.top > innerHeight) return;
+        if (['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 2)) return;
+        if (e === main || !main) covered = true;
+        box(inWindow(a), inWindow(b), e.matches('.cb-spot-tile'));
+        e.animate([{ opacity: 0 }, { opacity: 0 }], { duration: MOVE_MS });
+      });
+      if (!covered) box(tapped, room);
+      setTimeout(() => { if (alive) logo(room); }, MOVE_MS);
+    }
+
+    function logo(room) {
+      const mark = document.createElement('div');
+      mark.className = 'cb-stage-logo';
+      mark.innerHTML = BUSY_MARK;
+      mark.style.left = room.left + room.width / 2 + 'px';
+      mark.style.top = room.top + room.height / 2 + 'px';
+      stage.append(mark);
+      const shown = Date.now();
+      // Stays while the page is still fetching what it shows.
+      const wait = () => {
+        if (!alive) return;
+        const time = Date.now() - shown;
+        if (time < LOGO_MS || (time < LOGO_MAX_MS && isLoading(content))) { setTimeout(wait, 60); return; }
+        show();
+      };
+      setTimeout(wait, LOGO_MS);
+    }
+
+    function show() {
+      h.classList.remove('cb-arriving');
+      content.querySelectorAll('.cb-spot-head,.cb-spot-body>*').forEach(e =>
+        e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' }));
+      stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = me.end;
+    }
+    return true;
   }
 
   function pageChanged() {
@@ -504,8 +591,8 @@
     const main = document.getElementById('main-content');
     const body = document.querySelector('.is-spot .cb-spot-body');
     if (body) body.scrollTop = 0;
-    // The sliding sections are the transition; fading the page would hide them.
-    if (!main || reduced.matches || (flip && flip.animates)) return;
+    // Pages that do not play the steps above get a short fade.
+    if (!main || reduced.matches || trip) return;
     main.getAnimations().forEach(a => { if (a.id === 'cb-page') a.cancel(); });
     main.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
       { id: 'cb-page', duration: 320, easing: EASE });
@@ -514,11 +601,11 @@
     const original = history[name];
     history[name] = function (state, title, url) {
       const dest = url ? new URL(url, location.href).pathname : location.pathname;
-      if (dest !== location.pathname) noteSections(dest);
+      if (dest !== location.pathname) leave(dest);
       const r = original.apply(this, arguments); queueMicrotask(pageChanged); return r;
     };
   }
-  addEventListener('popstate', () => { if (location.pathname !== path) noteSections(location.pathname); queueMicrotask(pageChanged); });
+  addEventListener('popstate', () => { if (location.pathname !== path) leave(location.pathname); queueMicrotask(pageChanged); });
 
   // Opening or closing a block moves everything after it. The page is laid out
   // once and those elements then slide from where they were, so nothing is
@@ -694,8 +781,10 @@
   // WhatsApp-style chat helpers: Enter sends, Shift+Enter adds a line, the box grows with the text.
   const grow = box => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 140) + 'px'; };
   window.cbChat = {
+    // False while the box is not on the page yet; the page then asks again after its next render.
     attach: (box, dotnet) => {
-      if (!box || box.__cbChat) return;
+      if (!(box instanceof Element)) return false;
+      if (box.__cbChat) return true;
       box.__cbChat = true;
       box.addEventListener('input', () => grow(box));
       box.addEventListener('keydown', e => {
@@ -706,7 +795,9 @@
           setTimeout(() => dotnet.invokeMethodAsync('Submit'), 0);
         }
       });
-      box.focus();
+      // Opening a chat must not scroll the page and hide the chat's name.
+      box.focus({ preventScroll: true });
+      return true;
     },
     reset: box => { if (box) { box.style.height = 'auto'; box.focus(); } },
     scroll: el => { if (el) el.scrollTop = el.scrollHeight; }

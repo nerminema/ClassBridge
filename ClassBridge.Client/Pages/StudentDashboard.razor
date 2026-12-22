@@ -106,12 +106,12 @@
                                 <span class="cb-announce-meta">
                                     <span class="cb-announce-group" dir="auto" data-no-tr>@item.GroupName</span>
                                     <span aria-hidden="true">·</span>
-                                    <time data-no-tr title="@WorkspaceTime.ToLocal(item.PublishedAtUtc).ToString("dd MMM yyyy, HH:mm")">@Ago(item.PublishedAtUtc)</time>
+                                    <time title="@WorkspaceTime.ToLocal(item.PublishedAtUtc).ToString("dd MMM yyyy, HH:mm")">@Ago(item.PublishedAtUtc)</time>
                                 </span>
                             </span>
                         </header>
-                        <h3 dir="auto">@item.Title</h3>
-                        <p dir="auto">@item.Body</p>
+                        <h3 dir="auto" data-no-tr>@item.Title</h3>
+                        <p dir="auto" data-no-tr>@item.Body</p>
                     </article>
                 }
                 @if (announcements.Count > announcementsShown)

@@ -133,6 +133,11 @@ window.CB_AR = {
   "This month": "هذا الشهر",
   "Earnings, last 12 months": "الأرباح خلال آخر 12 شهرًا",
   "What you kept after the fee, month by month.": "ما حصلت عليه بعد الرسوم، شهرًا بشهر.",
+  "What you earned, month by month.": "ما ربحته، شهرًا بشهر.",
+  "Unlocks when a group reaches its student goal": "يُتاح عندما تصل المجموعة إلى عدد الطلاب المطلوب",
+  "Earnings by month": "الأرباح حسب الشهر",
+  "New students by month": "الطلاب الجدد حسب الشهر",
+  "This is your best month of the last year!": "هذا أفضل شهر لك خلال السنة الأخيرة!",
   "New students, last 12 months": "الطلاب الجدد خلال آخر 12 شهرًا",
   "Students who joined your selected groups.": "الطلاب الذين انضموا إلى مجموعاتك المختارة.",
   "All payments received": "كل المدفوعات المستلمة",
@@ -788,6 +793,7 @@ window.CB_AR = {
   "Disconnect stops imports for this account and removes its saved credential. Existing submissions remain.": "إلغاء الربط يوقف الاستيراد لهذا الحساب ويحذف بيانات الدخول المحفوظة. التسليمات الموجودة تبقى كما هي.",
   "Dismiss error": "إخفاء الخطأ",
   "Done": "تم",
+  "done": "تم حلها",
   "Download": "تنزيل",
   "Download Excel": "تنزيل Excel",
   "Download the Excel template": "تنزيل قالب Excel",
@@ -1128,6 +1134,8 @@ window.CB_AR = {
   "Late submissions": "التسليم المتأخر",
   "Late:": "متأخر:",
   "Latest grades": "أحدث الدرجات",
+  "Latest announcements": "أحدث الإعلانات",
+  "Announcements from your teachers will appear here.": "ستظهر هنا إعلانات معلميك.",
   "Learning materials": "الدروس والملفات",
   "Learning summary": "ملخص الدراسة",
   "Leave empty to generate": "اتركها فارغة لإنشائها تلقائيًا",
@@ -1649,6 +1657,7 @@ window.CB_AR = {
   "Paid by": "دفعها",
   "Paid for good": "مدفوع بشكل دائم",
   "Paid in full": "مدفوع بالكامل",
+  "Paid lesson": "درس مدفوع",
   "Paid lessons not bought": "دروس مدفوعة لم تُشترَ",
   "Paid out": "تم تحويله",
   "Paid out so far": "تم تحويله حتى الآن",
@@ -1700,6 +1709,7 @@ window.CB_AR = {
   "Passwords do not match.": "كلمتا المرور غير متطابقتين.",
   "Paste the form's editor URL in an assignment. Enable verified email collection and publish the form for students.": "الصق رابط تعديل النموذج في الواجب. فعّل جمع البريد الموثّق وانشر النموذج للطلاب.",
   "Paste the Google Forms editor URL ending in /edit.": "الصق رابط تعديل نماذج Google المنتهي بـ /edit.",
+  "Pay": "ادفع",
   "Pay now": "ادفع الآن",
   "Paying...": "جارٍ الدفع...",
   "Payment due": "الدفع مستحق",
@@ -2838,8 +2848,27 @@ window.CB_AR = {
   "Your withdrawal method is saved.": "تم حفظ طريقة السحب."
 };
 
+// Arabic counts: 1 and 2 have their own words, 3-10 take the plural, 11-99 the "many" form.
+window.CB_AR_COUNT = (count, one, two, few, many, other) => {
+  const n = Number(count), rest = n % 100;
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${count} ${rest >= 3 && rest <= 10 ? few : rest >= 11 ? many : other}`;
+};
+window.CB_AR_PAYMENTS = n => window.CB_AR_COUNT(n, 'دفعة واحدة', 'دفعتان', 'دفعات', 'دفعة', 'دفعة');
+window.CB_AR_NEW_STUDENTS = n => window.CB_AR_COUNT(n, 'طالب جديد واحد', 'طالبان جديدان', 'طلاب جدد', 'طالبًا جديدًا', 'طالب جديد');
+
 // Sentences that carry a name, number or date. Each entry: [pattern, (match, translate) => Arabic].
 window.CB_AR_PATTERNS = [
+  [/^(\d+) payment\(s\)$/, m => window.CB_AR_PAYMENTS(m[1])],
+  [/^(\d+) new student\(s\)$/, m => window.CB_AR_NEW_STUDENTS(m[1])],
+  [/^(\w{3} \d{2}): (\d+) new student\(s\)$/, (m, t) => `${t(m[1])}: ${window.CB_AR_NEW_STUDENTS(m[2])}`],
+  [/^([\d.,]+) EGP available$/, m => `${m[1]} ج.م متاح`],
+  [/^([\d.,]+) EGP requested$/, m => `${m[1]} ج.م مطلوب سحبها`],
+  [/^Showing the newest (\d+) of (\d+) payments\. The totals include all of them\.$/, m => `تظهر أحدث ${m[1]} من أصل ${m[2]} دفعة. الإجمالي يشملها كلها.`],
+  [/^You earned ([\d.,]+) EGP this month\. That's (\d+)% better than last month!$/, m => `ربحت ${m[1]} ج.م هذا الشهر، أي أفضل من الشهر الماضي بنسبة ${m[2]}٪!`],
+  [/^(\d+) new students joined this month\. That's (\d+)% more than last month!$/, m => `الطلاب الجدد هذا الشهر: ${m[1]}، أي أكثر من الشهر الماضي بنسبة ${m[2]}٪!`],
+  [/^(\d+) new student\(s\) joined this month\. Your groups are growing!$/, m => `الطلاب الجدد هذا الشهر: ${m[1]}. مجموعاتك تكبر!`],
   [/^Welcome, (.+)$/, m => `أهلًا يا ${m[1]}`],
   [/^Re-marked: (\d+) attempt\(s\) changed\.$/, m => `تمت إعادة التصحيح: تغيرت ${m[1]} محاولة.`],
   [/^All (\d+) submitted attempt\(s\) already have the right marks\.$/, m => `كل المحاولات المسلّمة (${m[1]}) درجاتها صحيحة بالفعل.`],
@@ -2911,6 +2940,7 @@ window.CB_AR_PATTERNS = [
   [/^(\d+) min ago$/, m => `من ${m[1]} دقيقة`],
   [/^(\d+) h ago$/, m => `من ${m[1]} ساعة`],
   [/^(\d+) d ago$/, m => `من ${m[1]} يوم`],
+  [/^(\d+)d$/, m => `من ${m[1]} يوم`],
   [/^(\d+)d (\d+)h (\d+)m$/, m => `${m[1]} يوم ${m[2]} ساعة ${m[3]} دقيقة`],
   [/^You can renew now for ([\d.]+) EGP\.$/, m => `يمكنك التجديد الآن بـ ${m[1]} ج.م.`],
   [/^Pay per lesson · ([\d.]+) EGP per lesson unless marked otherwise\.$/, m => `الدفع لكل درس · ${m[1]} ج.م للدرس ما لم يُذكر غير ذلك.`],

@@ -3,7 +3,17 @@
 
 <div class="cb-metric-card">
     <div class="cb-metric-label">@Label</div>
-    <div class="cb-metric-value">@Value</div>
+    @if (Value.EndsWith(" EGP", StringComparison.Ordinal))
+    {
+        var parts = Value[..^4].Split('.');
+        var thousands = parts[0].Split(',');
+        <div class="cb-metric-value is-money @(thousands.Length > 2 ? "is-long" : "")"><span dir="ltr">@for (var i = 0; i < thousands.Length; i++)
+        {if (i > 0) {<span class="money-comma">,</span>}@thousands[i]}@if (parts.Length > 1) {<span class="money-small">.@parts[1]</span>}</span> <span class="money-small">EGP</span></div>
+    }
+    else
+    {
+        <div class="cb-metric-value">@Value</div>
+    }
     @if (!string.IsNullOrWhiteSpace(Footnote))
     {
         <div class="cb-metric-foot @(Warning ? "is-warning" : string.Empty)">@Footnote</div>
