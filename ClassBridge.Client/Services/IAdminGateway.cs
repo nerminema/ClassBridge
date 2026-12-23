@@ -27,5 +27,10 @@ public interface IAdminGateway
     Task<AdminProvidersResponse> GetProvidersAsync();
     Task<AdminActionResult> SaveProvidersAsync(SaveProvidersRequest request);
 
+    Task<AdminAiSettings> GetAiSettingsAsync();
+    Task<AdminActionResult> SetAiAssistantAsync(bool enabled);
+    Task<AdminActionResult> SaveAiKeyAsync(SaveAiKeyRequest request);
+    Task<AdminActionResult> RemoveAiKeyAsync();
+
     Task<AdminAuditListResponse> GetAuditAsync(string? search, int page);
 }

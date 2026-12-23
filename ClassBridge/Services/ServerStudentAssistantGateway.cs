@@ -52,7 +52,7 @@ public sealed partial class ServerStudentAssistantGateway(
         var student = await StudentAsync();
         return new AiAssistantHome
         {
-            IsConfigured = ai.IsConfigured,
+            IsConfigured = await ai.IsConfiguredAsync(),
             IsStudent = true,
             TeacherName = student.Name,
             CanAttach = false,

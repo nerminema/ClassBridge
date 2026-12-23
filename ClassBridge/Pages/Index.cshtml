@@ -12,6 +12,7 @@
         new HtmlString($"<svg class=\"ico\" aria-hidden=\"true\"><use href=\"/img/icons.svg#{name}\"/></svg>");
 }
 @section Head {
+    <link rel="stylesheet" href="~/css/training.css" asp-append-version="true" />
     <meta name="description" content="كلاس بريدج: منصة للمعلم والطالب وولي الأمر. الواجبات والاختبارات والحضور والمصروفات والتقارير في مجموعة واحدة." />
 }
 
@@ -19,20 +20,35 @@
 <header class="nav"><div class="wrap">
     <a class="logo" href="/" data-i-aria="brand" aria-label="كلاس بريدج"><span class="lockup"></span></a>
     <nav class="nav-links" data-i-aria="nav.menu" aria-label="القائمة">
-        <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a>
+        <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#training" data-i="nav.training">التدريب</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a>
     </nav>
     <div class="nav-end">
         <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
-        <a class="btn btn-text hide-sm" href="/account/login" data-i="nav.login">تسجيل الدخول</a>
-        <a class="btn btn-cta hide-sm" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+        @if (Model.Dashboard is null)
+        {
+            <a class="btn btn-text hide-sm" href="/account/login" data-i="nav.login">تسجيل الدخول</a>
+            <a class="btn btn-cta hide-sm" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+        }
+        else
+        {
+            <a class="btn btn-cta hide-sm" href="@Model.Dashboard" data-i="nav.home">ارجع لحسابي</a>
+        }
         <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu" data-i-aria="nav.menu" aria-label="القائمة">@Icon("menu")</button>
     </div>
 </div></header>
 <div class="scrim"></div>
 <div class="sheet" id="menu" role="dialog" aria-modal="true" data-i-aria="nav.menu" aria-label="القائمة" inert>
     <div class="grab" aria-hidden="true"></div>
-    <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a><a href="/account/login" data-i="nav.login">تسجيل الدخول</a>
-    <a class="btn btn-cta btn-lg" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+    <a href="#roles" data-open="teacher" data-i="nav.teachers">للمعلمين</a><a href="#roles" data-open="parent" data-i="nav.parents">لأولياء الأمور</a><a href="#training" data-i="nav.training">التدريب</a><a href="#pricing" data-i="nav.pricing">الأسعار</a><a href="#faq" data-i="nav.faq">أسئلة شائعة</a><a href="mailto:classbridgesupport@gmail.com?subject=ClassBridge%20support" data-i="nav.support">تواصل مع الدعم</a>
+    @if (Model.Dashboard is null)
+    {
+        <a href="/account/login" data-i="nav.login">تسجيل الدخول</a>
+        <a class="btn btn-cta btn-lg" href="/account/register" data-i="nav.start">ابدأ مجانًا</a>
+    }
+    else
+    {
+        <a class="btn btn-cta btn-lg" href="@Model.Dashboard" data-i="nav.home">ارجع لحسابي</a>
+    }
 </div>
 
 <main id="main">
@@ -43,8 +59,15 @@
             <p class="lede reveal" data-i="hero.lede">لما الطالب يسلّم واجبه، المعلم يشوفه في الكشف، وولي أمره يشوفه في حسابه. نفس الحقيقة، في نفس اللحظة.</p>
         </div>
         <div class="hero-cta reveal">
-            <a class="btn btn-cta btn-lg" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
-            <p class="fine" data-i="hero.fine">مجاني للمعلم. بناخد ١٠٪ فقط من اللي بيدفعه الطلاب.</p>
+            @if (Model.Dashboard is null)
+            {
+                <a class="btn btn-cta btn-lg" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
+                <p class="fine" data-i="hero.fine">مجاني للمعلم. بناخد ١٠٪ فقط من اللي بيدفعه الطلاب.</p>
+            }
+            else
+            {
+                <a class="btn btn-cta btn-lg" href="@Model.Dashboard" data-i="nav.home">ارجع لحسابي</a>
+            }
         </div>
     </div>
 
@@ -130,6 +153,29 @@
     </div>
 </section>
 
+@* The player is js/training.js; the lessons and their screenshots are js/training-data.js. *@
+<section class="training tr-root" id="training" data-auto data-me="@(User.IsInRole("Assistant") ? "assistant" : User.IsInRole("Teacher") ? "teacher" : null)">
+    <div class="wrap">
+        <div class="tr-head">
+            <div>
+                <h2 class="sec-title" data-i="tr.title">اتعلّم كلاس بريدج خطوة بخطوة</h2>
+                <p class="muted" data-i="tr.lede">دروس قصيرة من شاشات الموقع نفسها، بنفس ترتيب الخطوات، وبتوريك تدوس فين وتكتب إيه. اختار دورك وشغّل من أول درس.</p>
+            </div>
+            <div class="tr-tabs" role="group" data-i-aria="tr.who" aria-label="التدريب لمين">
+                <button type="button" data-role="teacher" aria-pressed="true" data-i="roles.t">المعلم</button>
+                <button type="button" data-role="assistant" aria-pressed="false" data-i="tr.a">المساعد</button>
+            </div>
+        </div>
+        <div class="tr-grid">
+            <div class="tr-player tr-box" id="tr-player"></div>
+            <div class="tr-side tr-box">
+                <div class="tr-side-head"><b data-i="tr.list">قائمة الدروس</b><span id="tr-count"></span></div>
+                <ol class="tr-list" id="tr-list"></ol>
+            </div>
+        </div>
+    </div>
+</section>
+
 <section class="pricing" id="pricing">
     <div class="wrap price-grid">
         <div>
@@ -171,18 +217,39 @@
         <img src="~/img/brand/mark-reversed.svg" alt="" width="64" height="64" loading="lazy" />
         <h2 data-i="cl.h">ابدأ أول مجموعة في دقايق</h2>
         <p data-i="cl.p">مجاني للمعلم، ومن غير كارت.</p>
-        <a class="btn btn-lg btn-cta" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
+        @if (Model.Dashboard is null)
+        {
+            <a class="btn btn-lg btn-cta" href="/account/register?role=teacher" data-i="hero.cta">أنشئ مجموعتك مجانًا</a>
+        }
+        else
+        {
+            <a class="btn btn-lg btn-cta" href="@Model.Dashboard" data-i="nav.home">ارجع لحسابي</a>
+        }
     </div>
 </section>
 </main>
 
 <footer class="foot"><div class="wrap foot-in">
     <span class="lockup"></span>
-    <nav data-i-aria="ft.nav" aria-label="روابط"><a href="/account/login" data-i="nav.login">تسجيل الدخول</a><a href="/account/register" data-i="r.create">إنشاء حساب</a></nav>
+    <nav data-i-aria="ft.nav" aria-label="روابط">
+        <a href="#training" data-i="nav.training">التدريب</a>
+        <a href="mailto:classbridgesupport@gmail.com?subject=ClassBridge%20support" data-i="nav.support">تواصل مع الدعم</a>
+        @if (Model.Dashboard is null)
+        {
+            <a href="/account/login" data-i="nav.login">تسجيل الدخول</a>
+            <a href="/account/register" data-i="r.create">إنشاء حساب</a>
+        }
+        else
+        {
+            <a href="@Model.Dashboard" data-i="nav.home">ارجع لحسابي</a>
+        }
+    </nav>
     <p class="muted" data-i="ft.c">© ٢٠٢٦ كلاس بريدج</p>
     <p class="muted"><span data-i="ft.dev">تنفيذ وتطوير</span> <a href="https://optimumsolutionseg.com/" dir="ltr" lang="en" target="_blank" rel="noopener noreferrer">Optimum Solution</a></p>
 </div></footer>
 
 @section Scripts {
     <script src="~/js/landing.js" asp-append-version="true"></script>
+    <script src="~/js/training-data.js" asp-append-version="true"></script>
+    <script src="~/js/training.js" asp-append-version="true"></script>
 }

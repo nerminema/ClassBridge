@@ -414,6 +414,35 @@ public sealed class SaveProvidersRequest
     public decimal PlatformFeePercent { get; set; }
 }
 
+// ------------------------------------------------------------------- AI key
+
+// Which key the AI features are using.
+public enum AiKeySource
+{
+    None,
+    Configuration,
+    Saved
+}
+
+// The key itself is never sent to the browser, only its last characters.
+public sealed class AdminAiSettings
+{
+    public bool AssistantEnabled { get; set; }
+    public AiKeySource KeyInUse { get; set; }
+    // True with KeyInUse not Saved means the saved key cannot be decrypted.
+    public bool HasSavedKey { get; set; }
+    public string? KeyEnding { get; set; }
+    public DateTime? UpdatedAtUtc { get; set; }
+}
+
+public sealed class SaveAiKeyRequest
+{
+    [Required(ErrorMessage = "Enter the API key.")]
+    [StringLength(500, ErrorMessage = "The API key is too long.")]
+    [RegularExpression(@"^\s*[!-~]+\s*$", ErrorMessage = "The API key cannot contain spaces or non-English characters.")]
+    public string ApiKey { get; set; } = string.Empty;
+}
+
 // --------------------------------------------------------------------- audit
 
 public sealed class AdminAuditItem

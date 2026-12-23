@@ -53,6 +53,13 @@ public class Group
 
     public DateTime? PayoutUnlockedAtUtc { get; set; }
 
+    // How codes are made for students who join through the link: the prefix
+    // followed by a running number that starts at StudentCodeStart (its
+    // length keeps the leading zeros, "001"). No start means a random code.
+    public string? StudentCodePrefix { get; set; }
+
+    public string? StudentCodeStart { get; set; }
+
     // The secret in the group link (/join/{token}). Anyone signed in as a
     // student who has it can pay and join, so the teacher can replace it.
     public string JoinToken { get; set; } = string.Empty;

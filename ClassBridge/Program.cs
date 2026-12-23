@@ -134,8 +134,10 @@ builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<IAdminGateway, ServerAdminGateway>();
 builder.Services.AddScoped<SiteSearchService>();
 
-// Teacher AI assistant. The key comes from user-secrets / environment (OpenRouter:ApiKey).
+// AI features. The key is the one an admin saved in the admin panel; without
+// it, the one from user-secrets / environment (OpenRouter:ApiKey).
 builder.Services.Configure<ClassBridge.Services.Ai.OpenRouterOptions>(builder.Configuration.GetSection("OpenRouter"));
+builder.Services.AddSingleton<ClassBridge.Services.Ai.AiKeyStore>();
 builder.Services.AddHttpClient<ClassBridge.Services.Ai.OpenRouterClient>(client =>
 {
     client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
@@ -208,11 +210,16 @@ builder.Services.AddClassBridgeEmail(builder.Configuration);
 // Build after registering all services.
 var app = builder.Build();
 
-// Development seed data.
-// Apply database migrations before running the application.
+// Development only: bring the database up to date, then seed it. A live site
+// is updated by hand, so no migration runs there unchecked.
 if (app.Environment.IsDevelopment())
 {
     await using var scope = app.Services.CreateAsyncScope();
+
+    // Creates the database if it is missing and applies pending migrations.
+    await scope.ServiceProvider
+        .GetRequiredService<ApplicationDbContext>()
+        .Database.MigrateAsync();
 
     await IdentitySeeder.SeedAsync(
         scope.ServiceProvider,

@@ -1,7 +1,7 @@
 /* English for the landing page, by data-i key. The Arabic is the page markup itself. */
 window.CB_LANDING_EN = {
   brand: 'ClassBridge', skip: 'Skip to content',
-  'nav.teachers': 'For teachers', 'nav.parents': 'For parents', 'nav.pricing': 'Pricing', 'nav.faq': 'FAQ', 'nav.login': 'Log in', 'nav.start': 'Start free', 'nav.menu': 'Menu',
+  'nav.teachers': 'For teachers', 'nav.parents': 'For parents', 'nav.pricing': 'Pricing', 'nav.faq': 'FAQ', 'nav.login': 'Log in', 'nav.start': 'Start free', 'nav.menu': 'Menu', 'nav.training': 'Training', 'nav.home': 'My dashboard', 'nav.support': 'Contact support',
   'hero.t1': 'Teacher, student and parent,', 'hero.t2': 'on one bridge.',
   'hero.lede': 'When a student hands in homework, the teacher sees it in the register and the parent sees it in their account. The same fact, at the same moment.',
   'hero.cta': 'Create your group free', 'hero.fine': 'Free for teachers. We keep 10% of what students pay you.',
@@ -37,6 +37,9 @@ window.CB_LANDING_EN = {
   'f4.h': 'Schedule and attendance', 'f4.p': 'Lesson times in your own time zone, and a register for each lesson.',
   'f5.h': 'Assistants', 'f5.p': 'Add an assistant; they only see the groups you choose.',
   'f6.h': 'Monthly reports', 'f6.p': 'Review the report, add your note, and it reaches the parent in their account.',
+  'tr.title': 'Learn ClassBridge step by step',
+  'tr.lede': 'Short lessons made of the real screens, step by step in order, showing where to press and what to write. Choose your role and start with the first one.',
+  'tr.who': 'Who the training is for', 'tr.a': 'Assistant', 'tr.list': 'Lessons',
   'pr.title': 'Free for teachers. We earn when you earn.', 'pr.lede': 'No subscription. We keep 10% of student payments only; payment-processing fees are separate.',
   'pay.h': 'Payment methods', 'pay.1': 'Fawry', 'pay.2': 'InstaPay', 'pay.3': 'Vodafone Cash', 'pay.4': 'Other wallets', 'pay.5': 'Cards',
   'c.students': 'Paying students', 'c.fee': 'Monthly fee per student (EGP)', 'c.total': 'Total payments', 'c.cut': 'ClassBridge 10%', 'c.you': 'You receive monthly', 'c.fine': 'Before payment-processing fees.',

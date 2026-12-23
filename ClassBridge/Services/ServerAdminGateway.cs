@@ -66,6 +66,16 @@ public sealed class ServerAdminGateway(
     public async Task<AdminActionResult> SaveProvidersAsync(SaveProvidersRequest request) =>
         await admin.SaveProvidersAsync(await U(), request);
 
+    public async Task<AdminAiSettings> GetAiSettingsAsync() => await admin.GetAiSettingsAsync(await U());
+
+    public async Task<AdminActionResult> SetAiAssistantAsync(bool enabled) =>
+        await admin.SetAiAssistantAsync(await U(), enabled);
+
+    public async Task<AdminActionResult> SaveAiKeyAsync(SaveAiKeyRequest request) =>
+        await admin.SaveAiKeyAsync(await U(), request);
+
+    public async Task<AdminActionResult> RemoveAiKeyAsync() => await admin.RemoveAiKeyAsync(await U());
+
     public async Task<AdminAuditListResponse> GetAuditAsync(string? search, int page) =>
         await admin.GetAuditAsync(await U(), search, page);
 }

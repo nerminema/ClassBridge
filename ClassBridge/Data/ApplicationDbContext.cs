@@ -1,4 +1,5 @@
-﻿using ClassBridge.Models;
+﻿using ClassBridge.Client.Contracts;
+using ClassBridge.Models;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -267,6 +268,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.ToTable("PlatformSettings");
             entity.Property(item => item.Id).ValueGeneratedNever();
             entity.Property(item => item.PlatformFeePercent).HasPrecision(5, 2);
+            entity.Property(item => item.AiApiKeyProtected).HasMaxLength(1000);
         });
 
         builder.Entity<AdminAuditEntry>(entity =>
@@ -439,6 +441,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
             entity.Property(group => group.SuspensionReason)
                 .HasMaxLength(300);
+
+            entity.Property(group => group.StudentCodePrefix)
+                .HasMaxLength(StudentCodeSequence.MaxPrefix);
+
+            entity.Property(group => group.StudentCodeStart)
+                .HasMaxLength(StudentCodeSequence.MaxDigits);
 
             entity.Property(group => group.OwnerUserId)
                 .IsRequired();

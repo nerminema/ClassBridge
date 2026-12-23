@@ -428,17 +428,20 @@ Check((await Render("dashboard")).Contains("/parent/links"), "Parent with no chi
 Check((await Render("links")).Contains("Waiting Child"), "Requests show before any child is confirmed");
 fake.Rows = rows;
 
-Microsoft.AspNetCore.Mvc.IActionResult Landing(ClaimsPrincipal principal) => new ClassBridge.Pages.IndexModel
+string? Landing(ClaimsPrincipal principal)
 {
-    PageContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal } }
-}.OnGet();
-Check(Landing(new ClaimsPrincipal(new ClaimsIdentity())) is Microsoft.AspNetCore.Mvc.RazorPages.PageResult,
-    "Guest sees the public landing page");
+    var page = new ClassBridge.Pages.IndexModel
+    {
+        PageContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal } }
+    };
+    page.OnGet();
+    return page.Dashboard;
+}
+Check(Landing(new ClaimsPrincipal(new ClaimsIdentity())) is null, "Guest sees the public landing page");
 foreach (var roleName in new[] { "Teacher", "Assistant", "Student", "Parent", "Admin" })
 {
     var route = roleName == "Admin" ? "/admin" : $"/{roleName.ToLowerInvariant()}/dashboard";
-    Check(Landing(Account("test", roleName)) is Microsoft.AspNetCore.Mvc.LocalRedirectResult r && r.Url == route,
-        roleName + " bypasses the landing page");
+    Check(Landing(Account("test", roleName)) == route, roleName + " gets a way back from the landing page");
 }
 
 public class AnnouncementsFake : DispatchProxy

@@ -1,0 +1,58 @@
+@page "/training"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Training · ClassBridge</PageTitle>
+
+@* wwwroot/js/training.js draws the player and the list, in the current language,
+   so this markup stays out of the page translator. data-t is 'English|Arabic'. *@
+@if (role is not null)
+{
+    <section class="tr-root" data-no-tr data-me="@role" @ref="root">
+        <div class="tr-head">
+            <div>
+                <h1 data-t="Learn ClassBridge step by step|اتعلّم كلاس بريدج خطوة بخطوة"></h1>
+                <p data-t="Short lessons made of the real screens, in order, showing where to press and what to write.|دروس قصيرة من شاشات الموقع نفسها، بالترتيب، وبتوريك تدوس فين وتكتب إيه."></p>
+            </div>
+            <div class="tr-tabs" role="group">
+                <button type="button" data-role="teacher" data-t="Teacher|المعلم"></button>
+                <button type="button" data-role="assistant" data-t="Assistant|المساعد"></button>
+            </div>
+        </div>
+        <div class="tr-grid">
+            <div class="tr-player tr-box" id="tr-player"></div>
+            <div class="tr-side tr-box">
+                <div class="tr-side-head"><b data-t="Lessons|قائمة الدروس"></b><span id="tr-count"></span></div>
+                <ol class="tr-list" id="tr-list"></ol>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = default!;
+
+    private ElementReference root;
+    private string? role;
+    private bool started;
+
+    protected override async Task OnInitializedAsync() =>
+        role = (await Auth).User.IsInRole("Assistant") ? "assistant" : "teacher";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (started || role is null) return;
+        started = true;
+        await JS.InvokeVoidAsync("CBTraining.init", root);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!started) return;
+        try { await JS.InvokeVoidAsync("CBTraining.close"); }
+        catch (JSDisconnectedException) { }
+    }
+}

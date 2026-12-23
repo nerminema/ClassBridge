@@ -1061,6 +1061,14 @@ namespace ClassBridge.Migrations
                     b.Property<int>("RenewalDay")
                         .HasColumnType("int");
 
+                    b.Property<string>("StudentCodePrefix")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("StudentCodeStart")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
                     b.Property<int?>("SubjectId")
                         .HasColumnType("int");
 
@@ -1831,6 +1839,16 @@ namespace ClassBridge.Migrations
                 {
                     b.Property<int>("Id")
                         .HasColumnType("int");
+
+                    b.Property<string>("AiApiKeyProtected")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("AiApiKeyUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("AiAssistantDisabled")
+                        .HasColumnType("bit");
 
                     b.Property<decimal>("PlatformFeePercent")
                         .HasPrecision(5, 2)

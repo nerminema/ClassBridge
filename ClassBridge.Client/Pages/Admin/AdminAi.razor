@@ -1,0 +1,130 @@
+@page "/admin/ai"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@inherits AdminPageBase
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>AI settings - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="AI settings" Section="Platform admin"
+                  Description="Switch the AI assistant on or off, and set the OpenRouter key every AI feature uses." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_data is not null)
+{
+    <PortalPanel Title="AI assistant"
+                 Description="Off means under maintenance: teachers and students see its button in red and cannot use it. Admins still can.">
+        @if (_data.AssistantEnabled)
+        {
+            <p>The AI assistant is on.</p>
+            <div class="cb-toolbar">
+                <button type="button" class="cb-button is-danger" disabled="@Busy" @onclick="() => SetAssistantAsync(false)">Turn off for maintenance</button>
+            </div>
+        }
+        else
+        {
+            <p class="cb-note is-warning">The AI assistant is off.</p>
+            <div class="cb-toolbar">
+                <button type="button" class="cb-button" disabled="@Busy" @onclick="() => SetAssistantAsync(true)">Turn it back on</button>
+            </div>
+        }
+    </PortalPanel>
+
+    <PortalPanel Title="Key in use">
+        @switch (_data.KeyInUse)
+        {
+            case AiKeySource.Saved:
+                <p>A key saved here is in use.</p>
+                break;
+            case AiKeySource.Configuration:
+                <p>The key from the server's configuration is in use.</p>
+                break;
+            default:
+                <p class="cb-note is-warning">No key is set, so the AI features are off.</p>
+                break;
+        }
+        @if (_data.HasSavedKey && _data.KeyInUse != AiKeySource.Saved)
+        {
+            <p class="cb-note is-warning">The saved key cannot be read on this server. Save it again.</p>
+        }
+        @if (_data.KeyEnding is { } ending)
+        {
+            <p><span>Key ends with</span> <code dir="ltr" data-no-tr>@ending</code></p>
+        }
+        @if (_data.HasSavedKey && _data.UpdatedAtUtc is { } updated)
+        {
+            <small class="text-muted">Last changed @DateTimeText(updated)</small>
+        }
+    </PortalPanel>
+
+    <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <PortalPanel Title="Change the key"
+                     Description="The key is checked with OpenRouter, encrypted, and never shown again.">
+            <div class="cb-field mb-3" style="max-width: 32rem">
+                <label class="form-label" for="ai-key">New OpenRouter API key</label>
+                <input id="ai-key" class="form-control" type="password" autocomplete="new-password" maxlength="500"
+                       dir="ltr" @bind="_form.ApiKey" disabled="@Busy" />
+            </div>
+            <div class="cb-toolbar">
+                <button class="cb-button" type="submit" disabled="@Busy">Check and save key</button>
+            </div>
+        </PortalPanel>
+    </form>
+
+    @if (_data.HasSavedKey)
+    {
+        <PortalPanel Title="Remove the saved key"
+                     Description="The AI features go back to the key in the server's configuration, if there is one.">
+            <div class="cb-toolbar">
+                @if (_confirmRemove)
+                {
+                    <button type="button" class="cb-button is-warn" disabled="@Busy" @onclick="RemoveAsync">Yes, remove</button>
+                    <button type="button" class="cb-button is-secondary" disabled="@Busy" @onclick="() => _confirmRemove = false">Cancel</button>
+                }
+                else
+                {
+                    <button type="button" class="cb-button is-danger" disabled="@Busy" @onclick="() => _confirmRemove = true">Remove saved key</button>
+                }
+            </div>
+        </PortalPanel>
+    }
+}
+
+@code {
+    private AdminAiSettings? _data;
+    private SaveAiKeyRequest _form = new();
+    private bool _confirmRemove;
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        _data = await Gateway.GetAiSettingsAsync();
+        _form = new SaveAiKeyRequest();
+        _confirmRemove = false;
+    }
+
+    private Task SaveAsync()
+    {
+        var request = _form;
+        Notice = null;
+        return ActAsync(() => Gateway.SaveAiKeyAsync(request), LoadAsync);
+    }
+
+    private Task SetAssistantAsync(bool enabled)
+    {
+        Notice = null;
+        return ActAsync(() => Gateway.SetAiAssistantAsync(enabled), LoadAsync);
+    }
+
+    private Task RemoveAsync()
+    {
+        Notice = null;
+        return ActAsync(Gateway.RemoveAiKeyAsync, LoadAsync);
+    }
+}

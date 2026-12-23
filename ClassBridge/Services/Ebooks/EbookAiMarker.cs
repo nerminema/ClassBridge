@@ -22,7 +22,7 @@ public sealed class EbookAiMarker(OpenRouterClient ai, ILogger<EbookAiMarker> lo
     {
         var result = new Dictionary<int, AiMark>();
 
-        if (requests.Count == 0 || !ai.IsConfigured)
+        if (requests.Count == 0 || !await ai.IsConfiguredAsync(cancellationToken))
         {
             return result;
         }

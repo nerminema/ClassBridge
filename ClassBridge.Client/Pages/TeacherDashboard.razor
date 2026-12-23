@@ -19,7 +19,7 @@
     }
     else
     {
-        <Hello Actions="NewWork">
+        <Hello Actions="HomeActions">
             <a class="workspace" href="/settings" title="Workspace settings">
                 @if (profile?.LogoPng is { } logo)
                 {
@@ -138,6 +138,9 @@
 @code {
     private static readonly RenderFragment NewWork =
         @<text><a class="btn btn-outline-secondary" href="/quizzes/new">New quiz</a><a class="btn btn-primary" href="/assignments/new">New assignment</a></text>;
+
+    private static readonly RenderFragment HomeActions =
+        @<text><a class="btn btn-outline-secondary" href="/training"><PortalIcon Name="materials" Size="18" /> Training</a>@NewWork</text>;
 
     private WorkspaceProfile? profile;
     private bool AssessmentsOnly => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').EndsWith("/teacher/assessments", StringComparison.OrdinalIgnoreCase);

@@ -65,6 +65,18 @@ public sealed class HttpAdminGateway(HttpClient http) : IAdminGateway
     public Task<AdminActionResult> SaveProvidersAsync(SaveProvidersRequest request) =>
         SendAsync<AdminActionResult>(HttpMethod.Put, "api/admin/providers", request);
 
+    public Task<AdminAiSettings> GetAiSettingsAsync() => SendAsync<AdminAiSettings>(HttpMethod.Get, "api/admin/ai");
+
+    public Task<AdminActionResult> SetAiAssistantAsync(bool enabled) =>
+        SendAsync<AdminActionResult>(HttpMethod.Post, $"api/admin/ai/assistant/{(enabled ? "enable" : "disable")}", new { });
+
+    public Task<AdminActionResult> SaveAiKeyAsync(SaveAiKeyRequest request) =>
+        SendAsync<AdminActionResult>(HttpMethod.Put, "api/admin/ai/key", request);
+
+    // The empty body makes SendAsync add the antiforgery token.
+    public Task<AdminActionResult> RemoveAiKeyAsync() =>
+        SendAsync<AdminActionResult>(HttpMethod.Delete, "api/admin/ai/key", new { });
+
     public Task<AdminAuditListResponse> GetAuditAsync(string? search, int page) =>
         SendAsync<AdminAuditListResponse>(HttpMethod.Get, $"api/admin/audit?search={E(search)}&page={page}");
 

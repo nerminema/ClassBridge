@@ -7,6 +7,10 @@ public interface IAiAssistantGateway
 {
     Task<AiAssistantHome> GetHomeAsync();
 
+    // Whether an admin has switched the assistant off for this user. Answered by
+    // the role gateway, which is the one registered.
+    Task<bool> IsUnderMaintenanceAsync() => Task.FromResult(false);
+
     // Returns the whole conversation so far.
     Task<List<AiChatEntry>> SendAsync(string message, string language, AiShortcut? shortcut = null,
         CancellationToken cancellationToken = default);

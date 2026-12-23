@@ -21,6 +21,8 @@ public sealed class AdminService(
     UserManager<ApplicationUser> users,
     IPasswordResetEmailSender mail,
     IDataProtectionProvider dataProtection,
+    ClassBridge.Services.Ai.AiKeyStore aiKeys,
+    ClassBridge.Services.Ai.OpenRouterClient ai,
     ILogger<AdminService> logger)
 {
     private const int UserPageSize = 25;
@@ -916,6 +918,64 @@ public sealed class AdminService(
         if (changes.Count > 0)
             await AuditAsync(admin, "settings.payments", "Settings", null, Truncate(string.Join(", ", changes), 500));
         return Done(changes.Count > 0 ? "Payment settings saved." : "Nothing changed.");
+    }
+
+    // ================================================================== AI key
+
+    public async Task<AdminAiSettings> GetAiSettingsAsync(ClaimsPrincipal admin, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin(admin);
+        return await aiKeys.DescribeAsync(cancellationToken);
+    }
+
+    public async Task<AdminActionResult> SaveAiKeyAsync(ClaimsPrincipal admin, SaveAiKeyRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        RequireAdmin(admin);
+        Validate(request);
+        var key = request.ApiKey.Trim();
+
+        // A key that OpenRouter refuses would stop every AI feature, so it is not saved.
+        var accepted = await ai.CheckKeyAsync(key, cancellationToken);
+        if (accepted == false) throw Error(400, "OpenRouter rejected this key. Nothing was changed.");
+
+        await aiKeys.SaveAsync(key, cancellationToken);
+        await AuditAsync(admin, "settings.ai-key", "Settings", null,
+            accepted == true ? "New AI key saved" : "New AI key saved without a check");
+        return Done(accepted == true
+            ? "The new AI key is saved and in use."
+            : "The key is saved, but OpenRouter could not be reached to check it.");
+    }
+
+    // Off: everyone but admins sees the assistant in red, as under maintenance.
+    public async Task<AdminActionResult> SetAiAssistantAsync(ClaimsPrincipal admin, bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        RequireAdmin(admin);
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var settings = await db.PlatformSettings.SingleOrDefaultAsync(s => s.Id == 1, cancellationToken);
+        if (settings is null)
+        {
+            settings = new PlatformSettings { Id = 1, PlatformFeePercent = PlatformFees.DefaultPercent };
+            db.PlatformSettings.Add(settings);
+        }
+
+        if (settings.AiAssistantDisabled == !enabled) return Done("Nothing changed.");
+        settings.AiAssistantDisabled = !enabled;
+        await db.SaveChangesAsync(cancellationToken);
+
+        await AuditAsync(admin, "settings.ai-assistant", "Settings", null,
+            enabled ? "AI assistant turned on" : "AI assistant turned off");
+        return Done(enabled ? "The AI assistant is back on." : "The AI assistant is off for maintenance.");
+    }
+
+    public async Task<AdminActionResult> RemoveAiKeyAsync(ClaimsPrincipal admin, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin(admin);
+        if (!await aiKeys.RemoveAsync(cancellationToken)) return Done("Nothing changed.");
+
+        await AuditAsync(admin, "settings.ai-key", "Settings", null, "Saved AI key removed");
+        return Done("The saved AI key was removed.");
     }
 
     // =================================================================== audit

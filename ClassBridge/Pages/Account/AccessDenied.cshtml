@@ -14,8 +14,7 @@
     <div class="actions">
         @if (User.Identity?.IsAuthenticated == true)
         {
-            @* Signed in: the home page sends them to their own dashboard. *@
-            <a href="/" class="btn btn-primary">Go to my dashboard</a>
+            <a href="@ClassBridge.Client.Layout.PortalNavigation.DashboardFor(User)"class="btn btn-primary">Go to my dashboard</a>
             <a href="/account/logout" class="btn btn-quiet">Sign out</a>
         }
         else

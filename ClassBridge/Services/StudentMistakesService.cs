@@ -65,7 +65,7 @@ public sealed partial class StudentMistakesService(
         (string Note, string Motivation)? generated = null;
         try
         {
-            if (ai.IsConfigured) generated = await AskAsync(prompt.ToString());
+            if (await ai.IsConfiguredAsync()) generated = await AskAsync(prompt.ToString());
         }
         catch (Exception ex)
         {

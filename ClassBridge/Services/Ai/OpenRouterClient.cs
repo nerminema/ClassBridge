@@ -29,13 +29,38 @@ public sealed class AiUnavailableException(string message, bool retryable = true
 
 // OpenRouter's OpenAI-compatible chat completions endpoint.
 public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Options.IOptions<OpenRouterOptions> options,
-    ILogger<OpenRouterClient> logger)
+    AiKeyStore keys, ILogger<OpenRouterClient> logger)
 {
     public const string HttpClientName = "OpenRouter";
 
     private readonly OpenRouterOptions _options = options.Value;
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(_options.ApiKey);
+    public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken = default) =>
+        await keys.GetKeyAsync(cancellationToken) is not null;
+
+    // Asks OpenRouter about a key without using any credit. False: it was rejected.
+    // Null: OpenRouter could not be asked, so nothing is known about the key.
+    public async Task<bool?> CheckKeyAsync(string key, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "key");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            using var response = await http.SendAsync(request, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.Unauthorized) return false;
+            return response.IsSuccessStatusCode ? true : null;
+        }
+        catch (Exception ex) when ((ex is HttpRequestException or OperationCanceledException) &&
+                                   !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The AI key could not be checked");
+            return null;
+        }
+    }
 
     // Returns the assistant message object (content and/or tool_calls).
     // keepTrying (the chat assistants): when every model is busy, wait and go round again
@@ -44,7 +69,6 @@ public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Optio
     public async Task<JsonObject> ChatAsync(JsonArray messages, JsonArray? tools, CancellationToken cancellationToken,
         bool keepTrying = false)
     {
-        if (!IsConfigured) throw new AiUnavailableException("The AI assistant is not set up yet.");
         if (!keepTrying) return await ChatOnceAsync(messages, tools, cancellationToken);
 
         var started = DateTime.UtcNow;
@@ -69,6 +93,10 @@ public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Optio
 
     private async Task<JsonObject> ChatOnceAsync(JsonArray messages, JsonArray? tools, CancellationToken cancellationToken)
     {
+        // Read here so that a key changed in the admin panel also reaches a chat
+        // that is already waiting for a busy model.
+        var key = await keys.GetKeyAsync(cancellationToken)
+            ?? throw new AiUnavailableException("The AI assistant is not set up yet.", retryable: false);
 
         // The main model gets a second try after a short pause, then each fallback once.
         var attempts = new List<string> { _options.Model, _options.Model };
@@ -80,7 +108,7 @@ public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Optio
             if (i == 1) await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             try
             {
-                return await SendAsync(attempts[i], messages, tools, cancellationToken);
+                return await SendAsync(key, attempts[i], messages, tools, cancellationToken);
             }
             catch (AiUnavailableException ex) when (ex.Retryable)
             {
@@ -91,7 +119,7 @@ public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Optio
         throw last!;
     }
 
-    private async Task<JsonObject> SendAsync(string model, JsonArray messages, JsonArray? tools,
+    private async Task<JsonObject> SendAsync(string key, string model, JsonArray messages, JsonArray? tools,
         CancellationToken cancellationToken)
     {
         var body = new JsonObject
@@ -110,7 +138,7 @@ public sealed class OpenRouterClient(HttpClient http, Microsoft.Extensions.Optio
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.Add("X-Title", "ClassBridge");
 
         HttpResponseMessage response;

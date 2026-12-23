@@ -63,6 +63,20 @@ else
         Alerts use each workspace’s threshold after three counted sessions.
     </p>
 
+    @if (groups.Count > 0)
+    {
+        <div class="mb-2" style="max-width: 360px">
+            <label class="visually-hidden" for="search">Search students</label>
+            <input id="search" type="search" class="form-control" placeholder="Name or student code"
+                   autocomplete="off" @bind="search" @bind:event="oninput" />
+        </div>
+    }
+
+    @if (!Shown.Any())
+    {
+        <div class="alert alert-info" role="status">No students match your search.</div>
+    }
+
     <div class="table-responsive">
         <table class="table align-middle">
             <thead>
@@ -76,7 +90,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var row in summary.Rows)
+                @foreach (var row in Shown)
                 {
                     <tr class="@(row.IsLow ? "table-danger" : null)">
                         <td>
@@ -121,6 +135,10 @@ else
     private DateTime? toDate;
     private bool loading = true;
     private string? error;
+    private string search = string.Empty;
+
+    private IEnumerable<AttendanceSummaryRow> Shown =>
+        summary?.Rows.Where(r => StudentSearch.Matches(r.StudentName, r.StudentCode, search)) ?? [];
 
     protected override async Task OnInitializedAsync()
     {

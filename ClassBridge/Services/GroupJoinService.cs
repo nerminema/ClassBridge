@@ -380,15 +380,15 @@ public sealed class GroupJoinService
             }
         }
 
-        await EnsureStudentProfileAsync(
+        var newProfile = await EnsureStudentProfileAsync(
             context,
-            group.WorkspaceId,
+            group,
             userId,
             now);
 
         // The payment and the membership are saved together, so a student
         // is never charged without being let in.
-        await context.SaveChangesAsync();
+        await SaveWithFreeCodeAsync(context, group, newProfile);
 
         // This payment may be the one that reaches the minimum.
         await GroupBilling.RefreshPayoutUnlockAsync(context, group, now);
@@ -613,13 +613,15 @@ public sealed class GroupJoinService
 
     // The gradebook, homework and quizzes work with student profiles, so a
     // student who joins through a link needs one in the teacher's
-    // workspace, linked to their login.
-    private static async Task EnsureStudentProfileAsync(
+    // workspace, linked to their login. Returns the profile when it is new.
+    private static async Task<Student?> EnsureStudentProfileAsync(
         ApplicationDbContext context,
-        int workspaceId,
+        Group group,
         string userId,
         DateTime now)
     {
+        var workspaceId = group.WorkspaceId;
+
         var account = await context.Users
             .FirstAsync(item => item.Id == userId);
 
@@ -652,7 +654,7 @@ public sealed class GroupJoinService
         {
             // They paid to be here again, so an archived profile comes back.
             profile.IsArchived = false;
-            return;
+            return null;
         }
 
         // The teacher may already have a profile for this student without
@@ -673,30 +675,87 @@ public sealed class GroupJoinService
         {
             profile.UserId = userId;
             profile.UpdatedAtUtc = now;
-            return;
+            return null;
         }
 
         var fullName = string.IsNullOrWhiteSpace(account.FullName)
             ? email ?? "Student"
             : account.FullName.Trim();
 
-        context.Students.Add(new Student
+        var created = new Student
         {
             WorkspaceId = workspaceId,
-            StudentCode = await NewStudentCodeAsync(context, workspaceId),
+            StudentCode = await NewStudentCodeAsync(context, group),
             FullName = fullName.Length > 150 ? fullName[..150] : fullName,
             Email = email,
             PhoneNumber = Truncate(account.PhoneNumber, 30),
             UserId = userId,
             CreatedAtUtc = now
-        });
+        };
+
+        context.Students.Add(created);
+        return created;
+    }
+
+    // Two students joining at the same moment can be given the same next
+    // number. The second one takes the number after it; the charge and the
+    // membership stay in the context and are saved with it.
+    private static async Task SaveWithFreeCodeAsync(
+        ApplicationDbContext context,
+        Group group,
+        Student? newProfile)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await context.SaveChangesAsync();
+                return;
+            }
+            catch (DbUpdateException) when (newProfile is not null && attempt < 50)
+            {
+                var code = newProfile.StudentCode;
+
+                // Any other failure is not ours to retry.
+                if (!await context.Students.AnyAsync(student =>
+                        student.WorkspaceId == group.WorkspaceId &&
+                        student.StudentCode == code))
+                {
+                    throw;
+                }
+
+                newProfile.StudentCode = await NewStudentCodeAsync(context, group);
+            }
+        }
     }
 
     // Codes are unique inside a workspace. The teacher can edit this one.
     private static async Task<string> NewStudentCodeAsync(
         ApplicationDbContext context,
-        int workspaceId)
+        Group group)
     {
+        var workspaceId = group.WorkspaceId;
+
+        // The group's own sequence: one more than the highest number already
+        // used with this prefix in the workspace, archived students included.
+        if (group.StudentCodeStart is { } start)
+        {
+            var prefix = group.StudentCodePrefix ?? string.Empty;
+
+            var used = await context.Students
+                .Where(student => student.WorkspaceId == workspaceId &&
+                    student.StudentCode.StartsWith(prefix))
+                .Select(student => student.StudentCode)
+                .ToListAsync();
+
+            var next = used
+                .Select(code => StudentCodeSequence.NumberOf(code, prefix) + 1)
+                .Append(long.Parse(start, System.Globalization.CultureInfo.InvariantCulture))
+                .Max()!.Value;
+
+            return StudentCodeSequence.Format(prefix, start, next);
+        }
+
         for (var attempt = 0; attempt < 20; attempt++)
         {
             var code = $"L{Random.Shared.Next(100000, 1000000)}";

@@ -116,6 +116,28 @@ public sealed class AdminController(AdminService admin, DbFileStore files) : Con
     public async Task<ActionResult<AdminActionResult>> SaveProviders([FromBody] SaveProvidersRequest request) =>
         Ok(await admin.SaveProvidersAsync(User, request));
 
+    // ------------------------------------------------------------------- AI
+
+    [HttpGet("ai")]
+    public async Task<ActionResult<AdminAiSettings>> AiSettings() =>
+        Ok(await admin.GetAiSettingsAsync(User, HttpContext.RequestAborted));
+
+    [HttpPost("ai/assistant/enable"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> EnableAiAssistant() =>
+        Ok(await admin.SetAiAssistantAsync(User, true, HttpContext.RequestAborted));
+
+    [HttpPost("ai/assistant/disable"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> DisableAiAssistant() =>
+        Ok(await admin.SetAiAssistantAsync(User, false, HttpContext.RequestAborted));
+
+    [HttpPut("ai/key"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> SaveAiKey([FromBody] SaveAiKeyRequest request) =>
+        Ok(await admin.SaveAiKeyAsync(User, request, HttpContext.RequestAborted));
+
+    [HttpDelete("ai/key"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> RemoveAiKey() =>
+        Ok(await admin.RemoveAiKeyAsync(User, HttpContext.RequestAborted));
+
     // ---------------------------------------------------------------- audit
 
     [HttpGet("audit")]

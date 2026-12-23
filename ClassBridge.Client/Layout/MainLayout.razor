@@ -14,7 +14,8 @@
 
     <header class="cb-header">
         <div class="cb-topbar">
-            <a href="/" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
+            @* The landing page is a server page, so it loads in full (target="_top"). *@
+            <a href="/" target="_top" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
 
             <AuthorizeView>
                 <Authorized>
@@ -147,22 +148,26 @@
 {
     @if (_assistantOpen)
     {
-        <section class="cb-ai-panel" role="dialog" aria-label="AI assistant">
+        <section class="cb-ai-panel @(_assistantOff ? "is-off" : null)" role="dialog" aria-label="AI assistant">
             <header class="cb-ai-panel-head">
                 <b>AI assistant</b>
-                @if (!IsStudentOnly)
+                @if (!IsStudentOnly && !_assistantOff)
                 {
                     <a href="/teacher/assistant" class="cb-ai-expand">Open full page</a>
                 }
                 <button type="button" class="cb-ai-close" aria-label="Close" @onclick="() => _assistantOpen = false">&#215;</button>
             </header>
             <div class="cb-ai-panel-body">
-                <ClassBridge.Client.Components.Assistant.AssistantChat Compact="true" />
+                @* The key starts the chat afresh when the assistant is switched off or back on. *@
+                <ClassBridge.Client.Components.Assistant.AssistantChat @key="_assistantOff" Compact="true"
+                    OnMaintenance="() => _assistantOff = true" />
             </div>
         </section>
     }
-    <button type="button" class="cb-ai-fab @(_assistantOpen ? "is-open" : null)" aria-label="AI assistant"
-            aria-expanded="@(_assistantOpen ? "true" : "false")" @onclick="() => _assistantOpen = !_assistantOpen">
+    <button type="button" class="cb-ai-fab @(_assistantOff ? "is-off" : _assistantOpen ? "is-open" : null)"
+            aria-label="@(_assistantOff ? "AI assistant (under maintenance)" : "AI assistant")"
+            title="@(_assistantOff ? "Under maintenance" : null)"
+            aria-expanded="@(_assistantOpen ? "true" : "false")" @onclick="ToggleAssistantAsync">
         <PortalIcon Name="@(_assistantOpen ? "close" : "robot")" Size="26" />
     </button>
 }
@@ -199,6 +204,8 @@
 
     private bool _profileOpen;
     private bool _assistantOpen;
+    // An admin switched the assistant off: its button turns red.
+    private bool _assistantOff;
 
     // The floating assistant is for teachers and students, on every page except
     // the teacher's own assistant page. Students get a limited version.
@@ -231,6 +238,26 @@
     {
         if (Authentication is not null) user = (await Authentication).User;
         FindSpot();
+        await CheckAssistantAsync();
+    }
+
+    // Runs on each page and on each click of the button.
+    private async Task CheckAssistantAsync()
+    {
+        if (!ShowAssistant) return;
+        try
+        {
+            _assistantOff = await Assistant.IsUnderMaintenanceAsync();
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private async Task ToggleAssistantAsync()
+    {
+        if (!_assistantOpen) await CheckAssistantAsync();
+        _assistantOpen = !_assistantOpen;
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args)

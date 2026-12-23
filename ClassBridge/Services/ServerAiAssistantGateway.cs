@@ -57,7 +57,7 @@ public sealed partial class ServerAiAssistantGateway(
         var profile = await profiles.GetAsync(teacher.UserId);
         return new AiAssistantHome
         {
-            IsConfigured = ai.IsConfigured,
+            IsConfigured = await ai.IsConfiguredAsync(),
             TeacherName = teacher.Name,
             CanAttach = true,
             Attachments = Attached(),

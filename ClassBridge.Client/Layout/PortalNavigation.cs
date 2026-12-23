@@ -44,6 +44,7 @@ public static class PortalNavigation
         new("Money", "Payouts", "grades", "/admin/payouts", Admin),
         new("Money", "Payment settings", "settings", "/admin/providers", Admin),
         new("Referrers", "Referrers", "students", "/admin/referrers", Admin),
+        new("AI settings", "AI settings", "settings", "/admin/ai", Admin),
         new("Audit log", "Audit log", "approval", "/admin/audit", Admin),
 
         new("Dashboard", "Dashboard", "dashboard", "/referrer", "Referrer"),
@@ -80,6 +81,8 @@ public static class PortalNavigation
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
 
         new("Earnings", "Earnings", "payments", "/teacher/earnings", Teacher),
+
+        new("Training", "Training", "materials", "/training", Staff),
 
         new("My learning", "Groups and materials", "materials", "/student/groups", Student,
             ["/groups", "/join", "/student/lessons"]),

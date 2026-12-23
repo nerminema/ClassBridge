@@ -12,6 +12,10 @@
     {
         <p class="text-muted">Loading...</p>
     }
+    else if (_home.UnderMaintenance)
+    {
+        <div class="alert alert-danger mb-0" role="status">The AI assistant is under maintenance right now. Please try again later.</div>
+    }
     else
     {
         @if (!_home.IsConfigured)
@@ -242,6 +246,9 @@
     // The small floating version leaves out the "what it learned" section.
     [Parameter] public bool Compact { get; set; }
 
+    // Raised when the assistant turns out to be switched off.
+    [Parameter] public EventCallback OnMaintenance { get; set; }
+
     private readonly CancellationTokenSource _cancel = new();
     private AiAssistantHome? _home;
     private List<AiChatEntry> _transcript = [];
@@ -258,6 +265,13 @@
         _home = await Assistant.GetHomeAsync();
         _transcript = _home.Transcript;
         _scroll = _transcript.Count > 0;
+        if (_home.UnderMaintenance) await OnMaintenance.InvokeAsync();
+    }
+
+    private Task ShowMaintenanceAsync()
+    {
+        if (_home is not null) _home.UnderMaintenance = true;
+        return OnMaintenance.InvokeAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -310,6 +324,11 @@
                 {
                     throw;
                 }
+                catch (AiMaintenanceException)
+                {
+                    await ShowMaintenanceAsync();
+                    break;
+                }
                 catch (Exception ex)
                 {
                     _attachError = $"{file.Name}: {ex.Message}";
@@ -356,6 +375,10 @@
         {
             return;
         }
+        catch (AiMaintenanceException)
+        {
+            await ShowMaintenanceAsync();
+        }
         catch (Exception)
         {
             _transcript = [.. _transcript, new AiChatEntry { Role = "notice", Text = "Something went wrong. Try again." }];
@@ -377,6 +400,7 @@
         }
         _home = await Assistant.ResetAsync(forgetLearning);
         _transcript = _home.Transcript;
+        if (_home.UnderMaintenance) await OnMaintenance.InvokeAsync();
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)

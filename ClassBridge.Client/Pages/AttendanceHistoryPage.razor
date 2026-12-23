@@ -27,13 +27,20 @@
             </div>
             <div class="col-12 col-md-3">
                 <label class="form-label" for="student">Student</label>
+                <input type="search" class="form-control mb-1" placeholder="Name or student code"
+                       aria-label="Search students" autocomplete="off" disabled="@(students.Count == 0)"
+                       value="@search" @oninput="OnSearch" />
                 <select id="student" class="form-select" @bind="studentId">
                     <option value="">All students</option>
-                    @foreach (var student in students)
+                    @foreach (var student in students.Where(s => StudentSearch.Matches(s.StudentName, s.StudentCode, search)))
                     {
-                        <option value="@student.StudentId">@student.StudentName</option>
+                        <option @key="student.StudentId" value="@student.StudentId">@(string.IsNullOrEmpty(student.StudentCode) ? student.StudentName : $"{student.StudentName} · {student.StudentCode}")</option>
                     }
                 </select>
+                @if (students.Count > 0 && !students.Any(s => StudentSearch.Matches(s.StudentName, s.StudentCode, search)))
+                {
+                    <div class="form-text" role="status">No students match your search.</div>
+                }
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" for="from">From</label>
@@ -200,6 +207,7 @@ else
 
     private string groupId = string.Empty;
     private string studentId = string.Empty;
+    private string search = string.Empty;
     private DateTime? fromDate;
     private DateTime? toDate;
 
@@ -243,7 +251,23 @@ else
     {
         groupId = args.Value?.ToString() ?? string.Empty;
         studentId = string.Empty;
+        search = string.Empty;
         await LoadStudentsAsync();
+    }
+
+    // One match picks the student; otherwise the list is left to choose from.
+    private void OnSearch(ChangeEventArgs args)
+    {
+        search = args.Value?.ToString() ?? string.Empty;
+
+        var matches = students
+            .Where(s => StudentSearch.Matches(s.StudentName, s.StudentCode, search))
+            .Take(2)
+            .ToList();
+
+        studentId = !string.IsNullOrWhiteSpace(search) && matches.Count == 1
+            ? matches[0].StudentId.ToString()
+            : string.Empty;
     }
 
     private async Task LoadStudentsAsync()

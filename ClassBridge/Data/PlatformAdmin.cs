@@ -50,6 +50,15 @@ public class PlatformSettings
     public decimal PlatformFeePercent { get; set; } = 10m;
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    // The AI (OpenRouter) key an admin saved, encrypted. Null means the key
+    // from configuration is used.
+    public string? AiApiKeyProtected { get; set; }
+
+    public DateTime? AiApiKeyUpdatedAtUtc { get; set; }
+
+    // An admin switched the AI assistant off for maintenance.
+    public bool AiAssistantDisabled { get; set; }
 }
 
 // Every change a platform admin makes.

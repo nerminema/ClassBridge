@@ -85,8 +85,14 @@ public sealed class AiLink
     public string? Kind { get; set; }
 }
 
+// Thrown by the assistant when an admin has switched it off.
+public sealed class AiMaintenanceException() : Exception("The AI assistant is under maintenance.");
+
 public sealed class AiAssistantHome
 {
+    // Switched off by an admin: nothing else here is filled in.
+    public bool UnderMaintenance { get; set; }
+
     public bool IsConfigured { get; set; }
 
     // The name of the person using the assistant (a teacher or a student).

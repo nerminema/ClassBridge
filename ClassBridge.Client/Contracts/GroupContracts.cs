@@ -41,6 +41,43 @@ public static class GroupPricing
     public const int DefaultMinStudents = 10;
 }
 
+// The teacher's own pattern for the codes of students who join a group:
+// a prefix and a running number, e.g. PHY-001, PHY-002.
+public static class StudentCodeSequence
+{
+    public const int MaxPrefix = 10;
+
+    public const int MaxDigits = 6;
+
+    public const string PrefixPattern = "^[A-Za-z0-9-]*$";
+
+    public static string Format(string? prefix, string start, long number) =>
+        (prefix?.Trim().ToUpperInvariant() ?? string.Empty) +
+        number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            .PadLeft(start.Length, '0');
+
+    // The number in a code that belongs to this prefix, or null.
+    public static long? NumberOf(string code, string prefix)
+    {
+        if (!code.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var rest = code.AsSpan(prefix.Length);
+
+        return rest.Length is > 0 and <= 15 && long.TryParse(
+            rest, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
+    }
+
+    public static bool IsStart(string? start) =>
+        start?.Trim() is { Length: > 0 and <= MaxDigits } digits &&
+        digits.All(char.IsAsciiDigit);
+}
+
 // One card on "My groups".
 public sealed class GroupCard
 {
@@ -334,6 +371,11 @@ public sealed class GroupDetails
 
     public int MinStudentsForPayout { get; set; }
 
+    // Owner only: the student code sequence. No start = random codes.
+    public string? CodePrefix { get; set; }
+
+    public string? CodeStart { get; set; }
+
     // The next renewal day, counted from now.
     public DateTime NextRenewalUtc { get; set; }
 
@@ -384,8 +426,36 @@ public sealed class SaveGroupRequest : IValidatableObject
     [Range(1, 28, ErrorMessage = "Choose a renewal day between 1 and 28.")]
     public int RenewalDay { get; set; } = 1;
 
+    // Codes for students who join through the link: random, or the teacher's
+    // own sequence (prefix, then a number counting up from CodeStart).
+    public bool UseCodeSequence { get; set; }
+
+    public string? CodePrefix { get; set; }
+
+    public string? CodeStart { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (UseCodeSequence)
+        {
+            var prefix = CodePrefix?.Trim() ?? string.Empty;
+
+            if (prefix.Length > StudentCodeSequence.MaxPrefix ||
+                !System.Text.RegularExpressions.Regex.IsMatch(prefix, StudentCodeSequence.PrefixPattern))
+            {
+                yield return new ValidationResult(
+                    "The code letters can be up to 10 English letters, numbers or dashes.",
+                    [nameof(CodePrefix)]);
+            }
+
+            if (!StudentCodeSequence.IsStart(CodeStart))
+            {
+                yield return new ValidationResult(
+                    "Write the first code number, up to 6 digits.",
+                    [nameof(CodeStart)]);
+            }
+        }
+
         if (!Enum.IsDefined(BillingInterval))
         {
             yield return new ValidationResult(

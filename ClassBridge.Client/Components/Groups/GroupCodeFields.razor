@@ -1,0 +1,69 @@
+@using ClassBridge.Client.Contracts
+
+@* How students who join through the group link get their code. Used by the
+   create-group and group-settings forms, inside their EditForm. *@
+
+<div class="mb-3">
+    <label for="codeMode" class="form-label">Student codes</label>
+    <InputSelect id="codeMode" class="form-select" @bind-Value="Form.UseCodeSequence" @bind-Value:after="ModeChanged"
+                 aria-describedby="codeHelp">
+        <option value="false">Automatic (random)</option>
+        <option value="true">My own sequence</option>
+    </InputSelect>
+    <div id="codeHelp" class="form-text">
+        Given to new students when they join through the group link. Students who already have a code keep it.
+    </div>
+</div>
+
+@if (Form.UseCodeSequence)
+{
+    <div class="row g-2 mb-2">
+        <div class="col-7">
+            <label for="codePrefix" class="form-label">Letters before the number (optional)</label>
+            <input id="codePrefix" class="form-control" dir="ltr" maxlength="@StudentCodeSequence.MaxPrefix"
+                   placeholder="PHY-" autocomplete="off" @bind="Form.CodePrefix" @bind:event="oninput" />
+        </div>
+        <div class="col-5">
+            <label for="codeStart" class="form-label">First number</label>
+            <input id="codeStart" class="form-control" dir="ltr" maxlength="@StudentCodeSequence.MaxDigits"
+                   inputmode="numeric" autocomplete="off" @bind="Form.CodeStart" @bind:event="oninput" />
+        </div>
+    </div>
+
+    @if (Example is { } example)
+    {
+        <p class="small text-muted" role="status">
+            <span>Codes will look like:</span>
+            <strong class="d-inline-block" dir="ltr" data-no-tr>@example</strong>
+        </p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public SaveGroupRequest Form { get; set; } = default!;
+
+    private void ModeChanged()
+    {
+        if (Form.UseCodeSequence && string.IsNullOrWhiteSpace(Form.CodeStart))
+        {
+            Form.CodeStart = "001";
+        }
+    }
+
+    private string? Example
+    {
+        get
+        {
+            if (!StudentCodeSequence.IsStart(Form.CodeStart))
+            {
+                return null;
+            }
+
+            var start = Form.CodeStart!.Trim();
+            var first = long.Parse(start, System.Globalization.CultureInfo.InvariantCulture);
+
+            return string.Join(", ", Enumerable.Range(0, 3)
+                .Select(step => StudentCodeSequence.Format(Form.CodePrefix, start, first + step)));
+        }
+    }
+}

@@ -23,7 +23,7 @@ public sealed partial class EbookUploadAdvisor(OpenRouterClient ai, ILogger<Eboo
     {
         var result = candidates.ToDictionary(item => item.Key, Heuristic);
 
-        if (candidates.Count == 0 || !ai.IsConfigured)
+        if (candidates.Count == 0 || !await ai.IsConfiguredAsync(cancellationToken))
         {
             return result;
         }

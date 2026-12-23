@@ -60,6 +60,8 @@ else
 
         <GroupCatalogFields Form="_form" CurrentAssistants="Group.AssistantUserIds" />
 
+        <GroupCodeFields Form="_form" />
+
         <h2 class="h5 mt-2">Payment plan</h2>
 
         <GroupPlanFields Form="_form"
@@ -239,6 +241,9 @@ else
         _form.BillingInterval = Group.BillingInterval;
         _form.RenewalDay = Group.RenewalDay;
         _form.MinStudentsForPayout = Group.MinStudentsForPayout;
+        _form.UseCodeSequence = Group.CodeStart is not null;
+        _form.CodePrefix = Group.CodePrefix;
+        _form.CodeStart = Group.CodeStart;
 
         _earnings = null;
         _earningsError = null;

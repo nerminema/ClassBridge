@@ -157,6 +157,8 @@ public sealed class GroupService
             RenewalDay = input.RenewalDay,
             // Not the teacher's choice: ClassBridge sets it, admins change it.
             MinStudentsForPayout = GroupPricing.DefaultMinStudents,
+            StudentCodePrefix = input.CodePrefix,
+            StudentCodeStart = input.CodeStart,
             JoinToken = GroupBilling.NewJoinToken()
         };
 
@@ -264,6 +266,8 @@ public sealed class GroupService
                 BillingInterval = group.BillingInterval,
                 RenewalDay = group.RenewalDay,
                 MinStudentsForPayout = group.MinStudentsForPayout,
+                CodePrefix = group.OwnerUserId == userId ? group.StudentCodePrefix : null,
+                CodeStart = group.OwnerUserId == userId ? group.StudentCodeStart : null,
 
                 // Only the owner gets the link.
                 JoinPath = group.OwnerUserId == userId
@@ -365,6 +369,10 @@ public sealed class GroupService
             changes.Add("term → " + (termName ?? "none"));
         if (group.Description != input.Description)
             changes.Add("description");
+        if (group.StudentCodePrefix != input.CodePrefix || group.StudentCodeStart != input.CodeStart)
+            changes.Add("student codes → " + (input.CodeStart is null
+                ? "random"
+                : input.CodePrefix + input.CodeStart));
 
         // A new fee only applies to future payments; a new renewal day
         // only moves future renewals. Paid periods that exist stay as is,
@@ -395,6 +403,8 @@ public sealed class GroupService
         group.JoinFeeEgp = input.JoinFeeEgp;
         group.BillingInterval = input.BillingInterval;
         group.RenewalDay = input.RenewalDay;
+        group.StudentCodePrefix = input.CodePrefix;
+        group.StudentCodeStart = input.CodeStart;
         group.UpdatedAtUtc = now;
 
         if (changes.Count > 0)
@@ -539,6 +549,8 @@ public sealed class GroupService
             JoinFeeEgp = source.JoinFeeEgp,
             BillingInterval = source.BillingInterval,
             RenewalDay = source.RenewalDay,
+            StudentCodePrefix = source.StudentCodePrefix,
+            StudentCodeStart = source.StudentCodeStart,
             MinStudentsForPayout = GroupPricing.DefaultMinStudents,
             JoinToken = GroupBilling.NewJoinToken()
         };
@@ -1473,7 +1485,14 @@ public sealed class GroupService
             RenewalDay = BillingCycle.IsRecurring(request.BillingInterval)
                 ? request.RenewalDay
                 : GroupPricing.MinRenewalDay,
-            MinStudentsForPayout = request.MinStudentsForPayout
+            MinStudentsForPayout = request.MinStudentsForPayout,
+
+            // Random codes keep nothing of an unused sequence.
+            UseCodeSequence = request.UseCodeSequence,
+            CodePrefix = request.UseCodeSequence && !string.IsNullOrWhiteSpace(request.CodePrefix)
+                ? request.CodePrefix.Trim().ToUpperInvariant()
+                : null,
+            CodeStart = request.UseCodeSequence ? request.CodeStart?.Trim() : null
         };
 
         Validator.ValidateObject(

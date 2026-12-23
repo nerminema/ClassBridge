@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using ClassBridge.Client.Layout;
 using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -20,7 +21,7 @@ public class ReferrerStartModel(ReferralService referrals, IDataProtectionProvid
     public StartInput Input { get; set; } = new();
 
     public IActionResult OnGet() =>
-        User.Identity?.IsAuthenticated == true ? LocalRedirect("/") : Page();
+        User.Identity?.IsAuthenticated == true ? LocalRedirect(PortalNavigation.DashboardFor(User)) : Page();
 
     public async Task<IActionResult> OnPostAsync()
     {
