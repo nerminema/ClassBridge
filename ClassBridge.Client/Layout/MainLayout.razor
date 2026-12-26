@@ -5,9 +5,13 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
 @using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Contracts
 @inject NavigationManager Navigation
 @inject ClassBridge.Client.Services.IAiAssistantGateway Assistant
+@inject ClassBridge.Client.Services.IOrganizationContextGateway Organizations
+@inject PersistentComponentState Persisted
 
 <div class="cb-shell">
     <a class="cb-skip-link" href="#main-content">Skip to content</a>
@@ -39,7 +43,7 @@
                 <AuthorizeView>
                     <Authorized Context="account">
                         @{
-                            var mine = PortalNavigation.ForUser(account.User).ToList();
+                            var mine = MenuFor(account.User);
                             var chat = mine.Where(i => i.Menu == PortalNavigation.ChatMenu).ToList();
                         }
                         @if (chat.Count > 0)
@@ -92,7 +96,7 @@
 
         <AuthorizeView>
             <Authorized Context="navigationUser">
-                <NavMenu User="@navigationUser.User" />
+                <NavMenu User="@navigationUser.User" Items="@MenuFor(navigationUser.User)" />
             </Authorized>
         </AuthorizeView>
     </header>
@@ -232,14 +236,60 @@
     private PortalNavigationItem? spot;
     private List<PortalNavigationItem> others = [];
 
-    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+    // The signed-in account's place in an organization; None for everyone
+    // else. Null only until it is first loaded.
+    private OrganizationContext? _organization;
+    private PersistingComponentStateSubscription _persisting;
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+
+        // Kept from the server's first drawing, so the menu doesn't change
+        // under the pointer when the page becomes interactive.
+        _persisting = Persisted.RegisterOnPersisting(PersistOrganization, RenderMode.InteractiveServer);
+        Persisted.TryTakeFromJson(nameof(OrganizationContext), out _organization);
+    }
+
+    private Task PersistOrganization()
+    {
+        Persisted.PersistAsJson(nameof(OrganizationContext), _organization);
+        return Task.CompletedTask;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         if (Authentication is not null) user = (await Authentication).User;
         FindSpot();
+
+        var organization = await LoadOrganizationAsync();
+        if (organization != _organization)
+        {
+            _organization = organization;
+            FindSpot();
+        }
+
         await CheckAssistantAsync();
     }
+
+    private async Task<OrganizationContext> LoadOrganizationAsync()
+    {
+        try
+        {
+            return await Organizations.GetMineAsync();
+        }
+        catch (Exception)
+        {
+            return _organization ?? OrganizationContext.None;
+        }
+    }
+
+    // The user's menu entries. Until the organization is known, a teacher's
+    // money tab waits, because an organization may show payslips instead.
+    private List<PortalNavigationItem> MenuFor(ClaimsPrincipal who) =>
+        PortalNavigation.ForUser(who, _organization)
+            .Where(item => _organization is not null || item.Route != "/teacher/earnings")
+            .ToList();
 
     // Runs on each page and on each click of the button.
     private async Task CheckAssistantAsync()
@@ -289,12 +339,13 @@
         spot = null;
         others = [];
         if (!spotEnabled) return;
-        var open = PortalNavigation.ActiveItem(user!, Navigation.ToBaseRelativePath(Navigation.Uri));
+        var mine = MenuFor(user!);
+        var open = PortalNavigation.ActiveItem(mine, Navigation.ToBaseRelativePath(Navigation.Uri));
         if (open is null || open.Menu is PortalNavigation.ChatMenu or PortalNavigation.AccountMenu) return;
-        others = PortalNavigation.ForUser(user!).Where(i => i.Menu == open.Menu && i != open).ToList();
+        others = mine.Where(i => i.Menu == open.Menu && i != open).ToList();
         // Workspace and Earnings have no siblings but get the same framed page and
         // motion, so moving between any two teacher tabs slides the same way.
-        if (others.Count > 0 || open.Route is "/teacher/earnings" or "/teacher/dashboard") spot = open;
+        if (others.Count > 0 || open.Route is "/teacher/earnings" or "/teacher/payslips" or "/teacher/dashboard") spot = open;
     }
 
     private static string DisplayNameFor(ClaimsPrincipal user) =>
@@ -308,5 +359,9 @@
         return string.IsNullOrEmpty(initials) ? "CB" : initials;
     }
 
-    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        _persisting.Dispose();
+    }
 }

@@ -1,0 +1,357 @@
+@page "/groups/{Id:int}/materials"
+
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+
+@attribute [Authorize]
+
+@inherits GroupPageBase
+
+@inject IMaterialGateway Materials
+@inject IStudentWorkGateway Work
+
+<PageTitle>@(Group?.Name ?? "Group") - Materials - ClassBridge</PageTitle>
+
+@if (Loading)
+{
+    <p role="status">Loading group...</p>
+}
+else if (LoadError is not null || Group is null)
+{
+    <div class="alert alert-warning" role="alert">@LoadError</div>
+    <a href="/groups">Back to my groups</a>
+}
+else
+{
+    <GroupHeader Group="Group" Active="materials" OnPaid="ReloadAfterPaymentAsync" />
+
+    @if (Group.IsSuspended)
+    {
+        <div class="alert alert-danger" role="alert">
+            <h2 class="h5">This group is suspended</h2>
+            <p class="mb-0">
+                ClassBridge has suspended this group, so it takes no payments
+                @(Group.IsStaff ? "and its students cannot open it" : "and its classroom is closed")
+                until it is reactivated.
+                @if (!string.IsNullOrWhiteSpace(Group.SuspensionReason))
+                {
+                    <br /><span>Reason: @Group.SuspensionReason</span>
+                }
+            </p>
+        </div>
+    }
+
+    @if (Group.IsSuspended && !Group.IsStaff)
+    {
+    }
+    else if (Group.SubscriptionExpired)
+    {
+        @* Locked: the header shows the payment prompt. *@
+    }
+    else if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    else
+    {
+        @if (CanEdit && !Group.IsArchived)
+        {
+            <div class="mb-3">
+                <a class="btn btn-sm btn-success" href="@($"/lessons/new?groupId={Id}")">Add lesson</a>
+            </div>
+        }
+
+        @if (_lessons.Count == 0)
+        {
+            <div class="card">
+                <div class="card-body text-muted">@(IsStudentView ? "No materials yet." : "No lessons yet.")</div>
+            </div>
+        }
+
+        <div class="cb-cards is-tiles mb-3" style="--card-min: 640px">
+            @foreach (var (lesson, files) in _lessons)
+            {
+                <div @key="lesson.Id">
+                    <section class="card h-100" aria-labelledby="@($"lesson-{lesson.Id}")">
+                        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <h2 id="@($"lesson-{lesson.Id}")" class="h5 mb-0 text-break" data-no-tr>
+                                @if (CanEdit)
+                                {
+                                    <a href="@($"/lessons/{lesson.Id}")">@lesson.Title</a>
+                                }
+                                else
+                                {
+                                    @lesson.Title
+                                }
+                            </h2>
+
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @if (lesson.PriceEgp > 0)
+                                {
+                                    <span class="badge @(lesson.IsUnlocked ? "bg-success-subtle text-success-emphasis" : "bg-warning-subtle text-warning-emphasis")">
+                                        @if (IsStudentView && !lesson.IsUnlocked)
+                                        {
+                                            <LocalPrice Egp="lesson.PriceEgp">@($"{lesson.PriceEgp:0.##} EGP")</LocalPrice>
+                                        }
+                                        else
+                                        {
+                                            @(IsStudentView ? "Bought" : $"Paid · {lesson.PriceEgp:0.##} EGP · {lesson.BuyerCount} bought")
+                                        }
+                                    </span>
+                                }
+
+                                @if (IsStudentView)
+                                {
+                                    <a class="btn btn-sm btn-outline-primary"
+                                       href="@($"/student/lessons/{lesson.Id}")"
+                                       aria-label="@($"View lesson {lesson.Title}")">View lesson</a>
+                                }
+                                else if (!Group.IsArchived)
+                                {
+                                    <a class="btn btn-sm btn-outline-success"
+                                       href="@($"/lessons/{lesson.Id}/materials")"
+                                       aria-label="@($"Add or manage files: {lesson.Title}")">Add or manage files</a>
+                                }
+                            </div>
+                        </div>
+
+                        @if (IsStudentView && !lesson.IsUnlocked)
+                        {
+                            <div class="card-body">
+                                <div class="fw-semibold">
+                                    @lesson.MaterialCount @(lesson.MaterialCount == 1 ? "material" : "materials")
+                                </div>
+                                <div class="text-muted">Buy this lesson to open its files.</div>
+                            </div>
+                        }
+                        else if (files.Count == 0)
+                        {
+                            <div class="card-body text-muted">No materials yet.</div>
+                        }
+                        else
+                        {
+                            <ul class="list-group list-group-flush">
+                                @foreach (var file in files)
+                                {
+                                    <li class="list-group-item d-flex flex-wrap align-items-center gap-2" @key="file.Id">
+                                        <span class="text-muted flex-shrink-0" aria-hidden="true">
+                                            @if (MaterialLimits.IsPlayableVideo(file.FileName))
+                                            {
+                                                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+                                            }
+                                            else
+                                            {
+                                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
+                                            }
+                                        </span>
+
+                                        <div class="text-break" style="flex:1 1 8rem;min-width:0" data-no-tr>
+                                            <div class="fw-semibold">@file.Title</div>
+                                            <div class="small text-muted"><bdi dir="ltr">@file.FileName</bdi> · <bdi dir="ltr">@FormatSize(file.SizeBytes)</bdi></div>
+                                        </div>
+
+                                        @if (!file.IsPublished)
+                                        {
+                                            <span class="badge bg-secondary">Draft</span>
+                                        }
+
+                                        @if (!IsStudentView)
+                                        {
+                                            @* One group, so the two buttons wrap together on a phone. *@
+                                            <div class="d-flex gap-2 ms-auto">
+                                                @if (!Group.IsArchived)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center"
+                                                            title="Edit" aria-label="@($"Edit file: {file.Title}")"
+                                                            aria-expanded="@(_editingId == file.Id ? "true" : "false")"
+                                                            @onclick="() => ToggleEdit(file)">
+                                                        <PortalIcon Name="edit" Size="18" />
+                                                    </button>
+                                                }
+
+                                                <a class="btn btn-sm btn-outline-primary"
+                                                   href="@($"/api/materials/{file.Id}/download")"
+                                                   download data-enhance-nav="false"
+                                                   aria-label="@($"Download file: {file.Title}")">Download</a>
+                                            </div>
+                                        }
+                                        else if (file.EbookId is { } ebookId)
+                                        {
+                                            <a class="btn btn-sm btn-primary" href="@($"/student/ebooks/{ebookId}")">Open interactive version</a>
+                                        }
+
+                                        @if (_editingId == file.Id)
+                                        {
+                                            <form class="w-100 d-flex flex-wrap align-items-end gap-2 border-top pt-2"
+                                                  @onsubmit="() => SaveFileAsync(files, file)" @onsubmit:preventDefault>
+                                                <div style="flex:1 1 14rem;min-width:0">
+                                                    <label class="form-label small mb-1" for="@($"file-title-{file.Id}")">Title</label>
+                                                    <input id="@($"file-title-{file.Id}")" class="form-control form-control-sm"
+                                                           maxlength="200" @bind="_editTitle" />
+                                                </div>
+
+                                                <div class="form-check mb-1">
+                                                    <input id="@($"file-visible-{file.Id}")" class="form-check-input"
+                                                           type="checkbox" @bind="_editPublished" />
+                                                    <label class="form-check-label" for="@($"file-visible-{file.Id}")">Visible to students</label>
+                                                </div>
+
+                                                <div class="d-flex gap-2">
+                                                    <button type="submit" class="btn btn-sm btn-success" disabled="@_saving">Save</button>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _editingId = null">Cancel</button>
+                                                </div>
+
+                                                @if (file.EbookId is { } editorId)
+                                                {
+                                                    <a class="btn btn-sm btn-outline-primary ms-auto" href="@($"/ebooks/{editorId}/edit")">
+                                                        @(file.EbookStatus == "Ready" ? "Edit interactive version" : "Interactive version")
+                                                    </a>
+                                                }
+
+                                                @if (_editError is not null)
+                                                {
+                                                    <div class="w-100 small text-danger" role="alert">@_editError</div>
+                                                }
+                                            </form>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private sealed record FileRow(int Id, string Title, string FileName, long SizeBytes, bool IsPublished, int? EbookId, string? EbookStatus);
+
+    private readonly List<(ClassroomLesson Lesson, List<FileRow> Files)> _lessons = [];
+    private string? _error;
+
+    // The one file whose edit form is open.
+    private int? _editingId;
+    private string _editTitle = string.Empty;
+    private bool _editPublished;
+    private bool _saving;
+    private string? _editError;
+
+    private bool IsStudentView => Group?.MyRole == GroupRole.Student;
+
+    protected override async Task OnGroupLoadedAsync()
+    {
+        _lessons.Clear();
+        _error = null;
+        _editingId = null;
+
+        try
+        {
+            // The classroom already holds only the lessons this person may see.
+            var classroom = await Groups.GetClassroomAsync(Id);
+
+            if (classroom is null)
+            {
+                _error = "The classroom could not be found.";
+                return;
+            }
+
+            foreach (var lesson in classroom.Lessons)
+            {
+                // Staff see empty lessons too, so they can add to them.
+                if (IsStudentView && lesson.MaterialCount == 0)
+                {
+                    continue;
+                }
+
+                _lessons.Add((lesson, await LoadFilesAsync(lesson)));
+            }
+        }
+        catch (Exception)
+        {
+            _lessons.Clear();
+            _error = "Unable to load the materials. Please try again.";
+        }
+    }
+
+    // Uses the same calls as the lesson pages, so their access rules apply.
+    private async Task<List<FileRow>> LoadFilesAsync(ClassroomLesson lesson)
+    {
+        if (lesson.MaterialCount == 0 || (IsStudentView && !lesson.IsUnlocked))
+        {
+            return [];
+        }
+
+        IEnumerable<FileRow> files;
+
+        if (IsStudentView)
+        {
+            var view = await Work.GetLessonAsync(lesson.Id);
+
+            files = (view?.Materials ?? []).Select(item =>
+                new FileRow(item.Id, item.Title, item.FileName, item.SizeBytes, true, item.EbookId, null));
+        }
+        else
+        {
+            files = (await Materials.GetMaterialsAsync(lesson.Id)).Select(item =>
+                new FileRow(item.Id, item.Title, item.FileName, item.SizeBytes, item.IsPublished, item.EbookId, item.EbookStatus));
+        }
+
+        // Videos first, then the rest - the order of the lesson page.
+        return files.OrderByDescending(file => MaterialLimits.IsPlayableVideo(file.FileName)).ToList();
+    }
+
+    private void ToggleEdit(FileRow file)
+    {
+        _editingId = _editingId == file.Id ? null : file.Id;
+        _editTitle = file.Title;
+        _editPublished = file.IsPublished;
+        _editError = null;
+    }
+
+    private async Task SaveFileAsync(List<FileRow> files, FileRow file)
+    {
+        _saving = true;
+        _editError = null;
+
+        try
+        {
+            var saved = await Materials.UpdateMaterialAsync(
+                file.Id,
+                new UpdateMaterialRequest { Title = _editTitle, IsPublished = _editPublished });
+
+            var index = files.FindIndex(row => row.Id == file.Id);
+
+            if (index >= 0)
+            {
+                files[index] = files[index] with { Title = saved.Title, IsPublished = saved.IsPublished };
+            }
+
+            _editingId = null;
+        }
+        catch (ValidationException exception)
+        {
+            _editError = exception.Message;
+        }
+        catch (Exception)
+        {
+            _editError = "Unable to update the material. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+        _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
+    };
+}

@@ -138,6 +138,9 @@ public sealed class VideoTranscodeService(
         var extension = Path.GetExtension(storedFileName);
         var inputPath = Path.Combine(Path.GetTempPath(), $"cb-transcode-{Guid.NewGuid():N}{extension}");
 
+        // The material may have gone to another teacher since it was listed.
+        workspaceId = await WorkspaceOfAsync(factory, materialId, cancellationToken) ?? workspaceId;
+
         await using (var source = files.Open(
                          DbFileStore.Key(DbFileStore.MaterialsArea, workspaceId, storedFileName)))
         {
@@ -247,11 +250,35 @@ public sealed class VideoTranscodeService(
                 SizeBytes = size
             });
             await context.SaveChangesAsync(cancellationToken);
+
+            // Given to another teacher while this was encoding: the file
+            // belongs in their folder. Read only now, after the row is saved,
+            // so a move either sees the row or is seen here.
+            var owner = await WorkspaceOfAsync(factory, materialId, cancellationToken);
+
+            if (owner is { } moved && moved != workspaceId)
+            {
+                var newKey = DbFileStore.Key(DbFileStore.MaterialsArea, moved, storedFileName);
+                await context.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE StoredFiles SET [Key] = {newKey} WHERE [Key] = {key}", cancellationToken);
+            }
         }
         finally
         {
             TryDeleteFile(outputPath);
         }
+    }
+
+    private static async Task<int?> WorkspaceOfAsync(
+        IDbContextFactory<ApplicationDbContext> factory,
+        int materialId,
+        CancellationToken cancellationToken)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+        return await context.LessonMaterials
+            .Where(material => material.Id == materialId)
+            .Select(material => (int?)material.WorkspaceId)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private static async Task<int?> ProbeHeightAsync(string path, CancellationToken cancellationToken)

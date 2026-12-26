@@ -34,7 +34,7 @@ else if (_details is null)
     </div>
 
     <a href="assignments" class="btn btn-outline-secondary">
-        Back to assignments
+        Back to homework
     </a>
 }
 else
@@ -70,7 +70,7 @@ else
     @if (_details.SubmittedAtUtc is null)
     {
         <div class="alert alert-info" role="alert">
-            This student has not submitted this assignment yet, so
+            This student has not submitted this homework yet, so
             there is nothing to grade.
         </div>
     }
@@ -106,7 +106,7 @@ else
                     && _details.LatePenaltyPercent > 0)
                 {
                     <span>
-                        The assignment's late penalty is
+                        The homework's late penalty is
                         @_details.LatePenaltyPercent%, so the highest
                         score after the penalty would be
                         <strong>@SuggestedMax.ToString("0.##")</strong>.
@@ -117,7 +117,7 @@ else
                 else if (!_details.AllowLateSubmissions)
                 {
                     <span>
-                        This assignment does not allow late submissions.
+                        This homework does not allow late submissions.
                     </span>
                 }
             </div>

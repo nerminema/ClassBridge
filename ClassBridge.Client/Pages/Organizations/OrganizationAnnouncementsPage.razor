@@ -1,0 +1,154 @@
+@page "/organization/announcements"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationAnnouncementGateway Announcements
+@inject IJSRuntime JS
+
+<PageTitle>Announcements - ClassBridge</PageTitle>
+<PortalPageHeader Title="Announcements" Section="Organization"
+                  Description="Write to your whole organization, to one teacher's people or to a single group." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_board is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading announcements…</p> }
+}
+else
+{
+    @* Writing on one side, what is already published on the other. *@
+    <div class="cb-two">
+    <PortalPanel Title="New announcement">
+        <form class="row g-3" @onsubmit="PublishAsync" @onsubmit:preventDefault>
+            <div class="col-12 col-md-6">
+                <label class="form-label" for="an-teacher">Send to</label>
+                <select id="an-teacher" class="form-select" @bind="Teacher" disabled="@Busy">
+                    <option value="">The whole organization</option>
+                    @foreach (var t in _board.Teachers)
+                    {
+                        <option value="@t.UserId">@t.Name</option>
+                    }
+                </select>
+            </div>
+            @if (Chosen is { } teacher)
+            {
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="an-group">Group</label>
+                    <select id="an-group" class="form-select" @bind="_new.GroupId" disabled="@Busy" @key="teacher.UserId">
+                        <option value="">All their groups</option>
+                        @foreach (var g in teacher.Groups)
+                        {
+                            <option value="@g.Id">@g.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            <fieldset class="col-12">
+                <legend class="form-label fs-6">Who reads it</legend>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="an-audience" id="an-staff"
+                           checked="@(!_new.IncludeFamilies)" @onchange="() => _new.IncludeFamilies = false" />
+                    <label class="form-check-label" for="an-staff">Teachers and assistants only</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="an-audience" id="an-families"
+                           checked="@_new.IncludeFamilies" @onchange="() => _new.IncludeFamilies = true" />
+                    <label class="form-check-label" for="an-families">Teachers, assistants, students and parents</label>
+                </div>
+            </fieldset>
+            <div class="col-12">
+                <label class="form-label" for="an-title">Title</label>
+                <input id="an-title" class="form-control" maxlength="150" dir="auto" @bind="_new.Title" />
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="an-body">Message</label>
+                <textarea id="an-body" class="form-control" rows="4" maxlength="4000" dir="auto" @bind="_new.Body"></textarea>
+            </div>
+            <div class="col-12">
+                <button class="cb-button" type="submit" disabled="@Busy">Publish</button>
+            </div>
+        </form>
+    </PortalPanel>
+
+    <PortalPanel Title="Published">
+        @if (_board.Notices.Count == 0)
+        {
+            <PortalEmptyState Icon="announcement" Title="No announcements" Description="What you publish appears here." />
+        }
+        else
+        {
+            @foreach (var n in _board.Notices)
+            {
+                <article class="cb-announce" @key="n.Id">
+                    <header class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <NoticeTarget Item="n" />
+                        <span class="text-muted small">@(n.IncludeFamilies ? "Students and parents too" : "Staff only")</span>
+                        <span class="text-muted small">@DateTimeText(n.PublishedAtUtc)</span>
+                        <span class="text-muted small" data-no-tr>@n.CreatedByName</span>
+                        @if (n.ArchivedAtUtc is not null) { <PortalStatusBadge Text="Removed" Tone="neutral" /> }
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" disabled="@Busy"
+                                @onclick="() => ArchiveAsync(n)">@(n.ArchivedAtUtc is null ? "Remove" : "Restore")</button>
+                    </header>
+                    <h3 dir="auto" data-no-tr>@n.Title</h3>
+                    <p dir="auto" data-no-tr>@n.Body</p>
+                </article>
+            }
+        }
+    </PortalPanel>
+    </div>
+}
+
+@code {
+    private OrganizationNoticeBoard? _board;
+    private NewOrganizationNotice _new = new();
+
+    private NoticeTargetTeacher? Chosen => _board?.Teachers.FirstOrDefault(t => t.UserId == _new.TeacherUserId);
+
+    // Choosing another teacher forgets the group of the last one.
+    private string Teacher
+    {
+        get => _new.TeacherUserId ?? "";
+        set
+        {
+            _new.TeacherUserId = value == "" ? null : value;
+            _new.GroupId = null;
+        }
+    }
+
+    protected override async Task LoadAsync() =>
+        await RunAsync(async () => _board = await Announcements.GetBoardAsync());
+
+    private async Task PublishAsync()
+    {
+        if (Busy) return;
+        Notice = null;
+        // It cannot be edited once people have been told.
+        if (!string.IsNullOrWhiteSpace(_new.Title) && !string.IsNullOrWhiteSpace(_new.Body) &&
+            !await JS.InvokeAsync<bool>("CB.confirm", "Publish this announcement? It cannot be changed afterwards."))
+        {
+            return;
+        }
+
+        if (await RunAsync(() => Announcements.PublishAsync(_new)))
+        {
+            Notice = "Published. Notices go out within a few minutes.";
+            _new = new NewOrganizationNotice();
+            await ReloadAsync();
+        }
+    }
+
+    private async Task ArchiveAsync(OrganizationNotice notice)
+    {
+        Notice = null;
+        var remove = notice.ArchivedAtUtc is null;
+        if (remove && !await JS.InvokeAsync<bool>("CB.confirm", "Remove this announcement? People will no longer see it.")) return;
+        await RunAsync(() => Announcements.SetArchivedAsync(notice.Id, remove));
+        await ReloadAsync();
+    }
+}

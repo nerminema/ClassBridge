@@ -1,0 +1,48 @@
+@using System.Globalization
+@using System.Text.RegularExpressions
+
+@* Prices are set and paid in Egyptian pounds. Outside Egypt, cb-money.js writes about
+   what a price is in the visitor's own currency into the empty span below.
+   Around a price:           <LocalPrice Egp="300">300 EGP</LocalPrice>  shows  about 22.60 SAR (300 EGP)
+   After a button or text:   <LocalPrice Egp="300" />                    shows  (about 22.60 SAR)
+   After a written message:  <LocalPrice In="@message" />                when it names one amount *@
+
+@{
+    var amount = Amount();
+}
+
+@if (ChildContent is null)
+{
+    if (amount is not null)
+    {
+        <span class="cb-fx" data-egp="@amount" data-no-tr></span>
+    }
+}
+else if (amount is null)
+{
+    @ChildContent
+}
+else
+{
+    <span class="cb-money"><span class="cb-fx" data-egp="@amount" data-no-tr></span><span class="cb-egp">@ChildContent</span></span>
+}
+
+@code {
+    private static readonly Regex Written = new(@"(\d[\d,]*(?:\.\d+)?) EGP", RegexOptions.CultureInvariant);
+
+    [Parameter] public decimal Egp { get; set; }
+    [Parameter] public string? In { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string? Amount()
+    {
+        if (In is null)
+        {
+            return Egp > 0 ? Egp.ToString(CultureInfo.InvariantCulture) : null;
+        }
+
+        // With two amounts it would not be clear which one the note is about.
+        var found = Written.Matches(In);
+        return found.Count == 1 ? found[0].Groups[1].Value.Replace(",", "") : null;
+    }
+}

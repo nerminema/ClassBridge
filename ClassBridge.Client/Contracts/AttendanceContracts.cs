@@ -10,6 +10,14 @@ public enum AttendanceStatus
     Excused = 4
 }
 
+// How a mark was made.
+public enum AttendanceMethod
+{
+    Staff = 0,
+    ClassroomQr = 1,
+    VideoQr = 2
+}
+
 public static class AttendanceLimits
 {
     public const int MaxNoteLength = 300;
@@ -44,6 +52,9 @@ public class AttendanceSessionItem
 
     public bool IsCancelled { get; set; }
 
+    // Made for a lesson's attendance code rather than scheduled.
+    public bool IsLessonAttendance { get; set; }
+
     public int StudentCount { get; set; }
 
     public int MarkedCount { get; set; }
@@ -60,6 +71,8 @@ public class AttendanceStudentRow
 
     // Null until the student has been marked.
     public AttendanceStatus? Status { get; set; }
+
+    public AttendanceMethod Method { get; set; }
 
     public string? Note { get; set; }
 }
@@ -124,6 +137,8 @@ public class AttendanceHistoryItem
     public string StudentName { get; set; } = string.Empty;
 
     public AttendanceStatus Status { get; set; }
+
+    public AttendanceMethod Method { get; set; }
 
     public string? Note { get; set; }
 

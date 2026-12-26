@@ -1,0 +1,32 @@
+@page "/attend"
+@model ClassBridge.Pages.AttendModel
+@{
+    Layout = "/Pages/Shared/_AuthLayout.cshtml";
+    ViewData["Title"] = "Attendance";
+}
+
+<div class="view">
+    <h1>@(Model.Marked ? "Attendance marked" : "Attendance not marked")</h1>
+    <p class="muted sub" role="status">@Model.Message</p>
+
+    @if (Model.LessonTitle is not null)
+    {
+        <p><span class="muted">Lesson</span> <strong dir="auto" data-no-tr>@Model.LessonTitle</strong></p>
+    }
+
+    @if (Model.StudentName is not null)
+    {
+        <p><span class="muted">Student</span> <strong dir="auto" data-no-tr>@Model.StudentName</strong></p>
+    }
+
+    <div class="actions">
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <a href="@ClassBridge.Client.Layout.PortalNavigation.DashboardFor(User)" class="btn btn-primary">Go to my dashboard</a>
+        }
+        else
+        {
+            <a href="/account/login" class="btn btn-quiet">Sign in</a>
+        }
+    </div>
+</div>

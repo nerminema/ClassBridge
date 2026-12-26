@@ -52,6 +52,7 @@ public sealed class SessionService
             .Include(session => session.Group)
             .Where(session =>
                 session.WorkspaceId == workspaceId &&
+                session.AttendanceForLessonId == null &&
                 session.StartsAtUtc >= fromUtc &&
                 session.StartsAtUtc < toUtc &&
                 (all || groups.Contains(session.GroupId ?? 0)));
@@ -233,6 +234,7 @@ public sealed class SessionService
             .AsNoTracking()
             .Where(other =>
                 other.WorkspaceId == workspaceId &&
+                other.AttendanceForLessonId == null &&
                 other.GroupId == input.GroupId &&
                 other.Status != SessionStatus.Cancelled &&
                 (exceptId == null || other.Id != exceptId) &&

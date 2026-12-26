@@ -273,7 +273,8 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                 DurationMinutes = q.DurationMinutes,
                 MaxAttempts = q.MaxAttempts,
                 AttemptsUsed = mine.Count,
-                PassingPercent = q.PassingPercent
+                PassingPercent = q.PassingPercent,
+                Flagged = mine.Any(t => t.FlaggedAtUtc is not null)
             };
 
             group.QuizzesAssigned++;

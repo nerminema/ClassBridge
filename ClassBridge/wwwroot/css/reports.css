@@ -1,5 +1,5 @@
 /* Academic and monthly reports, on screen and on paper. Loaded after classbridge.css. */
-.report{width:100%;max-width:calc(1240px + 2*var(--gutter));margin:auto;padding:16px max(var(--gutter),env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));overflow-wrap:anywhere}
+.report{width:100%;max-width:var(--page-width);margin:auto;padding:16px max(var(--gutter),env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));overflow-wrap:anywhere}
 .report nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:16px}
 .report nav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;font-size:15px;text-decoration:none}
 .report nav svg{width:18px;height:18px}

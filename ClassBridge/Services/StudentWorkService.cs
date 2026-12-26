@@ -19,13 +19,19 @@ public sealed class StudentWorkService
 
     private readonly IDbContextFactory<ApplicationDbContext> _contextFactory;
     private readonly HomeworkFileStorage _files;
+    private readonly NotificationService _notifications;
+    private readonly ILogger<StudentWorkService> _logger;
 
     public StudentWorkService(
         IDbContextFactory<ApplicationDbContext> contextFactory,
-        HomeworkFileStorage files)
+        HomeworkFileStorage files,
+        NotificationService notifications,
+        ILogger<StudentWorkService> logger)
     {
         _contextFactory = contextFactory;
         _files = files;
+        _notifications = notifications;
+        _logger = logger;
     }
 
     // ---------------------------------------------------------------
@@ -57,26 +63,11 @@ public sealed class StudentWorkService
         }
 
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
-
-        var group = lesson.GroupId is { } groupId
-            ? await context.Groups
-                .AsNoTracking()
-                .Where(item => item.Id == groupId)
-                .Select(item => new { item.BillingInterval, item.JoinFeeEgp })
-                .FirstOrDefaultAsync()
-            : null;
-
-        var price = group is null
-            ? 0m
-            : LessonPricing.EffectivePrice(
-                lesson.PriceEgp,
-                group.BillingInterval,
-                group.JoinFeeEgp);
+        var (price, unlocked) = await PriceAsync(context, lesson, userId);
 
         // A paid lesson shows its title and summary; the files wait for
         // the payment.
-        if (price > 0 &&
-            (await GroupBilling.BoughtLessonIdsAsync(context, userId, [lesson.Id])).Count == 0)
+        if (!unlocked)
         {
             return new StudentLessonView
             {
@@ -148,6 +139,32 @@ public sealed class StudentWorkService
             Materials = materials,
             WatermarkText = code?.Trim() ?? string.Empty
         };
+    }
+
+    // What the lesson costs on top of the group fee, and whether this
+    // student may open its files (it is included, or they bought it).
+    internal static async Task<(decimal Price, bool Unlocked)> PriceAsync(
+        ApplicationDbContext context,
+        Lesson lesson,
+        string userId)
+    {
+        var group = lesson.GroupId is { } groupId
+            ? await context.Groups
+                .AsNoTracking()
+                .Where(item => item.Id == groupId)
+                .Select(item => new { item.BillingInterval, item.JoinFeeEgp })
+                .FirstOrDefaultAsync()
+            : null;
+
+        var price = group is null
+            ? 0m
+            : LessonPricing.EffectivePrice(
+                lesson.PriceEgp,
+                group.BillingInterval,
+                group.JoinFeeEgp);
+
+        return (price, price <= 0 ||
+            (await GroupBilling.BoughtLessonIdsAsync(context, userId, [lesson.Id])).Count > 0);
     }
 
     // ---------------------------------------------------------------
@@ -599,7 +616,10 @@ public sealed class StudentWorkService
             Attempts = attempts
                 .OrderByDescending(attempt => attempt.AttemptNumber)
                 .Select(attempt => ToSummary(attempt, closed))
-                .ToList()
+                .ToList(),
+            Leaves = attempts.Sum(attempt => attempt.LeaveCount),
+            // An open attempt keeps the rule it started with.
+            CameraRequired = inProgress?.CameraRequired ?? quiz.CameraRequired
         };
     }
 
@@ -640,7 +660,8 @@ public sealed class StudentWorkService
 
         if (attempt is not null)
         {
-            return BuildAttempt(attempt, quiz, questions, now);
+            return await WithLeavesAsync(context, user, attempt,
+                BuildAttempt(attempt, quiz, questions, now));
         }
 
         var reason = CannotStartReason(quiz, questions.Count, attempts, now);
@@ -664,6 +685,7 @@ public sealed class StudentWorkService
             // Copied now, so later edits to the quiz leave this attempt alone.
             MaxScore = questions.Sum(question => question.Points),
             PassingPercent = quiz.PassingPercent,
+            CameraRequired = quiz.CameraRequired,
             CreatedAtUtc = now
         };
 
@@ -680,7 +702,8 @@ public sealed class StudentWorkService
                 "The quiz could not be started. Please try again.");
         }
 
-        return BuildAttempt(attempt, quiz, questions, now);
+        return await WithLeavesAsync(context, user, attempt,
+            BuildAttempt(attempt, quiz, questions, now));
     }
 
     public async Task<StudentAttemptView?> GetAttemptAsync(
@@ -702,7 +725,8 @@ public sealed class StudentWorkService
 
         await FinalizeExpiredAsync(context, [attempt], quiz, questions, now);
 
-        return BuildAttempt(attempt, quiz, questions, now);
+        return await WithLeavesAsync(context, user, attempt,
+            BuildAttempt(attempt, quiz, questions, now));
     }
 
     // Saves the answers so far. False when the attempt is not found.
@@ -785,6 +809,209 @@ public sealed class StudentWorkService
         await context.SaveChangesAsync();
 
         return ToSummary(attempt, now >= quiz.AvailableUntilUtc);
+    }
+
+    // ---- leaving the quiz ----
+
+    // cb-exam.js reports the student leaving a running quiz (another tab,
+    // app, window or page) and coming back. The first departure from a quiz
+    // is a warning; the next one flags the attempt and the student's profile
+    // and tells the teacher and the parent. Null when not found.
+    public async Task<QuizAwayState?> ReportAwayAsync(
+        ClaimsPrincipal user,
+        int attemptId,
+        QuizAwayReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var loaded = await LoadAttemptAsync(context, user, attemptId);
+
+        if (loaded is null)
+        {
+            return null;
+        }
+
+        var (attempt, quiz, _) = loaded.Value;
+        var now = DateTime.UtcNow;
+        var awayMs = Math.Clamp(report.AwayMs, 0, 86_400_000);
+
+        // Only a departure that began while the attempt was running counts.
+        // Time may have run out before the student came back.
+        var ended = attempt.SubmittedAtUtc ??
+                    DeadlineOf(attempt.StartedAtUtc, quiz) + Grace;
+
+        // The return from a departure already counted may be short. A report
+        // without a key names no departure.
+        if (report.Key > 0 &&
+            (awayMs >= QuizLeaves.MinAwayMs || attempt.LastLeaveKey == report.Key) &&
+            now.AddMilliseconds(-awayMs) < ended)
+        {
+            await RecordAwayAsync(
+                context, attempt.Id, report.Key, awayMs, report.Returned, now);
+            await context.Entry(attempt).ReloadAsync();
+        }
+
+        var leaves = await LeavesAsync(context, attempt);
+
+        if (attempt.FlaggedAtUtc is null &&
+            attempt.LeaveCount > 0 &&
+            leaves >= QuizLeaves.FlagAt)
+        {
+            await FlagAsync(context, attempt, quiz, now);
+        }
+
+        return new QuizAwayState
+        {
+            Leaves = leaves,
+            Flagged = attempt.FlaggedAtUtc is not null
+        };
+    }
+
+    // The key keeps the second report of one departure, and any retry, from
+    // counting it again. The database does the counting, because the two
+    // reports of one departure can arrive together.
+    private static async Task RecordAwayAsync(
+        ApplicationDbContext context,
+        int attemptId,
+        long key,
+        int awayMs,
+        bool returned,
+        DateTime now)
+    {
+        var since = now.AddMilliseconds(-awayMs);
+
+        await context.QuizAttempts
+            .Where(item => item.Id == attemptId && item.LastLeaveKey != key)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(item => item.LeaveCount, item => item.LeaveCount + 1)
+                .SetProperty(item => item.LastLeaveKey, key)
+                .SetProperty(item => item.AwaySinceUtc, since));
+
+        if (!returned)
+        {
+            return;
+        }
+
+        var seconds = (int)Math.Round(awayMs / 1000d);
+
+        await context.QuizAttempts
+            .Where(item => item.Id == attemptId &&
+                           item.LastLeaveKey == key &&
+                           item.AwaySinceUtc != null)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(item => item.AwaySeconds, item => item.AwaySeconds + seconds)
+                .SetProperty(item => item.AwaySinceUtc, (DateTime?)null));
+    }
+
+    // All the student's departures from this quiz, so a retake does not
+    // bring a fresh warning.
+    private static Task<int> LeavesAsync(
+        ApplicationDbContext context,
+        QuizAttempt attempt) =>
+        context.QuizAttempts
+            .Where(item =>
+                item.QuizId == attempt.QuizId &&
+                item.StudentId == attempt.StudentId)
+            .SumAsync(item => item.LeaveCount);
+
+    private static Task<string?> ParentOfAsync(
+        ApplicationDbContext context,
+        string? studentUserId) =>
+        context.Users
+            .AsNoTracking()
+            .Where(item => item.Id == studentUserId &&
+                           item.ParentUserId != null &&
+                           item.ParentLinkStatus == ParentLinks.Confirmed)
+            .Select(item => item.ParentUserId)
+            .FirstOrDefaultAsync();
+
+    private static async Task<StudentAttemptView> WithLeavesAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal user,
+        QuizAttempt attempt,
+        StudentAttemptView view)
+    {
+        view.Leaves = await LeavesAsync(context, attempt);
+        view.ParentLinked = await ParentOfAsync(
+            context, user.FindFirstValue(ClaimTypes.NameIdentifier)) is not null;
+
+        return view;
+    }
+
+    private async Task FlagAsync(
+        ApplicationDbContext context,
+        QuizAttempt attempt,
+        Quiz quiz,
+        DateTime now)
+    {
+        // Only one report raises the flag, so nobody is told twice.
+        var raised = await context.QuizAttempts
+            .Where(item => item.Id == attempt.Id && item.FlaggedAtUtc == null)
+            .ExecuteUpdateAsync(set =>
+                set.SetProperty(item => item.FlaggedAtUtc, now));
+
+        attempt.FlaggedAtUtc = now;
+
+        if (raised == 0)
+        {
+            return;
+        }
+
+        await context.Students
+            .Where(item => item.Id == attempt.StudentId && item.FlaggedAtUtc == null)
+            .ExecuteUpdateAsync(set =>
+                set.SetProperty(item => item.FlaggedAtUtc, now));
+
+        var student = await context.Students
+            .AsNoTracking()
+            .Where(item => item.Id == attempt.StudentId)
+            .Select(item => new { item.FullName, item.UserId })
+            .FirstAsync();
+
+        var teacherId = await context.Workspaces
+            .AsNoTracking()
+            .Where(item => item.Id == attempt.WorkspaceId)
+            .Select(item => item.OwnerUserId)
+            .FirstOrDefaultAsync();
+
+        await TellAsync(attempt.WorkspaceId, teacherId,
+            "Quiz attempt flagged for cheating",
+            $"{student.FullName} left the quiz \"{quiz.Title}\" more than once. The attempt and the student's profile are flagged.",
+            $"/attempts/{attempt.Id}/review");
+
+        await TellAsync(attempt.WorkspaceId,
+            await ParentOfAsync(context, student.UserId),
+            "Your child's quiz was flagged",
+            $"{student.FullName} left the quiz \"{quiz.Title}\" more than once, so the attempt was flagged for cheating. The teacher has been told.",
+            "/parent/quizzes");
+    }
+
+    // A notification that cannot be sent must not get in the quiz's way.
+    private async Task TellAsync(
+        int workspaceId,
+        string? userId,
+        string title,
+        string message,
+        string link)
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            return;
+        }
+
+        try
+        {
+            await _notifications.CreateAsync(
+                workspaceId, userId, NotificationType.StudentAlert,
+                title, message, link);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not send a quiz flag notification");
+        }
     }
 
     // ---- quiz rules ----
@@ -1021,6 +1248,13 @@ public sealed class StudentWorkService
         attempt.SubmittedAtUtc = submittedAtUtc;
         attempt.UpdatedAtUtc = now;
 
+        // Still away when it closed: the time away ends there.
+        if (attempt.AwaySinceUtc is { } since)
+        {
+            attempt.AwaySeconds += (int)Math.Max(0, (submittedAtUtc - since).TotalSeconds);
+            attempt.AwaySinceUtc = null;
+        }
+
         if (needsMarking)
         {
             attempt.Status = AttemptStatus.AwaitingMarking;
@@ -1199,7 +1433,9 @@ public sealed class StudentWorkService
             Status = attempt.Status,
             StartedAtUtc = attempt.StartedAtUtc,
             DeadlineUtc = DeadlineOf(attempt.StartedAtUtc, quiz),
-            ServerNowUtc = now
+            ServerNowUtc = now,
+            Flagged = attempt.FlaggedAtUtc is not null,
+            CameraRequired = attempt.CameraRequired
         };
 
         // A submitted attempt shows no questions.
@@ -1310,7 +1546,8 @@ public sealed class StudentWorkService
             MaxScore = attempt.MaxScore,
             ResultPublished = published,
             Score = published ? attempt.Score : null,
-            Passed = passed
+            Passed = passed,
+            Flagged = attempt.FlaggedAtUtc is not null
         };
     }
 }

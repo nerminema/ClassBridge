@@ -1,0 +1,378 @@
+@page "/organization/people"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationPeopleGateway People
+@inject IJSRuntime JS
+
+<PageTitle>People - ClassBridge</PageTitle>
+<PortalPageHeader Title="People" Section="Organization"
+                  Description="Your teachers, assistants and managers. New accounts sign in with a temporary password and choose their own." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_created is not null)
+{
+    <div class="alert alert-success" role="status">
+        <p class="mb-1">Share these sign-in details with <bdi data-no-tr>@_created.Name</bdi> now; the password is shown only once.</p>
+        <p class="mb-1"><span>Email</span>: <code data-no-tr>@_created.Email</code></p>
+        <p class="mb-2"><span>Temporary password</span>: <code data-no-tr>@_created.TemporaryPassword</code></p>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _created = null">Done</button>
+    </div>
+}
+
+@if (_people is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading people…</p> }
+}
+else
+{
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <button type="button" class="nav-link @Active(OrganizationMemberKind.Teacher)"
+                    @onclick="() => Show(OrganizationMemberKind.Teacher)">Teachers</button>
+        </li>
+        <li class="nav-item">
+            <button type="button" class="nav-link @Active(OrganizationMemberKind.Assistant)"
+                    @onclick="() => Show(OrganizationMemberKind.Assistant)">Assistants</button>
+        </li>
+        @if (_people.Managers is not null)
+        {
+            <li class="nav-item">
+                <button type="button" class="nav-link @Active(OrganizationMemberKind.Manager)"
+                        @onclick="() => Show(OrganizationMemberKind.Manager)">Managers</button>
+            </li>
+        }
+    </ul>
+
+    @if (CanCreate)
+    {
+        <PortalPanel Title="@CreateTitle" Description="@CreateText">
+            <form class="row g-3" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="person-name">Full name</label>
+                    <input id="person-name" class="form-control" maxlength="100" required autocomplete="off" @bind="_new.FullName" disabled="@Busy" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="person-email">Email</label>
+                    <input id="person-email" class="form-control" type="email" maxlength="254" required autocomplete="off" @bind="_new.Email" disabled="@Busy" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="person-password">Temporary password</label>
+                    <input id="person-password" class="form-control" type="text" maxlength="100" autocomplete="off"
+                           placeholder="Leave empty to generate" @bind="_new.Password" disabled="@Busy" />
+                </div>
+                @if (_tab == OrganizationMemberKind.Teacher && Mine.CanManageMoney)
+                {
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="person-earnings" @bind="_new.MaySeeEarnings" disabled="@Busy" />
+                            <label class="form-check-label" for="person-earnings">Show this teacher what their groups earn</label>
+                        </div>
+                    </div>
+                }
+                @if (_tab == OrganizationMemberKind.Manager)
+                {
+                    <fieldset class="col-12" disabled="@Busy">
+                        <legend class="form-label fs-6">What they may manage</legend>
+                        <div class="d-flex flex-wrap column-gap-4 row-gap-1">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="new-can-people" @bind="_new.CanManagePeople" />
+                                <label class="form-check-label" for="new-can-people">Teachers and assistants</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="new-can-groups" @bind="_new.CanManageGroups" />
+                                <label class="form-check-label" for="new-can-groups">Groups</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="new-can-money" @bind="_new.CanManageMoney" />
+                                <label class="form-check-label" for="new-can-money">Money and payslips</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="new-can-news" @bind="_new.CanSendAnnouncements" />
+                                <label class="form-check-label" for="new-can-news">Announcements</label>
+                            </div>
+                        </div>
+                    </fieldset>
+                }
+                <div class="col-12">
+                    <button class="cb-button" type="submit" disabled="@Busy">Create account</button>
+                </div>
+            </form>
+        </PortalPanel>
+    }
+
+    @if (_tab == OrganizationMemberKind.Teacher)
+    {
+        <PortalPanel Title="Teachers">
+            @if (_people.Teachers.Count == 0)
+            {
+                <PortalEmptyState Icon="students" Title="No teachers yet"
+                                  Description="Add your first teacher. Each one gets a workspace of their own." />
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Teachers</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Teacher</th>
+                                <th scope="col">Groups</th>
+                                <th scope="col">Students</th>
+                                @if (Mine.CanManageMoney) { <th scope="col">Sees earnings</th> }
+                                @if (Mine.CanManagePeople) { <th scope="col"><span class="visually-hidden">Actions</span></th> }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var t in _people.Teachers)
+                            {
+                                <tr @key="t.UserId">
+                                    <td>
+                                        <div>
+                                            <a class="fw-semibold" href="@($"/organization/teachers/{t.UserId}")" data-no-tr>@t.Name</a>
+                                            <div><small class="text-muted" data-no-tr>@t.Email</small></div>
+                                            @StatusBadge(t.IsActive, t.DisabledByClassBridge)
+                                        </div>
+                                    </td>
+                                    <td>@t.Groups</td>
+                                    <td>@t.Students</td>
+                                    @if (Mine.CanManageMoney)
+                                    {
+                                        <td>
+                                            <div class="form-check form-switch" @key="Version">
+                                                <input class="form-check-input" type="checkbox" role="switch" id="sees-@t.UserId"
+                                                       checked="@t.MaySeeEarnings" disabled="@Busy"
+                                                       @onchange="e => SetEarningsAsync(t, e)" />
+                                                <label class="visually-hidden" for="sees-@t.UserId">Sees earnings</label>
+                                            </div>
+                                        </td>
+                                    }
+                                    @if (Mine.CanManagePeople)
+                                    {
+                                        <td>@Actions(t.UserId, t.Name, t.IsActive, t.DisabledByClassBridge)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </PortalPanel>
+    }
+    else if (_tab == OrganizationMemberKind.Assistant)
+    {
+        <PortalPanel Title="Assistants"
+                     Description="Teachers add your assistants to their groups. Each one helps a single teacher at a time.">
+            @if (_people.Assistants.Count == 0)
+            {
+                <PortalEmptyState Icon="students" Title="No assistants yet" Description="Add an assistant above." />
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Assistants</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Assistant</th>
+                                <th scope="col">Teacher they help</th>
+                                <th scope="col">Groups</th>
+                                @if (Mine.CanManagePeople) { <th scope="col"><span class="visually-hidden">Actions</span></th> }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in _people.Assistants)
+                            {
+                                <tr @key="a.UserId">
+                                    <td>
+                                        <div>
+                                            <span class="fw-semibold" data-no-tr>@a.Name</span>
+                                            <div><small class="text-muted" data-no-tr>@a.Email</small></div>
+                                            @StatusBadge(a.IsActive, a.DisabledByClassBridge)
+                                        </div>
+                                    </td>
+                                    <td>@if (a.TeacherName is null) { <span class="text-muted">—</span> } else { <span data-no-tr>@a.TeacherName</span> }</td>
+                                    <td>@a.Groups</td>
+                                    @if (Mine.CanManagePeople)
+                                    {
+                                        <td>@Actions(a.UserId, a.Name, a.IsActive, a.DisabledByClassBridge)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </PortalPanel>
+    }
+    else if (_people.Managers is not null)
+    {
+        <PortalPanel Title="Managers" Description="Changes to what a manager may do work at once.">
+            @if (_people.Managers.Count == 0)
+            {
+                <PortalEmptyState Icon="students" Title="No managers yet" Description="Add a manager to help you run the organization." />
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Managers and what they may manage</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Manager</th>
+                                <th scope="col">People</th>
+                                <th scope="col">Groups</th>
+                                <th scope="col">Money</th>
+                                <th scope="col">Announcements</th>
+                                <th scope="col"><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in _people.Managers)
+                            {
+                                <tr @key="m.UserId">
+                                    <td>
+                                        <div>
+                                            <span class="fw-semibold" data-no-tr>@m.Name</span>
+                                            <div><small class="text-muted" data-no-tr>@m.Email</small></div>
+                                            @StatusBadge(m.IsActive, m.DisabledByClassBridge)
+                                        </div>
+                                    </td>
+                                    <td>@Permission(m, "people", "People", m.CanManagePeople, v => Rights(m) with { CanManagePeople = v })</td>
+                                    <td>@Permission(m, "groups", "Groups", m.CanManageGroups, v => Rights(m) with { CanManageGroups = v })</td>
+                                    <td>@Permission(m, "money", "Money", m.CanManageMoney, v => Rights(m) with { CanManageMoney = v })</td>
+                                    <td>@Permission(m, "news", "Announcements", m.CanSendAnnouncements, v => Rights(m) with { CanSendAnnouncements = v })</td>
+                                    <td>@Actions(m.UserId, m.Name, m.IsActive, m.DisabledByClassBridge)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </PortalPanel>
+    }
+}
+
+@code {
+    private OrganizationPeople? _people;
+    private OrganizationMemberKind _tab = OrganizationMemberKind.Teacher;
+    private NewOrganizationPerson _new = new();
+    private CreatedStaffAccount? _created;
+
+    private bool CanCreate => _tab == OrganizationMemberKind.Manager ? _people?.Managers is not null : Mine.CanManagePeople;
+
+    private string CreateTitle => _tab switch
+    {
+        OrganizationMemberKind.Teacher => "Add a teacher",
+        OrganizationMemberKind.Assistant => "Add an assistant",
+        _ => "Add a manager"
+    };
+
+    private string CreateText => _tab switch
+    {
+        OrganizationMemberKind.Teacher => "A new account with a workspace of its own. Teachers make their own groups, or you make them for them.",
+        OrganizationMemberKind.Assistant => "A new account your teachers can add to their groups.",
+        _ => "A new account that helps you run the organization."
+    };
+
+    protected override Task LoadAsync() => RunAsync(async () => _people = await People.GetAsync());
+
+    private string? Active(OrganizationMemberKind tab) => _tab == tab ? "active" : null;
+
+    private void Show(OrganizationMemberKind tab)
+    {
+        if (_tab == tab) return;
+        _tab = tab;
+        _new = new();
+        _created = null;
+        Notice = null;
+    }
+
+    private async Task CreateAsync()
+    {
+        _created = null;
+        Notice = null;
+        var kind = _tab;
+        if (await RunAsync(async () => _created = await People.CreateAsync(kind, _new)))
+        {
+            _new = new();
+            await LoadAsync();
+        }
+    }
+
+    private async Task SetEarningsAsync(OrganizationTeacherItem teacher, ChangeEventArgs e)
+    {
+        Notice = null;
+        var allowed = e.Value is true;
+        if (await RunAsync(() => People.SetMaySeeEarningsAsync(teacher.UserId, allowed)))
+        {
+            Notice = allowed
+                ? $"{teacher.Name} can now see what their groups earn."
+                : $"{teacher.Name} now sees payslips only.";
+        }
+        await ReloadAsync();
+    }
+
+    private static ManagerPermissions Rights(OrganizationManagerItem m) =>
+        new(m.CanManagePeople, m.CanManageGroups, m.CanManageMoney, m.CanSendAnnouncements);
+
+    private RenderFragment Permission(OrganizationManagerItem manager, string key, string label, bool value,
+        Func<bool, ManagerPermissions> change) => @<div class="form-check form-switch" @key="Version">
+        <input class="form-check-input" type="checkbox" role="switch" id="@($"right-{key}-{manager.UserId}")"
+               checked="@value" disabled="@Busy"
+               @onchange="async e => await SetPermissionsAsync(manager, change(e.Value is true))" />
+        <label class="visually-hidden" for="@($"right-{key}-{manager.UserId}")">@label</label>
+    </div>;
+
+    private async Task SetPermissionsAsync(OrganizationManagerItem manager, ManagerPermissions rights)
+    {
+        Notice = null;
+        await RunAsync(() => People.SetPermissionsAsync(manager.UserId, rights));
+        await ReloadAsync();
+    }
+
+    private static RenderFragment StatusBadge(bool active, bool blocked) => @<div>
+        @if (!active) { <PortalStatusBadge Text="Disabled" Tone="neutral" /> }
+        else if (blocked) { <PortalStatusBadge Text="Disabled by ClassBridge" Tone="danger" /> }
+    </div>;
+
+    private RenderFragment Actions(string userId, string name, bool active, bool blocked) => @<div class="d-flex flex-wrap gap-2 justify-content-end">
+        @if (active && !blocked)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                    @onclick="() => ResetAsync(userId, name)">New password</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@Busy"
+                    @onclick="() => SetActiveAsync(userId, name, false)">Disable</button>
+        }
+        else if (!active)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                    @onclick="() => SetActiveAsync(userId, name, true)">Restore</button>
+        }
+    </div>;
+
+    private async Task ResetAsync(string userId, string name)
+    {
+        if (!await JS.InvokeAsync<bool>("CB.confirm", $"Give {name} a new temporary password? Their old one stops working.")) return;
+        _created = null;
+        Notice = null;
+        await RunAsync(async () => _created = await People.ResetPasswordAsync(userId));
+    }
+
+    private async Task SetActiveAsync(string userId, string name, bool active)
+    {
+        if (!active && !await JS.InvokeAsync<bool>("CB.confirm", $"Disable {name}? They will be signed out and unable to sign in.")) return;
+        Notice = null;
+        if (await RunAsync(() => People.SetActiveAsync(userId, active)))
+        {
+            Notice = active ? $"{name} can sign in again." : $"{name} is disabled.";
+        }
+        await ReloadAsync();
+    }
+}

@@ -88,6 +88,20 @@ public sealed class AdminController(AdminService admin, DbFileStore files) : Con
     public async Task<ActionResult<AdminActionResult>> Reactivate(int id) =>
         Ok(await admin.SetGroupSuspendedAsync(User, id, false, null));
 
+    // -------------------------------------------------------- organizations
+
+    [HttpGet("organizations")]
+    public async Task<ActionResult<List<AdminOrganizationItem>>> Organizations([FromQuery] string? search) =>
+        Ok(await admin.GetOrganizationsAsync(User, search));
+
+    [HttpPost("organizations/{id:int}/enable"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> EnableOrganization(int id) =>
+        Ok(await admin.SetOrganizationActiveAsync(User, id, true));
+
+    [HttpPost("organizations/{id:int}/disable"), ValidateAntiForgeryToken]
+    public async Task<ActionResult<AdminActionResult>> DisableOrganization(int id) =>
+        Ok(await admin.SetOrganizationActiveAsync(User, id, false));
+
     // ------------------------------------------------------------- payments
 
     [HttpGet("payments")]

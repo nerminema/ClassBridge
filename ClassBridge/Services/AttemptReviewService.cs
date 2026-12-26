@@ -26,7 +26,8 @@ public sealed class AttemptReviewService
             return null;
         }
 
-        return Build(attempt, await LoadQuestionsAsync(context, attempt.QuizId));
+        return await WithRecordingAsync(context,
+            Build(attempt, await LoadQuestionsAsync(context, attempt.QuizId)));
     }
 
     public async Task<AttemptReviewDetails?> SaveAsync(
@@ -125,7 +126,20 @@ public sealed class AttemptReviewService
 
         await context.SaveChangesAsync();
 
-        return Build(attempt, questions);
+        return await WithRecordingAsync(context, Build(attempt, questions));
+    }
+
+    private static async Task<AttemptReviewDetails> WithRecordingAsync(
+        ApplicationDbContext context,
+        AttemptReviewDetails details)
+    {
+        if (details.CameraRequired)
+        {
+            details.RecordedSeconds = await QuizRecordingService.RecordedSecondsAsync(
+                context, details.AttemptId);
+        }
+
+        return details;
     }
 
     private static AttemptReviewDetails Build(QuizAttempt attempt, List<QuizQuestion> questions)
@@ -144,7 +158,11 @@ public sealed class AttemptReviewService
             Passed = attempt.Status == AttemptStatus.Graded &&
                      attempt.Score is { } score && attempt.MaxScore > 0
                 ? Math.Round(score / attempt.MaxScore * 100, 1) >= attempt.PassingPercent
-                : null
+                : null,
+            LeaveCount = attempt.LeaveCount,
+            AwaySeconds = attempt.AwaySeconds,
+            Flagged = attempt.FlaggedAtUtc is not null,
+            CameraRequired = attempt.CameraRequired
         };
 
         foreach (var question in questions)

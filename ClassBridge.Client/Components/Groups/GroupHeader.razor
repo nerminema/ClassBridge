@@ -39,7 +39,8 @@
             <BillingCycleBar End="paidUntil"
                              Interval="Group.BillingInterval"
                              Title="Your subscription"
-                             Footnote="@(Group.CanRenew ? $"You can renew now for {Group.JoinFeeEgp:0.##} EGP." : null)" />
+                             Footnote="@(Group.CanRenew ? $"You can renew now for {Group.JoinFeeEgp:0.##} EGP." : null)"
+                             FootnoteEgp="Group.JoinFeeEgp" />
         }
         else
         {
@@ -47,6 +48,10 @@
                 @(Group.BillingInterval == BillingInterval.PerLesson
                     ? $"Pay per lesson · {Group.JoinFeeEgp:0.##} EGP per lesson unless marked otherwise."
                     : "Paid in full · you have access for good.")
+                @if (Group.BillingInterval == BillingInterval.PerLesson)
+                {
+                    <LocalPrice Egp="Group.JoinFeeEgp" />
+                }
             </p>
         }
     }
@@ -73,7 +78,7 @@
         <PerformanceBar Summary="_performance" Loading="_performanceLoading" Title="Group performance" />
     }
 
-    <ul class="nav nav-tabs">
+    <ul class="nav nav-tabs cb-group-nav">
         @Tab("classroom", "Classroom")
         @Tab("members", "Members")
 
@@ -81,6 +86,8 @@
         {
             @Tab("settings", "Settings")
         }
+
+        @Tab("materials", "Materials")
     </ul>
 </div>
 
@@ -88,7 +95,7 @@
     [Parameter, EditorRequired]
     public GroupDetails Group { get; set; } = default!;
 
-    // classroom, members or settings.
+    // classroom, members, settings or materials.
     [Parameter, EditorRequired]
     public string Active { get; set; } = string.Empty;
 

@@ -201,7 +201,7 @@ public sealed class HttpAssignmentGateway : IAssignmentGateway
             var detail = await ReadProblemDetailAsync(response);
 
             throw new ValidationException(
-                detail ?? "The assignment data is not valid.");
+                detail ?? "The homework data is not valid.");
         }
 
         response.EnsureSuccessStatusCode();

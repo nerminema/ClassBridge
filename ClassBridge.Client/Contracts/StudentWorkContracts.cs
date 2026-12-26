@@ -206,6 +206,12 @@ public sealed class StudentQuizView
     public int? InProgressAttemptId { get; set; }
 
     public List<StudentAttemptSummary> Attempts { get; set; } = [];
+
+    // Times the student has left this quiz while taking it.
+    public int Leaves { get; set; }
+
+    // The student is recorded on camera while taking it.
+    public bool CameraRequired { get; set; }
 }
 
 public sealed class StudentAttemptSummary
@@ -230,6 +236,9 @@ public sealed class StudentAttemptSummary
     public decimal? Score { get; set; }
 
     public bool? Passed { get; set; }
+
+    // Flagged for leaving the quiz more than once.
+    public bool Flagged { get; set; }
 }
 
 // An attempt being taken. Questions carry no correct answers.
@@ -258,6 +267,18 @@ public sealed class StudentAttemptView
 
     // Empty once the attempt is submitted.
     public List<StudentQuestion> Questions { get; set; } = [];
+
+    // Times the student has left this quiz, and whether this attempt is
+    // flagged for it.
+    public int Leaves { get; set; }
+
+    public bool Flagged { get; set; }
+
+    // A confirmed parent is linked, so a flag is sent to them too.
+    public bool ParentLinked { get; set; }
+
+    // Questions show only while the camera records.
+    public bool CameraRequired { get; set; }
 }
 
 public sealed class StudentQuestion

@@ -57,8 +57,14 @@
                             <tr @key="student.Id" class="cb-row-link" @onclick="() => OpenStudent(student.Id)">
                                 <td>@student.StudentCode</td><td>@student.FullName</td>
                                 <td><div>@(student.Email ?? "—")</div><small>@(student.PhoneNumber ?? "—")</small></td>
-                                <td><PortalStatusBadge Text="@(student.IsArchived ? "Archived" : "Active")"
-                                                       Tone="@(student.IsArchived ? "neutral" : "success")" /></td>
+                                <td>
+                                    <PortalStatusBadge Text="@(student.IsArchived ? "Archived" : "Active")"
+                                                       Tone="@(student.IsArchived ? "neutral" : "success")" />
+                                    @if (student.Flagged)
+                                    {
+                                        <PortalStatusBadge Text="Flagged" Tone="danger" />
+                                    }
+                                </td>
                                 <td>
                                     <div class="cb-toolbar" @onclick:stopPropagation="true">
                                         <a href="@($"/students/{student.Id}")" aria-label="@($"View {student.FullName}")" title="View" class="cb-icon-link"><PortalIcon Name="view" Size="18" /></a>

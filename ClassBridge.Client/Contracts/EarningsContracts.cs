@@ -21,6 +21,10 @@ public sealed class EarningsPayment
     public decimal GrossEgp { get; set; }
     public decimal PlatformFeeEgp { get; set; }
     public decimal NetEgp { get; set; }
+
+    // The teacher the payment counts for, shown to organizations.
+    public string? TeacherUserId { get; set; }
+    public string? TeacherName { get; set; }
 }
 
 public sealed class EarningsMonth
@@ -51,6 +55,10 @@ public sealed class EarningsView
 
     // The last twelve months up to and including this one, for the graphs.
     public List<EarningsMonth> Months { get; set; } = [];
+
+    // False for an organization's teachers, and for managers: the money goes
+    // to the organization's owner.
+    public bool CanWithdraw { get; set; } = true;
 
     // Withdrawing. These cover all of the teacher's groups, whatever the filters say.
     public WithdrawalInfo? Withdrawal { get; set; }

@@ -106,7 +106,7 @@ else if (_result is not null)
                                 <strong>@item.Title</strong>
                             </div>
 
-                            <div>@item.Message</div>
+                            <div>@item.Message<LocalPrice In="@item.Message" /></div>
 
                             <div class="small text-muted mt-1">
                                 @WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")

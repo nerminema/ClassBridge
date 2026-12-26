@@ -13,6 +13,9 @@
     <div class="alert alert-success" role="alert">@Model.StatusMessage</div>
 }
 
+@* Two columns on a wide screen; one in the narrow profile panel and on phones. *@
+<div class="cb-two">
+<div>
 @* ---------- Picture ---------- *@
 <div class="d-flex align-items-center gap-3 mb-3">
     @if (!string.IsNullOrEmpty(Model.PictureFileName))
@@ -166,12 +169,12 @@
         Save details
     </button>
 </form>
+</div>
 
+<div>
 @* ---------- Linked students (parent side) ---------- *@
 @if (Model.IsParent || Model.PendingRequests.Count > 0 || Model.Children.Count > 0)
 {
-    <hr class="my-4" />
-
     <h3 class="h5 mb-3" id="linked">Linked students</h3>
 
     @if (!string.IsNullOrEmpty(Model.LinkMessage))
@@ -245,9 +248,9 @@
             as their parent's number, the request will appear here.
         </p>
     }
-}
 
-<hr class="my-4" />
+    <hr class="my-4" />
+}
 
 @* ---------- Password ---------- *@
 <h3 class="h5 mb-3" id="password">Change password</h3>
@@ -332,6 +335,8 @@
         Change password
     </button>
 </form>
+</div>
+</div>
 
 <p class="text-center mt-4 mb-0">
     <a href="@Model.DashboardUrl" target="_top">Back to dashboard</a>

@@ -13,7 +13,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ClassBridge.Services;
 
 // What a teacher has been paid: the paid payments of the groups of their own
-// workspace, the platform fee taken, and what is left.
+// workspace, the platform fee taken, and what is left. The figures and the
+// withdrawals are shared with organizations, whose owner receives the money
+// their teachers' groups bring in.
 public sealed partial class EarningsService(
     IDbContextFactory<ApplicationDbContext> contextFactory,
     AuthenticationStateProvider authentication,
@@ -40,11 +42,25 @@ public sealed partial class EarningsService(
         return teacherId;
     }
 
-    // Per group of this teacher: what is waiting to be paid out, and whether payout is open.
-    private static async Task<(decimal Available, decimal OnHold, decimal PaidOut)> BalancesAsync(
-        ApplicationDbContext db, int workspaceId)
+    // An organization's teachers never withdraw: the organization receives
+    // the money and pays them with payslips.
+    private async Task<string> WithdrawingTeacherAsync()
     {
-        var groups = await db.Groups.AsNoTracking().Where(g => g.WorkspaceId == workspaceId)
+        var teacherId = await TeacherIdAsync();
+        await using var db = await contextFactory.CreateDbContextAsync();
+        if (await OrganizationAccess.MemberAsync(db, teacherId) is not null)
+        {
+            throw new AdminOperationException(403, "Your organization receives the money for your groups.");
+        }
+        return teacherId;
+    }
+
+    // Per group of these workspaces: what is waiting to be paid out, and
+    // whether payout is open.
+    internal static async Task<(decimal Available, decimal OnHold, decimal PaidOut)> BalancesAsync(
+        ApplicationDbContext db, IReadOnlyCollection<int> workspaceIds)
+    {
+        var groups = await db.Groups.AsNoTracking().Where(g => workspaceIds.Contains(g.WorkspaceId))
             .Select(g => new { g.Id, Unlocked = g.PayoutUnlockedAtUtc != null }).ToListAsync();
         var ids = groups.Select(g => g.Id).ToList();
 
@@ -67,9 +83,12 @@ public sealed partial class EarningsService(
         return (available, onHold, sent.Values.Sum());
     }
 
-    public async Task<AdminActionResult> SaveWithdrawalAsync(SaveWithdrawalRequest request)
+    public async Task<AdminActionResult> SaveWithdrawalAsync(SaveWithdrawalRequest request) =>
+        await SaveWithdrawalForAsync(await WithdrawingTeacherAsync(), request);
+
+    // The caller has checked that this account may receive money.
+    internal async Task<AdminActionResult> SaveWithdrawalForAsync(string payeeUserId, SaveWithdrawalRequest request)
     {
-        var teacherId = await TeacherIdAsync();
         var validation = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
         if (!System.ComponentModel.DataAnnotations.Validator.TryValidateObject(request,
                 new System.ComponentModel.DataAnnotations.ValidationContext(request), validation, true))
@@ -108,8 +127,8 @@ public sealed partial class EarningsService(
         }
 
         await using var db = await contextFactory.CreateDbContextAsync();
-        var row = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == teacherId);
-        if (row is null) db.TeacherWithdrawals.Add(row = new TeacherWithdrawal { UserId = teacherId });
+        var row = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == payeeUserId);
+        if (row is null) db.TeacherWithdrawals.Add(row = new TeacherWithdrawal { UserId = payeeUserId });
         row.Method = request.Method;
         row.DetailsProtected = Protector.Protect(JsonSerializer.Serialize(new Details(holder, account, bank)));
         row.UpdatedAtUtc = DateTime.UtcNow;
@@ -120,7 +139,16 @@ public sealed partial class EarningsService(
 
     public async Task<AdminActionResult> RequestWithdrawalAsync()
     {
-        var teacherId = await TeacherIdAsync();
+        var teacherId = await WithdrawingTeacherAsync();
+        return await RequestWithdrawalForAsync(teacherId, db => db.Workspaces.AsNoTracking()
+            .Where(w => w.IsActive && w.OwnerUserId == teacherId).OrderBy(w => w.Id)
+            .Select(w => w.Id).Take(1).ToListAsync());
+    }
+
+    // Asks for everything available in the payee's workspaces.
+    internal async Task<AdminActionResult> RequestWithdrawalForAsync(
+        string payeeUserId, Func<ApplicationDbContext, Task<List<int>>> workspaceIds)
+    {
         await using var db = await contextFactory.CreateDbContextAsync();
 
         // Serializable, so a payout recorded at the same moment is not missed.
@@ -128,15 +156,12 @@ public sealed partial class EarningsService(
             ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable)
             : null;
 
-        var row = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == teacherId);
+        var row = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == payeeUserId);
         if (row?.Method is null) throw new AdminOperationException(400, "Set up a withdrawal method first.");
         if (row.RequestedEgp is not null)
             throw new AdminOperationException(409, "A withdrawal is already waiting to be sent.");
 
-        var workspaceId = await db.Workspaces.AsNoTracking()
-            .Where(w => w.IsActive && w.OwnerUserId == teacherId).OrderBy(w => w.Id)
-            .Select(w => w.Id).FirstOrDefaultAsync();
-        var (available, _, _) = await BalancesAsync(db, workspaceId);
+        var (available, _, _) = await BalancesAsync(db, await workspaceIds(db));
         if (available < WithdrawalRules.MinimumEgp)
             throw new AdminOperationException(400, $"You can withdraw once {WithdrawalRules.MinimumEgp:N2} EGP is available.");
 
@@ -149,6 +174,20 @@ public sealed partial class EarningsService(
         {
             Message = $"You asked to withdraw {available:N2} EGP. ClassBridge will send it to your withdrawal method."
         };
+    }
+
+    // Fills in the withdrawal part of a payee's view.
+    internal async Task FillWithdrawalAsync(
+        ApplicationDbContext db, EarningsView view, string payeeUserId, IReadOnlyCollection<int> workspaceIds)
+    {
+        var (available, onHold, paidOut) = await BalancesAsync(db, workspaceIds);
+        var withdrawal = await db.TeacherWithdrawals.AsNoTracking().SingleOrDefaultAsync(w => w.UserId == payeeUserId);
+        view.AvailableEgp = available;
+        view.OnHoldEgp = onHold;
+        view.PaidOutEgp = paidOut;
+        view.Withdrawal = Read(withdrawal, full: false);
+        view.RequestedEgp = withdrawal?.RequestedEgp;
+        view.RequestedAtUtc = withdrawal?.RequestedAtUtc is { } asked ? DateTime.SpecifyKind(asked, DateTimeKind.Utc) : null;
     }
 
     // The teacher sees only the end of the account number; admins see all of it.
@@ -202,28 +241,71 @@ public sealed partial class EarningsService(
             .Select(w => new { w.Id, w.TimeZoneId, w.CreatedAtUtc })
             .FirstOrDefaultAsync() ?? throw new UnauthorizedAccessException();
 
-        var groups = await db.Groups.AsNoTracking()
-            .Where(g => g.WorkspaceId == workspace.Id)
-            .OrderBy(g => g.IsArchived).ThenBy(g => g.Name)
-            .Select(g => new EarningsGroupOption { Id = g.Id, Name = g.Name, IsArchived = g.IsArchived })
-            .ToListAsync();
+        // An organization's teacher sees what their groups brought in only
+        // when the organization allows it, and never withdraws it.
+        var member = await OrganizationAccess.MemberAsync(db, teacherId);
+        if (member is not null && !await OrganizationAccess.MaySeeOwnEarningsAsync(db, teacherId))
+        {
+            throw new AdminOperationException(403, "Your organization keeps the earnings. See your payslips.");
+        }
 
-        // Only groups of this workspace can be asked for.
+        var credited = db.GroupPayments.AsNoTracking().Where(p => p.Status == GroupPaymentStatus.Paid);
+        var moved = new List<int>();
+
+        if (member is not null)
+        {
+            // Payments made while another teacher had a group stay theirs, and
+            // their own stay theirs after a group moves on.
+            credited = credited.Where(p => p.TeacherUserId == teacherId ||
+                                           (p.TeacherUserId == null && p.Group.WorkspaceId == workspace.Id));
+            moved = await credited.Where(p => p.Group.WorkspaceId != workspace.Id)
+                .Select(p => p.GroupId).Distinct().ToListAsync();
+        }
+
+        var rows = await db.Groups.AsNoTracking()
+            .Where(g => g.WorkspaceId == workspace.Id || moved.Contains(g.Id))
+            .OrderBy(g => g.IsArchived).ThenBy(g => g.Name)
+            .Select(g => new { g.Id, g.Name, g.IsArchived, g.WorkspaceId })
+            .ToListAsync();
+        var groups = rows.Select(g => new EarningsGroupOption { Id = g.Id, Name = g.Name, IsArchived = g.IsArchived })
+            .ToList();
+
+        // Only these groups can be asked for.
         var allowed = groups.Select(g => g.Id).ToHashSet();
         var chosen = groupIds.Where(allowed.Contains).Distinct().ToList();
         if (chosen.Count == 0) chosen = [.. allowed];
+        var taught = rows.Where(g => g.WorkspaceId == workspace.Id && chosen.Contains(g.Id))
+            .Select(g => g.Id).ToList();
 
-        var paid = db.GroupPayments.AsNoTracking()
-            .Where(p => p.Status == GroupPaymentStatus.Paid && chosen.Contains(p.GroupId));
+        var view = await BuildViewAsync(db, credited.Where(p => chosen.Contains(p.GroupId)), taught,
+            from, to, workspace.TimeZoneId, workspace.CreatedAtUtc);
+        view.Groups = groups;
 
-        // The dates are the teacher's local days.
-        var tz = workspace.TimeZoneId;
-        var fromUtc = from is { } f ? WorkspaceTime.ToUtc(f.ToDateTime(TimeOnly.MinValue), tz) : (DateTime?)null;
-        var toUtc = to is { } t ? WorkspaceTime.ToUtc(t.AddDays(1).ToDateTime(TimeOnly.MinValue), tz) : (DateTime?)null;
+        if (member is null)
+        {
+            await FillWithdrawalAsync(db, view, teacherId, [workspace.Id]);
+        }
+        else
+        {
+            view.CanWithdraw = false;
+        }
 
-        var ranged = paid;
-        if (fromUtc is { } start) ranged = ranged.Where(p => (p.PaidAtUtc ?? p.CreatedAtUtc) >= start);
-        if (toUtc is { } end) ranged = ranged.Where(p => (p.PaidAtUtc ?? p.CreatedAtUtc) < end);
+        return view;
+    }
+
+    // The totals, newest payments and last twelve months of these paid
+    // payments. New students are counted in the given groups, and nothing
+    // is graphed before the month the payee started.
+    internal static async Task<EarningsView> BuildViewAsync(
+        ApplicationDbContext db,
+        IQueryable<GroupPayment> paid,
+        IReadOnlyCollection<int> studentGroupIds,
+        DateOnly? from,
+        DateOnly? to,
+        string timeZone,
+        DateTime startedAtUtc)
+    {
+        var ranged = Between(paid, from, to, timeZone);
 
         var totals = await ranged
             .GroupBy(_ => 1)
@@ -236,14 +318,14 @@ public sealed partial class EarningsService(
             .Select(p => new
             {
                 p.Id, At = p.PaidAtUtc ?? p.CreatedAtUtc, Student = p.StudentUser.FullName,
-                p.GroupId, GroupName = p.Group.Name, p.Kind, p.AmountEgp, p.PlatformFeeEgp
+                p.GroupId, GroupName = p.Group.Name, p.Kind, p.AmountEgp, p.PlatformFeeEgp,
+                TeacherUserId = p.TeacherUserId ?? p.Group.OwnerUserId
             })
             .ToListAsync();
 
         var view = new EarningsView
         {
-            Groups = groups,
-            TimeZoneId = tz,
+            TimeZoneId = timeZone,
             PaymentCount = totals?.Count ?? 0,
             TotalGrossEgp = totals?.Gross ?? 0,
             TotalFeeEgp = totals?.Fee ?? 0,
@@ -258,30 +340,22 @@ public sealed partial class EarningsService(
                 Kind = r.Kind.ToString(),
                 GrossEgp = r.AmountEgp,
                 PlatformFeeEgp = r.PlatformFeeEgp,
-                NetEgp = r.AmountEgp - r.PlatformFeeEgp
+                NetEgp = r.AmountEgp - r.PlatformFeeEgp,
+                TeacherUserId = r.TeacherUserId
             }).ToList()
         };
         view.TotalNetEgp = view.TotalGrossEgp - view.TotalFeeEgp;
 
-        var (available, onHold, paidOut) = await BalancesAsync(db, workspace.Id);
-        var withdrawal = await db.TeacherWithdrawals.AsNoTracking().SingleOrDefaultAsync(w => w.UserId == teacherId);
-        view.AvailableEgp = available;
-        view.OnHoldEgp = onHold;
-        view.PaidOutEgp = paidOut;
-        view.Withdrawal = Read(withdrawal, full: false);
-        view.RequestedEgp = withdrawal?.RequestedEgp;
-        view.RequestedAtUtc = withdrawal?.RequestedAtUtc is { } asked ? DateTime.SpecifyKind(asked, DateTimeKind.Utc) : null;
-
         // The graphs: the last twelve local months, whatever the dates above say.
-        var nowLocal = WorkspaceTime.ToLocal(DateTime.UtcNow, tz);
+        var nowLocal = WorkspaceTime.ToLocal(DateTime.UtcNow, timeZone);
         var firstLocal = new DateTime(nowLocal.Year, nowLocal.Month, 1).AddMonths(-(GraphMonths - 1));
 
-        // Nothing before the month the teacher joined.
-        var joinedLocal = WorkspaceTime.ToLocal(DateTime.SpecifyKind(workspace.CreatedAtUtc, DateTimeKind.Utc), tz);
+        // Nothing before the month the payee joined.
+        var joinedLocal = WorkspaceTime.ToLocal(DateTime.SpecifyKind(startedAtUtc, DateTimeKind.Utc), timeZone);
         var joinedMonth = new DateTime(joinedLocal.Year, joinedLocal.Month, 1);
         if (joinedMonth > firstLocal) firstLocal = joinedMonth;
         var months = ((nowLocal.Year - firstLocal.Year) * 12) + nowLocal.Month - firstLocal.Month + 1;
-        var graphStartUtc = WorkspaceTime.ToUtc(firstLocal, tz);
+        var graphStartUtc = WorkspaceTime.ToUtc(firstLocal, timeZone);
 
         var money = await paid
             .Where(p => (p.PaidAtUtc ?? p.CreatedAtUtc) >= graphStartUtc)
@@ -289,7 +363,8 @@ public sealed partial class EarningsService(
             .ToListAsync();
 
         var joined = await db.GroupMembers.AsNoTracking()
-            .Where(m => chosen.Contains(m.GroupId) && m.Role == GroupRole.Student && m.JoinedAtUtc >= graphStartUtc)
+            .Where(m => studentGroupIds.Contains(m.GroupId) && m.Role == GroupRole.Student &&
+                        m.JoinedAtUtc >= graphStartUtc)
             .Select(m => m.JoinedAtUtc)
             .ToListAsync();
 
@@ -302,12 +377,31 @@ public sealed partial class EarningsService(
             {
                 MonthStartUtc = DateTime.SpecifyKind(month, DateTimeKind.Utc),
                 Label = month.ToString("MMM yy", CultureInfo.InvariantCulture),
-                NetEgp = money.Where(m => Key(m.At, tz) == key).Sum(m => m.Net),
-                NewStudents = joined.Count(j => Key(j, tz) == key)
+                NetEgp = money.Where(m => Key(m.At, timeZone) == key).Sum(m => m.Net),
+                NewStudents = joined.Count(j => Key(j, timeZone) == key)
             });
         }
 
         return view;
+    }
+
+    // Payments on these days (both included) in the payee's time zone.
+    internal static IQueryable<GroupPayment> Between(
+        IQueryable<GroupPayment> payments, DateOnly? from, DateOnly? to, string timeZone)
+    {
+        if (from is { } first)
+        {
+            var start = WorkspaceTime.ToUtc(first.ToDateTime(TimeOnly.MinValue), timeZone);
+            payments = payments.Where(p => (p.PaidAtUtc ?? p.CreatedAtUtc) >= start);
+        }
+
+        if (to is { } last)
+        {
+            var end = WorkspaceTime.ToUtc(last.AddDays(1).ToDateTime(TimeOnly.MinValue), timeZone);
+            payments = payments.Where(p => (p.PaidAtUtc ?? p.CreatedAtUtc) < end);
+        }
+
+        return payments;
     }
 
     private static (int Year, int Month) Key(DateTime utc, string zone)

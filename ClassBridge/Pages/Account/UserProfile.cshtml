@@ -5,6 +5,9 @@
     ViewData["Title"] = Model.FullName;
 }
 
+@* A second column only when there are students to put in it. *@
+<div class="@(Model.Students.Count > 0 ? "cb-two" : null)">
+<div>
 <div class="d-flex align-items-center gap-3 mb-4">
     @if (!string.IsNullOrEmpty(Model.PictureFileName))
     {
@@ -34,24 +37,28 @@
         <a href="/account/users/@Model.ParentId">@Model.ParentName</a>
     </p>
 }
+</div>
 
 @if (Model.Students.Count > 0)
 {
-    <h3 class="h5 mb-2">Students</h3>
+    <div>
+        <h3 class="h5 mb-2">Students</h3>
 
-    <ul class="mb-4">
-        @foreach (var student in Model.Students)
-        {
-            <li><a href="/account/users/@student.Id">@student.Name</a></li>
-        }
-    </ul>
+        <ul class="mb-4">
+            @foreach (var student in Model.Students)
+            {
+                <li><a href="/account/users/@student.Id">@student.Name</a></li>
+            }
+        </ul>
+    </div>
 }
+</div>
 
 @if (Model.IsSelf)
 {
-    <a href="/account/profile" class="btn btn-outline-primary w-100 mb-3">
-        Edit my profile
-    </a>
+    <p class="text-center">
+        <a href="/account/profile" class="btn btn-outline-primary">Edit my profile</a>
+    </p>
 }
 
 <p class="text-center mb-0">

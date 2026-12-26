@@ -30,4 +30,7 @@ public sealed class ServerStudentGateway(
 
     public async Task<StudentDetailsResponse> RestoreStudentAsync(int id, ChangeStudentStatusRequest request) =>
         await students.SetArchivedAsync((await authentication.GetAuthenticationStateAsync()).User, id, false, request);
+
+    public async Task<StudentDetailsResponse> RemoveFlagAsync(int id) =>
+        await students.RemoveFlagAsync((await authentication.GetAuthenticationStateAsync()).User, id);
 }

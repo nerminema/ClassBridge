@@ -114,6 +114,16 @@ public sealed class HttpStudentWorkGateway : IStudentWorkGateway
             request);
     }
 
+    public Task<QuizAwayState> ReportAwayAsync(
+        int attemptId,
+        QuizAwayReport report)
+    {
+        return SendAsync<QuizAwayState>(
+            HttpMethod.Post,
+            $"api/student/attempts/{attemptId}/away",
+            report);
+    }
+
     private async Task<T?> GetOptionalAsync<T>(string url)
         where T : class
     {

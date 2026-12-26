@@ -52,7 +52,7 @@
                             <NotificationIcon Item="item" />
                             <span class="cb-note-body">
                                 <b>@item.Title</b>
-                                <span>@item.Message</span>
+                                <span>@item.Message<LocalPrice In="@item.Message" /></span>
                                 <small>@WorkspaceTime.ToLocal(item.CreatedAtUtc).ToString("dd MMM yyyy HH:mm")</small>
                             </span>
                         </button>

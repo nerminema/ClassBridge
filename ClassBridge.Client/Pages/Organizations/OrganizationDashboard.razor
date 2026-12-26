@@ -1,0 +1,139 @@
+@page "/organization/dashboard"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationDashboardGateway Dashboard
+
+<PageTitle>Organization dashboard - ClassBridge</PageTitle>
+<PortalPageHeader Title="Organization dashboard" Section="Organization"
+                  Description="Your teachers, their groups and how they are doing." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+@if (Mine.IsStaff)
+{
+    <p class="fw-semibold mb-3" data-no-tr>@Mine.Name</p>
+}
+
+@if (_view is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading the dashboard…</p> }
+}
+else
+{
+    <div class="cb-metric-grid">
+        <PortalMetricCard Label="Teachers" Value="@Number(_view.Teachers.Count(t => t.IsActive))" />
+        <PortalMetricCard Label="Groups" Value="@Number(_view.Teachers.Sum(t => t.Groups.Count))" />
+        <PortalMetricCard Label="Students" Value="@Number(_view.Students)" />
+        <PortalMetricCard Label="Attendance" Value="@Attendance(_view.Performance)" />
+    </div>
+
+    @if (_view.Subjects.Count > 0 || _view.Terms.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            @if (_view.Subjects.Count > 0)
+            {
+                <label class="visually-hidden" for="filter-subject">Subject</label>
+                <select id="filter-subject" class="form-select" style="max-width: 16rem" @bind="_subject" @bind:after="LoadAsync">
+                    <option value="">All subjects</option>
+                    @foreach (var name in _view.Subjects)
+                    {
+                        <option value="@name" data-no-tr>@name</option>
+                    }
+                </select>
+            }
+            @if (_view.Terms.Count > 0)
+            {
+                <label class="visually-hidden" for="filter-term">Term</label>
+                <select id="filter-term" class="form-select" style="max-width: 16rem" @bind="_term" @bind:after="LoadAsync">
+                    <option value="">All terms</option>
+                    @foreach (var name in _view.Terms)
+                    {
+                        <option value="@name" data-no-tr>@name</option>
+                    }
+                </select>
+            }
+        </div>
+    }
+
+    <PerformanceBar Title="Whole organization" Summary="_view.Performance" />
+
+    @if (_view.Teachers.Count == 0)
+    {
+        <PortalEmptyState Icon="groups" Title="No teachers yet" Description="Add your teachers to see how their groups are doing.">
+            <Action>
+                @if (Mine.CanManagePeople)
+                {
+                    <a class="btn btn-primary" href="/organization/people">Add people</a>
+                }
+            </Action>
+        </PortalEmptyState>
+    }
+    else
+    {
+        <div class="cb-cards is-tiles" style="--card-min: 640px">
+            @foreach (var t in _view.Teachers)
+            {
+                <div @key="t.UserId">
+                    <section class="cb-panel h-100 mb-0">
+                        <div class="cb-panel-heading">
+                            <div>
+                                <h2 data-no-tr>@t.Name</h2>
+                                <p class="cb-panel-description">@Counts(t.Groups.Count, t.Students)</p>
+                                @if (!t.IsActive) { <PortalStatusBadge Text="Disabled" Tone="neutral" /> }
+                            </div>
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"/organization/teachers/{t.UserId}")">View details</a>
+                        </div>
+                        <PerformanceBar Title="All groups" Summary="t.Performance" Compact="true" />
+                        @if (t.Groups.Count == 0)
+                        {
+                            <p class="text-muted mb-0">No open groups.</p>
+                        }
+                        @foreach (var g in t.Groups)
+                        {
+                            <div class="cb-row" @key="g.Id">
+                                <span class="grow">
+                                    <b data-no-tr>@g.Name</b>
+                                    <small>@Students(g.Students)</small>
+                                </span>
+                                @if (g.Performance.Percent is { } percent)
+                                {
+                                    <span class="cb-perf-rating tone-@PerformanceRating.Tone(percent)" data-no-tr>@percent.ToString("0.#", CultureInfo.InvariantCulture)%</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </div>
+                        }
+                    </section>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private OrganizationProgressView? _view;
+    private string _subject = "";
+    private string _term = "";
+
+    protected override Task LoadAsync() => RunAsync(async () => _view = await Dashboard.GetAsync(_subject, _term));
+
+    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Attendance(PerformanceSummary summary) =>
+        summary.Parts.FirstOrDefault(p => p.Name == "Attendance") is { } part
+            ? part.Percent.ToString("0.#", CultureInfo.InvariantCulture) + "%"
+            : "—";
+
+    private static string Students(int count) => count == 1 ? "1 student" : $"{count} students";
+
+    private static string Counts(int groups, int students) =>
+        $"{(groups == 1 ? "1 group" : $"{groups} groups")} · {Students(students)}";
+}

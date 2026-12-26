@@ -28,12 +28,12 @@
             }
             else if (BillingCycle.IsForever(NextRenewalUtc))
             {
-                <span><strong>@FeeEgp.ToString("0.##") EGP</strong>, paid once, gives you access for good.</span>
+                <span><strong><LocalPrice Egp="FeeEgp">@FeeEgp.ToString("0.##") EGP</LocalPrice></strong>, paid once, gives you access for good.</span>
             }
             else
             {
                 <span>
-                    <strong>@FeeEgp.ToString("0.##") EGP</strong> covers you until
+                    <strong><LocalPrice Egp="FeeEgp">@FeeEgp.ToString("0.##") EGP</LocalPrice></strong> covers you until
                     <strong>@WorkspaceTime.ToLocal(NextRenewalUtc).ToString("d MMM yyyy")</strong>.
                 </span>
             }
@@ -48,6 +48,10 @@
             @(_paying ? "Paying..."
               : Interval == BillingInterval.PerLesson ? "Rejoin for free"
               : $"Pay {FeeEgp:0.##} EGP and unlock")
+            @if (Interval != BillingInterval.PerLesson)
+            {
+                <LocalPrice Egp="FeeEgp" />
+            }
         </button>
     </div>
 </section>

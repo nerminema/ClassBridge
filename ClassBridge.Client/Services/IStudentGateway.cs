@@ -12,4 +12,5 @@ public interface IStudentGateway
     Task<StudentDetailsResponse> UpdateStudentAsync(int id, UpdateStudentRequest request);
     Task<StudentDetailsResponse> ArchiveStudentAsync(int id, ChangeStudentStatusRequest request);
     Task<StudentDetailsResponse> RestoreStudentAsync(int id, ChangeStudentStatusRequest request);
+    Task<StudentDetailsResponse> RemoveFlagAsync(int id);
 }

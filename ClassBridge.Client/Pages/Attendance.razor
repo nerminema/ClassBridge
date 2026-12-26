@@ -75,7 +75,13 @@ else
                 @foreach (var session in sessions)
                 {
                     <tr>
-                        <td>@session.Title</td>
+                        <td>
+                            @session.Title
+                            @if (session.IsLessonAttendance)
+                            {
+                                <span class="badge bg-info-subtle text-info-emphasis">Lesson</span>
+                            }
+                        </td>
                         <td>@(session.GroupName ?? "All students")</td>
                         <td>@WorkspaceTime.ToLocal(session.StartsAtUtc, clock.ZoneId).ToString("ddd dd MMM yyyy, HH:mm")</td>
                         <td>

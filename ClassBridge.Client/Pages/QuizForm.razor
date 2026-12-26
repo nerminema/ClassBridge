@@ -171,6 +171,14 @@ else
             </div>
         </div>
 
+        <div class="form-check mb-3">
+            <InputCheckbox id="camera" class="form-check-input" @bind-Value="_model.CameraRequired" />
+            <label for="camera" class="form-check-label">Open camera quiz</label>
+            <div class="form-text">
+                Each student is recorded on camera while they take the quiz (picture only, no sound), and the recording is next to their attempt. Students need a device with a camera.
+            </div>
+        </div>
+
         @if (!IsEdit && _lessons.Count > 0)
         {
             <fieldset class="border rounded p-3 mb-3">
@@ -331,7 +339,8 @@ else
                     MaxAttempts = quiz.MaxAttempts,
                     PassingPercent = quiz.PassingPercent,
                     IsPublished = quiz.IsPublished,
-                    Marking = quiz.Marking
+                    Marking = quiz.Marking,
+                    CameraRequired = quiz.CameraRequired
                 };
             }
         }

@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using ClassBridge.Client.Contracts;
 using ClassBridge.Client.Services;
 using ClassBridge.Data;
@@ -30,6 +29,9 @@ public sealed class ServerStaffAccountGateway(
             throw Error(400, string.Join(" ", problems.Select(p => p.ErrorMessage)));
 
         await using var db = await contextFactory.CreateDbContextAsync();
+        if (await OrganizationAccess.MemberAsync(db, userId) is not null)
+            throw Error(403, "Your organization creates its assistant accounts. Assign one of them to your groups.");
+
         var workspaceId = await db.Workspaces
             .Where(w => w.IsActive && w.OwnerUserId == userId)
             .OrderBy(w => w.Id)
@@ -45,7 +47,7 @@ public sealed class ServerStaffAccountGateway(
         if (!request.AllGroups && chosen.Count == 0)
             throw Error(400, "Choose at least one group, or the whole workspace.");
 
-        var password = string.IsNullOrEmpty(request.Password) ? NewPassword() : request.Password;
+        var password = string.IsNullOrEmpty(request.Password) ? TemporaryPassword.New() : request.Password;
 
         // A fresh scope, so a long-lived page never reuses a tracked account.
         await using var scope = scopes.CreateAsyncScope();
@@ -97,15 +99,6 @@ public sealed class ServerStaffAccountGateway(
     private static void Require(IdentityResult result)
     {
         if (!result.Succeeded) throw Error(400, string.Join(" ", result.Errors.Select(e => e.Description)));
-    }
-
-    // Meets the password rules; read out loud or typed once.
-    private static string NewPassword()
-    {
-        const string letters = "abcdefghjkmnpqrstuvwxyz23456789";
-        var random = new string(Enumerable.Range(0, 8)
-            .Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)]).ToArray());
-        return $"Cb-{random}{RandomNumberGenerator.GetInt32(10)}";
     }
 
     private static WorkspaceOperationException Error(int status, string message) => new(status, message);

@@ -25,6 +25,8 @@ public sealed class SiteSearchService(IDbContextFactory<ApplicationDbContext> co
         await using var db = await contextFactory.CreateDbContextAsync();
 
         if (user.IsInRole(AppRoles.Admin)) return await AdminAsync(db, term);
+        if (user.IsInRole(AppRoles.Organization) || user.IsInRole(AppRoles.OrganizationManager))
+            return await OrganizationAsync(db, user, term);
         if (user.IsInRole(AppRoles.Teacher)) return await TeacherAsync(db, userId, term);
         if (user.IsInRole(AppRoles.Assistant)) return await AssistantAsync(db, userId, term);
         if (user.IsInRole(AppRoles.Student)) return await StudentAsync(db, userId, term);
@@ -124,10 +126,54 @@ public sealed class SiteSearchService(IDbContextFactory<ApplicationDbContext> co
         ];
     }
 
+    // An organization's own teachers, assistants and groups. Assistants have
+    // no page of their own; the People list needs that permission.
+    private static async Task<List<SearchHit>> OrganizationAsync(
+        ApplicationDbContext db, ClaimsPrincipal user, string term)
+    {
+        OrganizationScope scope;
+        try { scope = await OrganizationAccess.ResolveAsync(db, user); }
+        catch (OrganizationOperationException) { return []; }
+
+        bool Matches(string? value) => value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
+        var teachers = await OrganizationAccess.TeachersAsync(db, scope.OrganizationId);
+
+        List<string> assistants = [];
+        if (scope.Allows(OrganizationPermission.People) || scope.Allows(OrganizationPermission.Money))
+        {
+            assistants = await db.OrganizationMembers.AsNoTracking()
+                .Where(m => m.OrganizationId == scope.OrganizationId &&
+                            m.Kind == OrganizationMemberKind.Assistant &&
+                            (m.User.FullName.Contains(term) ||
+                             (m.User.Email != null && m.User.Email.Contains(term))))
+                .OrderBy(m => m.User.FullName).Take(PerKind)
+                .Select(m => m.User.FullName)
+                .ToListAsync();
+        }
+
+        var groups = await db.Groups.AsNoTracking()
+            .Where(g => g.Workspace.OrganizationId == scope.OrganizationId && !g.IsArchived &&
+                        g.Name.Contains(term))
+            .OrderBy(g => g.Name).Take(PerKind)
+            .Select(g => new { g.Name, g.OwnerUserId })
+            .ToListAsync();
+
+        return
+        [
+            .. teachers.Where(t => Matches(t.FullName) || Matches(t.Email)).Take(PerKind)
+                .Select(t => new SearchHit("user", t.FullName, "Teacher", $"/organization/teachers/{t.UserId}")),
+            .. assistants.Select(name => new SearchHit("user", name, "Assistant", "/organization/people")),
+            .. groups.Select(g => new SearchHit("group", g.Name,
+                teachers.FirstOrDefault(t => t.UserId == g.OwnerUserId)?.FullName,
+                $"/organization/teachers/{g.OwnerUserId}"))
+        ];
+    }
+
     // An assistant sees only the groups they work in.
     private static async Task<List<SearchHit>> AssistantAsync(ApplicationDbContext db, string userId, string term)
     {
         var mine = db.GroupMembers
+            .StillOpen()
             .Where(m => m.UserId == userId && m.Role == GroupRole.Assistant &&
                         m.Status == GroupMemberStatus.Active && !m.Group.IsArchived)
             .Select(m => m.GroupId);

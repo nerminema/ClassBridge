@@ -52,6 +52,13 @@ public sealed class HttpAdminGateway(HttpClient http) : IAdminGateway
     public Task<AdminActionResult> ReactivateGroupAsync(int groupId) =>
         SendAsync<AdminActionResult>(HttpMethod.Post, $"api/admin/groups/{groupId}/reactivate", new { });
 
+    public Task<List<AdminOrganizationItem>> GetOrganizationsAsync(string? search) =>
+        SendAsync<List<AdminOrganizationItem>>(HttpMethod.Get, $"api/admin/organizations?search={E(search)}");
+
+    public Task<AdminActionResult> SetOrganizationActiveAsync(int organizationId, bool active) =>
+        SendAsync<AdminActionResult>(HttpMethod.Post,
+            $"api/admin/organizations/{organizationId}/{(active ? "enable" : "disable")}", new { });
+
     public Task<AdminPaymentListResponse> GetPaymentsAsync(AdminPaymentQuery query) =>
         SendAsync<AdminPaymentListResponse>(HttpMethod.Get, $"api/admin/payments?{query.ToQueryString()}");
 

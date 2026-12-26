@@ -8,7 +8,7 @@
 
 @inject IAssignmentGateway AssignmentGateway
 
-<PageTitle>Assignment details - ClassBridge</PageTitle>
+<PageTitle>Homework details - ClassBridge</PageTitle>
 
 @if (_loading)
 {
@@ -21,17 +21,17 @@ else if (_error is not null)
     </div>
 
     <a href="assignments" class="btn btn-outline-secondary">
-        Back to assignments
+        Back to homework
     </a>
 }
 else if (_assignment is null)
 {
     <div class="alert alert-warning" role="alert">
-        This assignment was not found.
+        This homework was not found.
     </div>
 
     <a href="assignments" class="btn btn-outline-secondary">
-        Back to assignments
+        Back to homework
     </a>
 }
 else
@@ -60,7 +60,7 @@ else
     </div>
 
     <dl class="row">
-        <dt class="col-sm-3">Assignment ID</dt>
+        <dt class="col-sm-3">Homework ID</dt>
         <dd class="col-sm-9">@_assignment.Id</dd>
         <dt class="col-sm-3">Group</dt>
         <dd class="col-sm-9">
@@ -111,7 +111,7 @@ else
     }
 
     <a href="assignments" class="btn btn-outline-secondary">
-        Back to assignments
+        Back to homework
     </a>
 }
 
@@ -139,7 +139,7 @@ else
         }
         catch (Exception)
         {
-            _error = "Unable to load the assignment. Please try again.";
+            _error = "Unable to load the homework. Please try again.";
         }
         finally
         {

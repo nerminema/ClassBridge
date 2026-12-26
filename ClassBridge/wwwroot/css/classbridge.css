@@ -143,6 +143,8 @@ input[type=range]{accent-color:var(--teal)}
 .nav-tabs .nav-link:active{transform:scale(.97)}
 .nav-tabs .nav-link.active,.nav-tabs .nav-link.active:hover{background:var(--teal-soft);color:var(--teal-soft-ink)}
 @media (hover:hover){.nav-tabs .nav-link:hover{background:var(--tint)}}
+/* The group page has four tabs: tighten them so all of them fit on a phone. */
+@media (max-width:420px){.nav-tabs.cb-group-nav .nav-link{padding-inline:8px;font-size:14px}}
 
 .alert{--bs-alert-border-radius:var(--r-md);--bs-alert-padding-x:16px;--bs-alert-padding-y:12px;--bs-alert-border-color:transparent;--bs-alert-link-color:inherit;font-size:15px;line-height:24px;animation:cb-rise .36s var(--ease-out) both}
 .alert-success,.alert-primary{--bs-alert-bg:var(--teal-soft);--bs-alert-color:var(--teal-soft-ink)}
@@ -298,6 +300,7 @@ input[type=range]{accent-color:var(--teal)}
 .ea-stem{stroke:var(--teal);stroke-width:3;stroke-linecap:round}
 .ea-bar{fill:var(--teal)}
 .ea-groups{min-width:220px}
+.cb-toolbar .ea-dd>summary{min-height:48px}
 .ea-dd{position:relative}
 .ea-dd>summary{list-style:none;cursor:pointer;min-height:40px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-md,10px);background:var(--surface)}
 .ea-dd>summary::-webkit-details-marker{display:none}
@@ -532,6 +535,14 @@ html.vt-theme::view-transition-new(root){z-index:2}
 [dir=rtl] .cb-back svg{transform:scaleX(-1)}
 @media (prefers-reduced-motion:reduce){.cb-back{transition:none}}
 .cb-content .sticky-top{top:117px;z-index:20}
+/* Pages with only a few cards use the whole width instead of a narrow column.
+   .cb-two: two columns on a wide screen. .cb-cards: as many as fit, and one
+   card alone takes the full row. .is-tiles: equal heights, spaced both ways. */
+.cb-two,.cb-cards{display:grid;grid-template-columns:minmax(0,1fr);column-gap:16px;align-items:start}
+.cb-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--card-min,520px)),1fr))}
+.cb-cards.is-tiles{row-gap:16px;align-items:stretch}
+.cb-two>*,.cb-cards>*{min-width:0}
+@media(min-width:1100px){.cb-two{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* The parent's follow-up screens fit one section to the window; sections slide
    between places, which must not scroll the page sideways. */
 .cb-content:has([data-view]){overflow-x:clip}
@@ -557,7 +568,8 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-spot-head b{font:700 18px/24px var(--display)}
 .cb-spot-head small{margin-inline-start:auto;font-size:13px}
 /* Positioned, so hidden labels inside scroll with it instead of making the window taller. */
-.is-spot .cb-spot-body{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 8px}
+/* 12px sides: a Bootstrap row reaches that far out, and less made a sideways scrollbar. */
+.is-spot .cb-spot-body{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 12px}
 .cb-content .is-spot .cb-spot-body .sticky-top{top:0}
 /* The Back button above a frame takes 56px of the window's height. */
 .cb-back~.cb-frame.is-spot{--spot-off:206px}
@@ -686,7 +698,7 @@ html[dir=rtl] .cb-content :is(p,h1,h2,h3,h4,li,td,th,small,dt,dd,legend,.form-te
 .cb-status.is-success{background:var(--teal-soft);color:var(--teal-soft-ink)}
 .cb-status.is-warning{background:var(--amber-soft);color:var(--amber-ink)}
 .cb-status.is-danger{background:var(--danger-soft);color:var(--danger)}
-.cb-quick-actions{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px}
+.cb-quick-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
 .cb-quick-actions a,.cb-quick-actions button{display:flex;gap:12px;align-items:center;min-height:56px;padding:10px 16px;text-align:start;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--ink);font-size:15px;line-height:20px;font-weight:600;text-decoration:none;transition:border-color var(--dur-ui) var(--ease-out),background-color var(--dur-ui) var(--ease-out),transform var(--dur-press) var(--ease-out)}
 .cb-quick-actions svg{flex:none;color:var(--teal)}
 .cb-quick-actions a:active{transform:scale(.98)}
@@ -709,6 +721,22 @@ html[dir=rtl] .cb-content :is(p,h1,h2,h3,h4,li,td,th,small,dt,dd,legend,.form-te
 .cb-field.is-full{grid-column:1/-1}
 .cb-note{padding:14px 16px;margin-bottom:16px;border-radius:var(--r-md);background:var(--tint);border:1px solid var(--line);font-size:15px;line-height:24px}
 .cb-note.is-warning{background:var(--amber-soft);border-color:transparent;color:var(--amber-ink)}
+/* The exam rule on each quiz question, between the question and its answers. */
+.cb-exam-note{display:grid;gap:2px;clear:both;margin:0 0 12px;padding:8px 12px;border-radius:var(--r-md);background:var(--amber-soft);color:var(--amber-ink);font-size:13px;line-height:19px}
+/* Shown when a student comes back after leaving a quiz. */
+.cb-exam-alert{position:fixed;inset:0;z-index:1080;display:grid;place-items:center;padding:16px;background:rgba(11,31,29,.6)}
+.cb-exam-alert>div{width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:1px solid var(--line);border-top:4px solid var(--amber-ink);border-radius:var(--r-lg);background:var(--surface);color:var(--text);box-shadow:var(--shadow-pop)}
+.cb-exam-alert>div.is-flagged{border-top-color:var(--danger)}
+/* The student's own picture while an open camera quiz records them (cb-camera.js).
+   It sits above the assistant's button, and under its panel when that is open. */
+.cb-camera{position:fixed;inset-inline-end:24px;bottom:94px;z-index:890;width:160px;overflow:hidden;border:2px solid var(--surface);border-radius:var(--r-md);background:#000;box-shadow:var(--shadow-pop)}
+.cb-camera video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1)}
+.cb-camera span{position:absolute;top:6px;inset-inline-start:6px;display:flex;align-items:center;gap:5px;padding:1px 8px;border-radius:99px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;line-height:16px}
+.cb-camera span::before{content:"";width:8px;height:8px;border-radius:50%;background:#ef4444}
+/* On a phone, room to scroll the last buttons clear of it. */
+@media (max-width:600px){.cb-camera{inset-inline-end:16px;bottom:84px;width:104px}body:has(.cb-camera) .cb-content{padding-bottom:180px}}
+/* The teacher's player for a recording. */
+.cb-recording{display:block;width:100%;max-height:70dvh;background:#000;border-radius:var(--r-md)}
 /* Sticky focus note on the student dashboard */
 .cb-sticky{max-width:420px;margin:0 0 16px;padding:12px 16px 14px;border-radius:4px 4px 14px 4px;background:#fff3a8;color:#4a3d00;box-shadow:0 6px 14px rgba(70,55,0,.18);transform:rotate(-.8deg);font-size:14px;line-height:20px}
 .cb-sticky b{display:block;margin-bottom:4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
@@ -739,6 +767,19 @@ html[dir=rtl] .cb-content :is(p,h1,h2,h3,h4,li,td,th,small,dt,dd,legend,.form-te
 .cb-billing.is-overdue{border-color:var(--danger);background:var(--danger-soft)}
 .cb-billing.is-overdue .progress-bar{background:var(--danger)}
 .cb-billing.is-overdue .cb-billing-left{color:var(--danger)}
+
+/* What a price in pounds is in the visitor's own currency (cb-money.js), outside Egypt
+   only: "about 22.60 SAR (300 EGP)" around a price, "(about 22.60 SAR)" after a button. */
+.cb-fx{white-space:nowrap}
+.cb-fx:empty{display:none}
+/* The space collapses with one already there, and a flex button drops it for its gap. */
+.cb-fx:not(:empty)::before{content:" ("}
+.cb-fx:not(:empty)::after{content:")"}
+.cb-money .cb-fx:not(:empty){margin-inline-end:.35em}
+.cb-money .cb-fx::before,.cb-money .cb-fx::after{content:none}
+.cb-money .cb-fx:not(:empty)+.cb-egp{font-size:.85em;opacity:.75;white-space:nowrap}
+.cb-money .cb-fx:not(:empty)+.cb-egp::before{content:"("}
+.cb-money .cb-fx:not(:empty)+.cb-egp::after{content:")"}
 
 /* role home pages */
 .cb-home .cb-page-heading{margin:0}
@@ -829,7 +870,16 @@ html[dir=rtl] .cb-g-row .cb-g-name{padding:0 16px 0 4px}
 /* account, settings and profile pages (_AccountLayout) */
 .cb-account-bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;height:calc(72px + env(safe-area-inset-top));padding:env(safe-area-inset-top) var(--gutter) 0;background:color-mix(in srgb,var(--bg) 90%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .cb-account-bar a{margin-inline-end:auto;min-height:44px;display:flex;align-items:center}
-.cb-account-main{width:min(600px,100%);margin:0 auto;padding:24px 16px calc(64px + env(safe-area-inset-bottom))}
+/* On a phone the wordmark, support link and three buttons do not fit: the mark stands in. */
+@media(max-width:560px){
+.cb-account-bar{gap:4px;padding-inline:12px}
+html .cb-account-bar:has(.lang) .lockup{aspect-ratio:1;background-image:url(/img/brand/mark.svg)}
+html.theme-dark .cb-account-bar:has(.lang) .lockup{background-image:url(/img/brand/mark-reversed.svg)}
+.cb-account-bar .lang,.cb-account-bar .support-link{padding:0 8px}
+}
+@media(max-width:359px){.cb-account-bar .support-link{display:none}}
+.cb-account-main{width:100%;max-width:var(--page-width);margin:0 auto;padding:24px clamp(16px,2vw,32px) calc(64px + env(safe-area-inset-bottom))}
+.cb-account-card .cb-two{column-gap:48px}
 .cb-account-card{padding:clamp(20px,4vw,40px);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
 .cb-account-card h2.h4{font-size:clamp(24px,3vw,30px);line-height:1.35;font-weight:700}
 
@@ -942,3 +992,15 @@ table.cb-stack{display:block;border:0;background:none}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media print{.cb-header,.cb-page-footer,.cb-account-bar,.toasts{display:none!important}.cb-shell{display:block}.cb-content{max-width:none;padding:0}}
+
+/* QR attendance. The code stays black on white in both themes: phone cameras need it. */
+.cb-qr-stage{display:flex;flex-direction:column;align-items:center;gap:12px;width:fit-content;max-width:100%}
+.cb-qr{display:block;width:280px;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;line-height:0}
+.cb-qr svg{display:block;width:100%;height:auto}
+.cb-qr-stage:fullscreen{justify-content:center;width:100%;padding:24px;background:#fff}
+.cb-qr-stage:fullscreen .cb-qr{width:min(80vh,90vw);border:0}
+button.cb-qr{cursor:pointer}
+button.cb-qr:hover{box-shadow:0 0 0 3px var(--teal)}
+button.cb-qr:disabled{opacity:.5;cursor:wait}
+.cb-qr.is-locked{display:flex;align-items:center;justify-content:center;width:180px;aspect-ratio:1;border-style:dashed;background:var(--surface);color:var(--text-muted)}
+.cb-qr.is-locked svg{width:56px}

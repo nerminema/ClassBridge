@@ -69,7 +69,7 @@ public sealed class ServerAssignmentGateway : IAssignmentGateway
         return await _materialService.GetMaterialsAsync(
                 await GetUserAsync(),
                 assignmentId)
-            ?? throw new KeyNotFoundException("Assignment not found.");
+            ?? throw new KeyNotFoundException("Homework not found.");
     }
 
     public async Task<AssignmentMaterialItem> UploadAssignmentMaterialAsync(
@@ -84,7 +84,7 @@ public sealed class ServerAssignmentGateway : IAssignmentGateway
                 title,
                 fileName,
                 content)
-            ?? throw new KeyNotFoundException("Assignment not found.");
+            ?? throw new KeyNotFoundException("Homework not found.");
     }
 
     public async Task DeleteAssignmentMaterialAsync(int id)

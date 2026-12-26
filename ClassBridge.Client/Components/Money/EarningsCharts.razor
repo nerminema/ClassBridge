@@ -1,0 +1,76 @@
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+
+@* What was earned and who joined, over the last twelve months. *@
+
+<div class="ea-charts">
+    <PortalPanel Title="Earnings, last 12 months" Description="@EarningsDescription">
+        @{ var max = Math.Max(Months.Max(m => m.NetEgp), 1m); }
+        <svg class="ea-chart" viewBox="0 0 640 230" role="img" aria-label="Earnings by month">
+            @for (var i = 0; i <= 2; i++)
+            {
+                var y = Y(i / 2m);
+                <line class="ea-grid" x1="46" x2="628" y1="@y" y2="@y" />
+                @Label(40, y + 4, "end", Compact(max * i / 2))
+            }
+            @for (var i = 0; i < Months.Count; i++)
+            {
+                var month = Months[i];
+                <line class="ea-stem" x1="@X(i)" x2="@X(i)" y1="190" y2="@Y(month.NetEgp / max)" />
+                <circle class="ea-dot" cx="@X(i)" cy="@Y(month.NetEgp / max)" r="4.5">
+                    <title>@($"{month.Label}: {Egp(month.NetEgp)}")</title>
+                </circle>
+                @if (i % 2 == 1 || i == Months.Count - 1)
+                {
+                    @Label(X(i), 222, "middle", month.Label)
+                }
+            }
+        </svg>
+    </PortalPanel>
+
+    <PortalPanel Title="New students, last 12 months" Description="@StudentsDescription">
+        @{ var top = Math.Max(Months.Max(m => m.NewStudents), 1); }
+        <svg class="ea-chart" viewBox="0 0 640 230" role="img" aria-label="New students by month">
+            @for (var i = 0; i <= 2; i++)
+            {
+                var y = Y(i / 2m);
+                <line class="ea-grid" x1="46" x2="628" y1="@y" y2="@y" />
+                @Label(40, y + 4, "end", (top * i / 2m).ToString("0.#", CultureInfo.InvariantCulture))
+            }
+            @for (var i = 0; i < Months.Count; i++)
+            {
+                var month = Months[i];
+                var h = (190m - 10m) * month.NewStudents / top;
+                <line class="ea-stem" x1="@X(i)" x2="@X(i)" y1="190" y2="@(190 - h)" />
+                <circle class="ea-dot" cx="@X(i)" cy="@(190 - h)" r="4.5">
+                    <title>@($"{month.Label}: {month.NewStudents} new student(s)")</title>
+                </circle>
+                @if (i % 2 == 1 || i == Months.Count - 1)
+                {
+                    @Label(X(i), 222, "middle", month.Label)
+                }
+            }
+        </svg>
+    </PortalPanel>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<EarningsMonth> Months { get; set; } = [];
+    [Parameter] public string EarningsDescription { get; set; } = "What you earned, month by month.";
+    [Parameter] public string StudentsDescription { get; set; } = "Students who joined your selected groups.";
+
+    // The chart area is 46..628 across and 10..190 up and down.
+    private double X(int index) => Months.Count <= 1 ? 337 : 46 + index * (582.0 / (Months.Count - 1));
+
+    private static double Y(decimal share) => 190 - (double)share * 180;
+
+    // Razor reads a text tag as its own, so the SVG labels are written out here.
+    private static MarkupString Label(double x, double y, string anchor, string text) =>
+        new($"<text class=\"ea-axis\" x=\"{x.ToString("0.#", CultureInfo.InvariantCulture)}\" y=\"{y.ToString("0.#", CultureInfo.InvariantCulture)}\" text-anchor=\"{anchor}\">{System.Net.WebUtility.HtmlEncode(text)}</text>");
+
+    private static string Compact(decimal value) =>
+        value >= 1000 ? (value / 1000).ToString("0.#", CultureInfo.InvariantCulture) + "k" : value.ToString("0", CultureInfo.InvariantCulture);
+
+    private static string Egp(decimal value) => value.ToString("N2", CultureInfo.InvariantCulture) + " EGP";
+}

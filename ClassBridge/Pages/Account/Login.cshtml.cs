@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using ClassBridge.Data;
+using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -13,13 +14,16 @@ public class LoginModel : PageModel
 {
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ApplicationDbContext _db;
 
     public LoginModel(
         SignInManager<ApplicationUser> signInManager,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        ApplicationDbContext db)
     {
         _signInManager = signInManager;
         _userManager = userManager;
+        _db = db;
     }
 
     [BindProperty]
@@ -57,6 +61,16 @@ public class LoginModel : PageModel
             ModelState.AddModelError(
                 string.Empty,
                 "This account has been disabled. Contact ClassBridge support.");
+
+            ClearPassword();
+            return Page();
+        }
+
+        if (user is not null && await OrganizationAccess.IsSwitchedOffAsync(_db, user.Id))
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                "This organization is switched off. Contact ClassBridge.");
 
             ClearPassword();
             return Page();
@@ -103,6 +117,12 @@ public class LoginModel : PageModel
         if (principal.IsInRole(AppRoles.Admin))
         {
             return "/admin";
+        }
+
+        if (principal.IsInRole(AppRoles.Organization) ||
+            principal.IsInRole(AppRoles.OrganizationManager))
+        {
+            return "/organization/dashboard";
         }
 
         if (principal.IsInRole(AppRoles.Assistant))

@@ -304,6 +304,12 @@ public class RegisterModel : PageModel
             return "/parent/dashboard";
         }
 
+        if (principal.IsInRole(AppRoles.Organization) ||
+            principal.IsInRole(AppRoles.OrganizationManager))
+        {
+            return "/organization/dashboard";
+        }
+
         return "/account/access-denied";
     }
 

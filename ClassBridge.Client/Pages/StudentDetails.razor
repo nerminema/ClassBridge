@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Web
 @inherits StudentPageBase
+@inject IJSRuntime JS
 @attribute [Authorize(Roles = "Teacher")]
 
 <PageTitle>Student details - ClassBridge</PageTitle>
@@ -27,6 +28,24 @@ else if (_student is not null)
                                Tone="@(_student.IsArchived ? "neutral" : "success")" />
         </Actions>
         <ChildContent>
+            @if (_student.Flagged)
+            {
+                <section class="alert alert-danger" aria-labelledby="flag-heading">
+                    <h3 id="flag-heading" class="h6">Flagged for cheating</h3>
+                    <ul class="mb-2">
+                        @foreach (var flag in _student.Flags)
+                        {
+                            <li @key="flag.AttemptId">
+                                <a href="@($"/attempts/{flag.AttemptId}/review")" dir="auto">@flag.QuizTitle</a>
+                                <span class="small d-block">@FormatDate(flag.FlaggedAtUtc)</span>
+                                <span class="small d-block">@QuizLeaves.Text(flag.LeaveCount, flag.AwaySeconds)</span>
+                            </li>
+                        }
+                    </ul>
+                    <button class="cb-button is-secondary" type="button" disabled="@Busy" data-no-busy
+                            @onclick="RemoveFlagAsync">Remove flag</button>
+                </section>
+            }
             <dl class="student-facts">
                 <div><dt>Student code</dt><dd>@_student.StudentCode</dd></div>
                 <div><dt>Full name</dt><dd>@_student.FullName</dd></div>
@@ -237,6 +256,19 @@ else if (_student is not null)
         : e.PaidUntilUtc is null ? "Not paid"
         : BillingCycle.IsForever(e.PaidUntilUtc) ? "For good"
         : ShortDate(e.PaidUntilUtc.Value) + (e.PaidUntilUtc < DateTime.UtcNow ? " (ended)" : "");
+    private async Task RemoveFlagAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("CB.confirm",
+                "Remove the flag from this student? The record stays on the quiz attempt."))
+            return;
+
+        await RunAsync(async () =>
+        {
+            _student = await Gateway.RemoveFlagAsync(Id);
+            _notice = "Flag removed.";
+        });
+    }
+
     private void AskForConfirmation() { _confirming = true; _notice = null; }
     private void CancelConfirmation() => _confirming = false;
     private Task ChangeStatusAsync() => RunAsync(async () =>

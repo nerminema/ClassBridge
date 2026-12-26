@@ -17,6 +17,9 @@
 @view-transition{navigation:auto}
 .seg a[aria-current]{view-transition-name:seg-pill}
 .nav{view-transition-name:top-bar}
+/* A phone has no room for the word logo beside the buttons. */
+@media (max-width:480px){.nav .wrap{gap:8px}.nav-end{gap:4px}.nav-end .lang{padding:0 8px}html .nav .lockup{height:32px;aspect-ratio:1;background-image:url(/img/brand/mark.svg)}html.theme-dark .nav .lockup{background-image:url(/img/brand/mark-reversed.svg)}}
+@media (max-width:340px){.nav .support-link{display:none}}
 
 /* account type */
 .roles-pick{border:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}

@@ -12,6 +12,7 @@
 
 @inject IGroupGateway GroupGateway
 @inject IGroupPerformanceGateway Performance
+@inject IGroupPriceRequestGateway PriceRequests
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -132,10 +133,11 @@ else
         <div class="alert alert-light border">No group matches these filters.</div>
     }
 
-    <div class="row g-3">
+    @* auto-fit: two or three groups share the whole width. *@
+    <div class="cb-cards is-tiles" style="--card-min: 400px">
         @foreach (var group in shown)
         {
-            <div class="col-12 col-md-6 col-lg-4" @key="group.Id">
+            <div @key="group.Id">
                 @* The whole card opens the group (the title's link stretches over it);
                    the copy button sits above that link. *@
                 <div class="card h-100 position-relative cb-group-card @(group.IsArchived ? "opacity-75" : "")">
@@ -185,6 +187,12 @@ else
                             {
                                 <span class="badge bg-danger ms-1">Payment due · locked</span>
                             }
+
+                            @if (_awaiting.Contains(group.Id))
+                            {
+                                <a class="badge bg-warning text-dark ms-1 position-relative text-decoration-none" style="z-index: 2"
+                                   href="@($"/groups/{group.Id}/settings")">Price request</a>
+                            }
                         </div>
 
                         @if (group.Role != GroupRole.Student && !group.IsArchived)
@@ -201,7 +209,8 @@ else
                             @if (group.Role == GroupRole.Student && group.PaidUntilUtc is { } paidUntil && !BillingCycle.IsForever(paidUntil))
                             {
                                 <BillingCycleBar End="paidUntil" Interval="group.BillingInterval" Title="Your subscription" Compact="true"
-                                                 Footnote="@(group.SubscriptionExpired ? $"Open the group to pay {group.FeeEgp:0.##} EGP" : null)" />
+                                                 Footnote="@(group.SubscriptionExpired ? $"Open the group to pay {group.FeeEgp:0.##} EGP" : null)"
+                                                 FootnoteEgp="group.FeeEgp" />
                             }
                             else if (group.Role != GroupRole.Student && recurring)
                             {
@@ -209,7 +218,9 @@ else
                                                  Footnote="@($"{group.PaidUpStudents} of {group.ActiveStudents} student(s) paid up")" />
                             }
 
-                            <div class="small text-muted mt-1">@BillingCycle.PriceText(group.BillingInterval, group.FeeEgp)</div>
+                            <div class="small text-muted mt-1">
+                                <LocalPrice Egp="@(group.Role == GroupRole.Student ? group.FeeEgp : 0)">@BillingCycle.PriceText(group.BillingInterval, group.FeeEgp)</LocalPrice>
+                            </div>
                         }
 
                         @if (group.JoinPath is { } path)
@@ -301,7 +312,25 @@ else
             _loading = false;
         }
 
+        await LoadPriceRequestsAsync();
         await LoadPerformanceAsync();
+    }
+
+    // Groups whose organization asks for a new price.
+    private HashSet<int> _awaiting = [];
+
+    private async Task LoadPriceRequestsAsync()
+    {
+        if (!_groups.Any(g => g.Role == GroupRole.Teacher)) return;
+
+        try
+        {
+            _awaiting = [.. await PriceRequests.GetGroupsAwaitingMeAsync()];
+        }
+        catch (Exception)
+        {
+            _awaiting = [];
+        }
     }
 
     // Each group's overall bar, for the groups the user teaches or assists.

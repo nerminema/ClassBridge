@@ -11,6 +11,8 @@
 
 @inject IJSRuntime JS
 @inject IWorkspaceGateway Workspace
+@inject IOrganizationContextGateway Organizations
+@inject IGroupPriceRequestGateway PriceRequests
 
 <PageTitle>@(Group?.Name ?? "Group") - Settings - ClassBridge</PageTitle>
 
@@ -42,7 +44,19 @@ else
         <div class="alert alert-danger" role="alert">@_error</div>
     }
 
-    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="card card-body mb-4" style="max-width: 640px">
+    @if (_priceNotice is not null)
+    {
+        <div class="alert alert-success" role="status">@_priceNotice</div>
+    }
+
+    @if (_priceRequest is not null)
+    {
+        <PriceRequestCard Request="_priceRequest" OnAnswered="PriceAnsweredAsync" @key="_priceRequest.Id" />
+    }
+
+    @* The form on one side; the earnings, the copy and the archive beside it. *@
+    <div class="cb-two">
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="card card-body mb-4">
         <DataAnnotationsValidator />
         <ValidationSummary class="text-danger" />
 
@@ -69,12 +83,17 @@ else
                          NextRenewalUtc="@(Group.IsRecurring && Group.BillingInterval == _form.BillingInterval ? (DateTime?)WorkspaceTime.ToLocal(Group.NextRenewalUtc) : null)" />
 
         <div class="mb-3">
-            <label for="minStudents" class="form-label">Minimum students before you are paid</label>
+            <label for="minStudents" class="form-label">@(_mine.IsTeacher ? "Minimum students before the organization is paid" : "Minimum students before you are paid")</label>
             <input id="minStudents" class="form-control" value="@Group.MinStudentsForPayout" readonly aria-describedby="minStudentsHelp" />
             <div id="minStudentsHelp" class="form-text">
-                Set by ClassBridge. Your earnings are held until this many
-                students have paid; once reached they stay released.
-                Contact ClassBridge support to change it.
+                @if (_mine.IsTeacher)
+                {
+                    <text>Set by ClassBridge. The organization's earnings are held until this many students have paid; once reached they stay released. Contact ClassBridge support to change it.</text>
+                }
+                else
+                {
+                    <text>Set by ClassBridge. Your earnings are held until this many students have paid; once reached they stay released. Contact ClassBridge support to change it.</text>
+                }
             </div>
         </div>
 
@@ -85,12 +104,32 @@ else
         </div>
     </EditForm>
 
-    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="earnings-heading">
+    <div>
+    @if (ShowsMoney)
+    {
+    <section class="card card-body mb-4" aria-labelledby="earnings-heading">
         <h2 id="earnings-heading" class="h5">Earnings</h2>
 
         @if (_earnings is null)
         {
             <p class="text-muted mb-0">@(_earningsError ?? "Loading earnings...")</p>
+        }
+        else if (_earnings.ForOrganization)
+        {
+            <dl class="row mb-2">
+                <dt class="col-7">Collected</dt>
+                <dd class="col-5 text-end">@_earnings.TotalCollectedEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">ClassBridge fee</dt>
+                <dd class="col-5 text-end">− @_earnings.PlatformFeesEgp.ToString("N2") EGP</dd>
+
+                <dt class="col-7">After the fee</dt>
+                <dd class="col-5 text-end">@((_earnings.TotalCollectedEgp - _earnings.PlatformFeesEgp).ToString("N2")) EGP</dd>
+
+                <dt class="col-7">Students who paid</dt>
+                <dd class="col-5 text-end">@_earnings.PayingStudents of @_earnings.MinStudentsForPayout needed</dd>
+            </dl>
+            <p class="text-muted small mb-0">Your organization receives this money and pays you with payslips.</p>
         }
         else
         {
@@ -133,8 +172,9 @@ else
             }
         }
     </section>
+    }
 
-    <section class="card card-body mb-4" style="max-width: 640px" aria-labelledby="copy-heading">
+    <section class="card card-body mb-4" aria-labelledby="copy-heading">
         <h2 id="copy-heading" class="h5">Copy materials to a new group</h2>
         <p class="text-muted">
             For students taking the same course in another term or academic year. A new group is
@@ -176,7 +216,7 @@ else
         </div>
     </section>
 
-    <div class="card card-body border-warning" style="max-width: 640px">
+    <div class="card card-body border-warning mb-4">
         @if (Group.IsArchived)
         {
             <h2 class="h5">Restore group</h2>
@@ -205,6 +245,8 @@ else
             </div>
         }
     </div>
+    </div>
+    </div>
 }
 
 @code {
@@ -214,6 +256,22 @@ else
     private string? _error;
     private GroupEarnings? _earnings;
     private string? _earningsError;
+    private OrganizationContext _mine = OrganizationContext.None;
+
+    // An organization's teacher sees money only when allowed to.
+    private bool ShowsMoney => !_mine.IsTeacher || _mine.MaySeeEarnings;
+
+    // What their organization asks the teacher to change the price to.
+    private PriceRequestItem? _priceRequest;
+    private string? _priceNotice;
+
+    // Reload, so the form shows the new price.
+    private async Task PriceAnsweredAsync(string message)
+    {
+        _saved = false;
+        _priceNotice = message;
+        await OnParametersSetAsync();
+    }
 
     private readonly CopyGroupRequest _copy = new();
     private string? _copyError;
@@ -247,6 +305,7 @@ else
 
         _earnings = null;
         _earningsError = null;
+        _priceRequest = null;
 
         if (!Group.IsOwner)
         {
@@ -255,11 +314,35 @@ else
 
         try
         {
-            _earnings = await Groups.GetEarningsAsync(Id);
+            _mine = await Organizations.GetMineAsync();
         }
         catch (Exception)
         {
-            _earningsError = "Unable to load the earnings.";
+            _mine = OrganizationContext.None;
+        }
+
+        if (_mine.IsTeacher)
+        {
+            try
+            {
+                _priceRequest = await PriceRequests.GetForGroupAsync(Id);
+            }
+            catch (Exception)
+            {
+                _priceRequest = null;
+            }
+        }
+
+        if (ShowsMoney)
+        {
+            try
+            {
+                _earnings = await Groups.GetEarningsAsync(Id);
+            }
+            catch (Exception)
+            {
+                _earningsError = "Unable to load the earnings.";
+            }
         }
 
         try

@@ -1,0 +1,198 @@
+@* The teacher's or assistant's side of QR attendance, on the lesson page:
+   the code to show in class (lessons without video) and who is marked. *@
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Portal
+
+@inject ILessonAttendanceGateway Gateway
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@if (_failed)
+{
+    <div class="alert alert-warning" role="alert">Unable to load attendance. Please refresh the page.</div>
+}
+else if (_sheet is not null)
+{
+    <section class="card mb-4" aria-labelledby="qr-heading">
+        <div class="card-body">
+            <h2 id="qr-heading" class="h5">Attendance by QR code</h2>
+
+            @if (!_sheet.HasGroup)
+            {
+                <p class="text-muted mb-0">Give this lesson a group to take its attendance with a QR code.</p>
+            }
+            else
+            {
+                @if (_sheet.Problem is not null)
+                {
+                    <div class="alert alert-warning py-2" role="alert">@_sheet.Problem</div>
+                }
+
+                @if (_sheet.HasVideo)
+                {
+                    <p class="text-muted">This lesson has a video. Each student gets a code under it after watching half of it, and the code marks them present.</p>
+
+                    @if (_sheet.VideoLengthUnknown)
+                    {
+                        <div class="alert alert-warning py-2" role="alert">The length of this video could not be read, so students cannot unlock their code. Export it again as a standard MP4 and upload that.</div>
+                    }
+                }
+                else if (_sheet.CodeSvg is not null)
+                {
+                    <p class="text-muted">Show this code in class. Students scan it with their phone camera to be marked present. It changes every 30 seconds.</p>
+
+                    <div class="cb-qr-stage" data-fs-target>
+                        <div class="cb-qr" data-link="@_sheet.Link" role="img" aria-label="Attendance QR code">
+                            @((MarkupString)_sheet.CodeSvg)
+                        </div>
+                        <button type="button" class="cb-button is-secondary" data-player-fs>Full screen</button>
+                    </div>
+                }
+                else if (_sheet.Problem is null)
+                {
+                    <p class="text-muted">Only someone who may mark attendance can show the code.</p>
+                }
+
+                <h3 class="h6 mt-3">
+                    <span>Marked students</span>
+                    <bdi class="text-muted fw-normal" dir="ltr" data-no-tr>@_sheet.Marks.Count / @_sheet.StudentCount</bdi>
+                </h3>
+
+                @if (_sheet.Marks.Count == 0)
+                {
+                    <p class="text-muted mb-0">Nobody is marked yet.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0 cb-stack">
+                            <thead>
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Status</th>
+                                    <th>Method</th>
+                                    <th>Time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var mark in _sheet.Marks)
+                                {
+                                    <tr @key="mark.StudentId">
+                                        <td data-label="Student">
+                                            <div>
+                                                <span dir="auto" data-no-tr>@mark.StudentName</span>
+                                                <small class="text-muted d-block" data-no-tr>@mark.StudentCode</small>
+                                            </div>
+                                        </td>
+                                        <td data-label="Status">
+                                            <PortalStatusBadge Text="@mark.Status.ToString()" Tone="@Tone(mark.Status)" />
+                                        </td>
+                                        <td data-label="Method">@How(mark.Method)</td>
+                                        <td data-label="Time">
+                                            <span>@WorkspaceTime.ToLocal(mark.MarkedAtUtc, _sheet.ZoneId).ToString("dd MMM yyyy, HH:mm")</span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public int LessonId { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private LessonAttendanceSheet? _sheet;
+    private bool _failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _sheet = await Gateway.GetSheetAsync(LessonId, Navigation.BaseUri);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Not one of the people who take attendance: no card.
+        }
+        catch (Exception)
+        {
+            _failed = true;
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && _sheet is not null)
+        {
+            _ = RefreshAsync(_stop.Token);
+        }
+    }
+
+    // The list follows the scans; the code on screen is renewed every 30
+    // seconds.
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        var ticks = 0;
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                try
+                {
+                    var next = await Gateway.GetSheetAsync(LessonId, Navigation.BaseUri);
+
+                    if (next is null)
+                    {
+                        continue;
+                    }
+
+                    if (++ticks % 6 != 0 && next.CodeSvg is not null && _sheet?.CodeSvg is not null)
+                    {
+                        next.CodeSvg = _sheet.CodeSvg;
+                        next.Link = _sheet.Link;
+                    }
+
+                    _sheet = next;
+                    await InvokeAsync(StateHasChanged);
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                    // A lost moment: the next tick tries again.
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static string Tone(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "success",
+        AttendanceStatus.Absent => "danger",
+        AttendanceStatus.Late => "warning",
+        _ => "info"
+    };
+
+    private static string How(AttendanceMethod method) => method switch
+    {
+        AttendanceMethod.ClassroomQr => "Scanned in class",
+        AttendanceMethod.VideoQr => "Watched video",
+        _ => "By hand"
+    };
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

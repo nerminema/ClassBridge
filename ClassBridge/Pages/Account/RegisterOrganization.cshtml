@@ -1,0 +1,96 @@
+@page "/account/register-organization"
+@using ClassBridge.Client.Contracts
+@model ClassBridge.Pages.Account.RegisterOrganizationModel
+@{
+    Layout = "/Pages/Shared/_AuthLayout.cshtml";
+    ViewData["Title"] = "Sign up as organization";
+    ViewData["Side"] = true;
+
+    const string passwordRule = "At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.";
+}
+
+<nav class="seg" aria-label="Account">
+    <a href="/account/register">New account</a>
+    <a href="/account/login">Sign in</a>
+</nav>
+
+<form class="view" method="post" asp-page="/Account/RegisterOrganization" asp-antiforgery="false" data-check>
+    @Html.AntiForgeryToken()
+
+    <h1>Sign up as organization</h1>
+    <p class="muted sub">For centres with several teachers. You create their accounts after signing up.</p>
+
+    <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
+
+    <div class="field">
+        <label asp-for="Input.OrganizationName"></label>
+        <input asp-for="Input.OrganizationName" class="input" autocomplete="organization" />
+        <span asp-validation-for="Input.OrganizationName" class="err"></span>
+    </div>
+    <div class="field">
+        <label asp-for="Input.Address"></label>
+        <input asp-for="Input.Address" class="input" autocomplete="street-address" />
+        <span asp-validation-for="Input.Address" class="err"></span>
+    </div>
+
+    <div class="grid-2">
+        <div class="field">
+            <label asp-for="Input.PlacesCount"></label>
+            <input asp-for="Input.PlacesCount" class="input ltr" type="tel" inputmode="numeric" autocomplete="off"
+                   data-pattern="^ *[0-9]{1,4} *$" data-pattern-msg="Enter how many places you have (1 to 1000)." />
+            <p class="hint">How many branches or classrooms you teach in.</p>
+            <span asp-validation-for="Input.PlacesCount" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.Phone"></label>
+            <input asp-for="Input.Phone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678"
+                   data-pattern="@PhoneNumberAttribute.Pattern" data-pattern-msg="@PhoneNumberAttribute.Message" />
+            <span asp-validation-for="Input.Phone" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.SecondPhone"></label>
+            <input asp-for="Input.SecondPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="off"
+                   data-pattern="@PhoneNumberAttribute.Pattern" data-pattern-msg="@PhoneNumberAttribute.Message" />
+            <span asp-validation-for="Input.SecondPhone" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.ThirdPhone"></label>
+            <input asp-for="Input.ThirdPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="off"
+                   data-pattern="@PhoneNumberAttribute.Pattern" data-pattern-msg="@PhoneNumberAttribute.Message" />
+            <span asp-validation-for="Input.ThirdPhone" class="err"></span>
+        </div>
+    </div>
+
+    <p class="cond-title"><span>Your account</span></p>
+
+    <div class="field">
+        <label asp-for="Input.FullName"></label>
+        <input asp-for="Input.FullName" class="input" autocomplete="name" />
+        <span asp-validation-for="Input.FullName" class="err"></span>
+    </div>
+    <div class="field">
+        <label asp-for="Input.Email"></label>
+        <input asp-for="Input.Email" class="input ltr" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false"
+               placeholder="name@example.com" data-pattern="@EmailFormatAttribute.Pattern" data-pattern-msg="@EmailFormatAttribute.Message" />
+        <p class="hint">You sign in with it, and use it if you forget your password.</p>
+        <span asp-validation-for="Input.Email" class="err"></span>
+    </div>
+
+    <div class="grid-2">
+        <div class="field">
+            <label asp-for="Input.Password"></label>
+            <input asp-for="Input.Password" class="input" autocomplete="new-password" data-strong="@passwordRule" aria-describedby="pw-hint" />
+            <p class="hint" id="pw-hint">@passwordRule</p>
+            <span asp-validation-for="Input.Password" class="err"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Input.ConfirmPassword"></label>
+            <input asp-for="Input.ConfirmPassword" class="input" autocomplete="new-password" />
+            <span asp-validation-for="Input.ConfirmPassword" class="err"></span>
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-cta btn-lg submit">Create organization account</button>
+
+    <p class="switch muted"><span>Signing up as a teacher, student or parent?</span> <a href="/account/register">Create an account</a></p>
+</form>

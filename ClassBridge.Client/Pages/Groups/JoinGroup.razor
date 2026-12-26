@@ -28,6 +28,9 @@ else if (_info is null)
 }
 else
 {
+    @* The group on one side, joining it on the other. *@
+    <div class="cb-two">
+    <div>
     <h1>@_info.GroupName</h1>
 
     <p class="text-muted">Taught by @_info.TeacherName</p>
@@ -41,7 +44,9 @@ else
     {
         <div class="alert alert-danger" role="alert">@_error</div>
     }
+    </div>
 
+    <div>
     @if (_paid is not null)
     {
         <div class="alert alert-success" role="status">
@@ -49,7 +54,7 @@ else
             <p class="mb-2">
                 @if (_paid.AmountEgp > 0)
                 {
-                    <span>You paid @_paid.AmountEgp.ToString("0.##") EGP.</span>
+                    <span>You paid @_paid.AmountEgp.ToString("0.##") EGP<LocalPrice Egp="_paid.AmountEgp" />.</span>
                 }
                 @(BillingCycle.IsForever(_paid.PaidUntilUtc)
                     ? (_info.BillingInterval == BillingInterval.PerLesson
@@ -62,7 +67,7 @@ else
     }
     else
     {
-        <section class="card card-body" style="max-width: 480px">
+        <section class="card card-body">
             @switch (_info.State)
             {
                 case GroupJoinState.CanJoin:
@@ -81,12 +86,12 @@ else
                             <dd class="col-6 text-end">Free</dd>
 
                             <dt class="col-6">Lessons</dt>
-                            <dd class="col-6 text-end">@_info.FeeEgp.ToString("0.##") EGP each</dd>
+                            <dd class="col-6 text-end"><LocalPrice Egp="_info.FeeEgp">@_info.FeeEgp.ToString("0.##") EGP each</LocalPrice></dd>
                         }
                         else
                         {
                             <dt class="col-6">@(renewing ? "Renewal fee" : "Fee")</dt>
-                            <dd class="col-6 text-end">@BillingCycle.PriceText(_info.BillingInterval, _info.FeeEgp)</dd>
+                            <dd class="col-6 text-end"><LocalPrice Egp="_info.FeeEgp">@BillingCycle.PriceText(_info.BillingInterval, _info.FeeEgp)</LocalPrice></dd>
 
                             <dt class="col-6">Access until</dt>
                             <dd class="col-6 text-end">
@@ -107,6 +112,10 @@ else
                         @(_paying ? (perLesson ? "Joining..." : "Paying...")
                           : perLesson ? "Join for free"
                           : $"Pay {_info.FeeEgp:0.##} EGP and {(renewing ? "renew" : "join")}")
+                        @if (!perLesson)
+                        {
+                            <LocalPrice Egp="_info.FeeEgp" />
+                        }
                     </button>
                     break;
 
@@ -136,6 +145,8 @@ else
             }
         </section>
     }
+    </div>
+    </div>
 }
 
 @code {

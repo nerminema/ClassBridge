@@ -196,6 +196,10 @@ else
                                 <span class="badge @BadgeClass(row.State)">
                                     @StateName(row.State)
                                 </span>
+                                @if (row.Attempts.Any(a => a.Flagged))
+                                {
+                                    <span class="badge bg-danger ms-1">Flagged</span>
+                                }
                             </td>
                             <td>
                                 @if (row.BestScore is { } best && row.BestPercent is { } percent)
@@ -237,6 +241,7 @@ else
                                                 <th scope="col">Submitted</th>
                                                 <th scope="col">Score</th>
                                                 <th scope="col">Result</th>
+                                                <th scope="col">Leaving the quiz</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -248,6 +253,17 @@ else
                                                         @if (attempt.Status != AttemptStatus.InProgress)
                                                         {
                                                             <a href="attempts/@attempt.AttemptId/review" class="btn btn-sm btn-outline-primary ms-2">Review</a>
+                                                        }
+                                                        @if (attempt.CameraRequired)
+                                                        {
+                                                            @if (attempt.RecordedSeconds > 0)
+                                                            {
+                                                                <a href="attempts/@attempt.AttemptId/recording" class="btn btn-sm btn-outline-secondary ms-2">View recording</a>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="badge bg-warning text-dark ms-2">No recording</span>
+                                                            }
                                                         }
                                                     </td>
                                                     <td>@AttemptStatusName(attempt.Status)</td>
@@ -271,6 +287,13 @@ else
                                                         {
                                                             <span>-</span>
                                                         }
+                                                    </td>
+                                                    <td>
+                                                        @if (attempt.Flagged)
+                                                        {
+                                                            <span class="badge bg-danger me-1">Flagged</span>
+                                                        }
+                                                        <span>@(attempt.LeaveCount > 0 ? QuizLeaves.Text(attempt.LeaveCount, attempt.AwaySeconds) : "-")</span>
                                                     </td>
                                                 </tr>
                                             }

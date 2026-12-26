@@ -254,6 +254,7 @@ public sealed class QuizService
         quiz.PassingPercent = request.PassingPercent;
         quiz.IsPublished = request.IsPublished;
         quiz.Marking = request.Marking;
+        quiz.CameraRequired = request.CameraRequired;
     }
 
     // Zero or less means "all students in the workspace".
@@ -275,7 +276,8 @@ public sealed class QuizService
             MaxAttempts = quiz.MaxAttempts,
             PassingPercent = quiz.PassingPercent,
             IsPublished = quiz.IsPublished,
-            Marking = quiz.Marking
+            Marking = quiz.Marking,
+            CameraRequired = quiz.CameraRequired
         };
     }
 

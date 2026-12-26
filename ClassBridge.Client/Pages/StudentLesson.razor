@@ -38,28 +38,31 @@ else
 
     @if (!_lesson.IsUnlocked)
     {
-        <section class="card border-primary mt-3" style="max-width: 760px" aria-labelledby="buy-heading">
-            <div class="card-body">
-                <h2 id="buy-heading" class="h5">This lesson is sold separately</h2>
-                <p class="mb-3">
-                    It is not included in the group fee.
-                    @if (_lesson.LockedMaterialCount > 0)
-                    {
-                        <span>Buy it to open its @_lesson.LockedMaterialCount @(_lesson.LockedMaterialCount == 1 ? "file" : "files").</span>
-                    }
-                    else
-                    {
-                        <span>Buy it to get its materials as soon as the teacher shares them.</span>
-                    }
-                </p>
+        <section class="card border-primary mt-3" aria-labelledby="buy-heading">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <h2 id="buy-heading" class="h5">This lesson is sold separately</h2>
+                    <p class="mb-0">
+                        It is not included in the group fee.
+                        @if (_lesson.LockedMaterialCount > 0)
+                        {
+                            <span>Buy it to open its @_lesson.LockedMaterialCount @(_lesson.LockedMaterialCount == 1 ? "file" : "files").</span>
+                        }
+                        else
+                        {
+                            <span>Buy it to get its materials as soon as the teacher shares them.</span>
+                        }
+                    </p>
 
-                @if (_buyError is not null)
-                {
-                    <div class="alert alert-danger py-2" role="alert">@_buyError</div>
-                }
+                    @if (_buyError is not null)
+                    {
+                        <div class="alert alert-danger py-2 mt-3 mb-0" role="alert">@_buyError</div>
+                    }
+                </div>
 
                 <button type="button" class="btn btn-primary" disabled="@_buying" @onclick="BuyAsync">
                     @(_buying ? "Paying..." : $"Buy for {_lesson.PriceEgp:0.##} EGP")
+                    <LocalPrice Egp="_lesson.PriceEgp" />
                 </button>
             </div>
         </section>
@@ -68,12 +71,12 @@ else
     {
     @if (_lesson.PriceEgp > 0)
     {
-        <p><span class="badge bg-success-subtle text-success-emphasis">Bought · @_lesson.PriceEgp.ToString("0.##") EGP</span></p>
+        <p><span class="badge bg-success-subtle text-success-emphasis">Bought · @_lesson.PriceEgp.ToString("0.##") EGP<LocalPrice Egp="_lesson.PriceEgp" /></span></p>
     }
 
     @if (_lesson.Materials.Count == 0)
     {
-        <section class="card mt-3" style="max-width: 760px" aria-labelledby="materials-heading">
+        <section class="card mt-3" aria-labelledby="materials-heading">
             <div class="card-header">
                 <h2 id="materials-heading" class="h5 mb-0">Materials</h2>
             </div>
@@ -86,7 +89,7 @@ else
     @* Videos first, each in its own player; the files follow below. *@
     @if (Videos.Count > 0)
     {
-        <section class="mt-3" style="max-width: 900px" aria-labelledby="videos-heading">
+        <section class="mt-3" aria-labelledby="videos-heading">
             <h2 id="videos-heading" class="h5">Videos</h2>
 
             @foreach (var video in Videos)
@@ -100,11 +103,13 @@ else
                 </figure>
             }
         </section>
+
+        <LessonAttendanceGate LessonId="Id" @key="Id" />
     }
 
     @if (Files.Count > 0)
     {
-        <section class="card mt-3" style="max-width: 900px" aria-labelledby="files-heading">
+        <section class="card mt-3" aria-labelledby="files-heading">
             <div class="card-header">
                 <h2 id="files-heading" class="h5 mb-0">Files</h2>
             </div>

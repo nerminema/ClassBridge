@@ -1,0 +1,126 @@
+@page "/attempts/{AttemptId:int}/recording"
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Teacher,Assistant")]
+
+@inject IQuizAttemptGateway AttemptGateway
+
+<PageTitle>Quiz recording - ClassBridge</PageTitle>
+
+<h1>Quiz recording</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading...</p>
+}
+else if (_data is null)
+{
+    <div class="alert alert-warning" role="alert">@(_error ?? "This recording was not found.")</div>
+    <a href="quizzes" class="btn btn-outline-secondary">Back to quizzes</a>
+}
+else
+{
+    <a href="quizzes/@_data.QuizId/attempts" class="btn btn-sm btn-outline-secondary mb-3">Back to attempts</a>
+
+    @* On a wide screen: the details on one side, the recording on the other. *@
+    <div class="cb-two">
+        <div>
+            <p class="mb-1">
+                <strong dir="auto">@_data.QuizTitle</strong> - <bdi>@_data.StudentName</bdi> (<bdi>@_data.StudentCode</bdi>)
+            </p>
+            <p class="text-muted">
+                <span>Attempt</span> @_data.AttemptNumber
+                &middot; <span>Started</span> <bdi>@Local(_data.StartedAtUtc)</bdi>
+                &middot;
+                @if (_data.SubmittedAtUtc is { } submitted)
+                {
+                    <span>Submitted</span>
+                    <bdi>@Local(submitted)</bdi>
+                }
+                else
+                {
+                    <span>Still in progress</span>
+                }
+            </p>
+
+            @if (_data.Parts.Count == 0)
+            {
+                <div class="alert alert-warning">Nothing was recorded for this attempt.</div>
+            }
+            else
+            {
+                @* Compare the two: time without a recording is time off camera. *@
+                <p class="fw-semibold">@($"Recorded {QuizRecordingText.Clock(_data.Parts.Sum(item => item.Seconds))} of {QuizRecordingText.Clock(_data.AttemptSeconds)}")</p>
+
+                @if (_data.Parts.Count > 1)
+                {
+                    <p class="text-muted small">A new part starts when the page is reloaded or the camera stops.</p>
+
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        @for (var index = 0; index < _data.Parts.Count; index++)
+                        {
+                            var number = index;
+                            var item = _data.Parts[number];
+
+                            <button type="button" data-no-busy
+                                    class="btn btn-sm @(number == _part ? "btn-primary" : "btn-outline-secondary")"
+                                    aria-pressed="@(number == _part ? "true" : "false")"
+                                    @onclick="() => _part = number">
+                                @($"Part {number + 1} · {WorkspaceTime.ToLocal(item.StartedAtUtc):HH:mm} · {QuizRecordingText.Clock(item.Seconds)}")
+                            </button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+
+        @if (_data.Parts.Count > 0)
+        {
+            var part = _data.Parts[_part];
+
+            <video class="cb-recording mb-4" data-recording controls playsinline preload="metadata"
+                   @key="part.Id" src="api/attempts/@_data.AttemptId/recording/@part.Id"></video>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int AttemptId { get; set; }
+
+    private QuizRecordingView? _data;
+    private bool _loading = true;
+    private string? _error;
+    private int _part;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _error = null;
+        _data = null;
+        _part = 0;
+
+        try
+        {
+            _data = await AttemptGateway.GetRecordingAsync(AttemptId);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _error = "Only the teacher, or an assistant of its group, can open this.";
+        }
+        catch (Exception)
+        {
+            _error = "Unable to load the recording. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Local(DateTime utc) =>
+        WorkspaceTime.ToLocal(utc).ToString("yyyy-MM-dd HH:mm");
+}

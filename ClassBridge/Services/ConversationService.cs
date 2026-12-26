@@ -219,6 +219,7 @@ public class ConversationService
     {
         var groupIds = await context.GroupMembers
             .AsNoTracking()
+            .StillOpen()
             .Where(m => m.UserId == assistantId &&
                         m.Role == GroupRole.Assistant &&
                         m.Status == GroupMemberStatus.Active &&

@@ -26,11 +26,11 @@
 else if (_notFound)
 {
     <div class="alert alert-warning" role="alert">
-        This assignment was not found.
+        This homework was not found.
     </div>
 
     <a href="assignments" class="btn btn-outline-secondary">
-        Back to assignments
+        Back to homework
     </a>
 }
 else
@@ -439,7 +439,7 @@ else
     private bool IsEdit => Id.HasValue;
 
     private string PageHeading =>
-        IsEdit ? "Edit assignment" : "New assignment";
+        IsEdit ? "Edit homework" : "New homework";
 
     // The form shows Cairo time; the request keeps UTC.
     private DateTime DueLocal
@@ -510,7 +510,7 @@ else
         }
         catch (Exception)
         {
-            _error = "Unable to load the assignment. Please try again.";
+            _error = "Unable to load the homework. Please try again.";
         }
         finally
         {
@@ -598,7 +598,7 @@ else
         }
         catch (Exception)
         {
-            _error = "Unable to save the assignment. Please try again.";
+            _error = "Unable to save the homework. Please try again.";
         }
         finally
         {
@@ -635,7 +635,7 @@ else
                 {
                     if (_materials.Count >= AssignmentMaterialLimits.MaxFiles)
                     {
-                        _fileError = "This assignment already has the maximum of 10 files.";
+                        _fileError = "This homework already has the maximum of 10 files.";
                         break;
                     }
 

@@ -10,6 +10,7 @@
 @attribute [Authorize(Roles = "Teacher")]
 @inject IGroupGateway GroupGateway
 @inject IStaffAccountGateway Accounts
+@inject IOrganizationContextGateway Organization
 @inject IJSRuntime JS
 
 <PageTitle>Staff - ClassBridge</PageTitle>
@@ -29,9 +30,12 @@
     </div>
 }
 
+<div class="cb-cards">
+@if (_org is { IsTeacher: false })
+{
 <PortalPanel Title="Create a staff account"
              Description="Make an assistant account now. They sign in with the temporary password and must choose their own.">
-    <form class="row g-3" style="max-width: 56rem" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+    <form class="row g-3" @onsubmit="CreateAsync" @onsubmit:preventDefault>
         <div class="col-12 col-md-4">
             <label class="form-label" for="new-name">Full name</label>
             <input id="new-name" class="form-control" maxlength="100" required autocomplete="off" @bind="_new.FullName" disabled="@Busy" />
@@ -70,18 +74,21 @@
         </div>
     </form>
 </PortalPanel>
+}
 
 <PortalPanel Title="Assign an assistant to a group"
-             Description="Pick someone already on your staff, or enter the email of an account with the Assistant role.">
-    <form class="row g-2 align-items-end" style="max-width: 56rem" @onsubmit="AssignAsync" @onsubmit:preventDefault>
+             Description="@(FromOrganization
+                 ? "Pick one of your organization's assistants. Each one helps a single teacher at a time."
+                 : "Pick someone already on your staff, or enter the email of an account with the Assistant role.")">
+    <form class="row g-2 align-items-end" @onsubmit="AssignAsync" @onsubmit:preventDefault>
         <div class="col-12 col-md-5">
             <label class="form-label" for="staff-who">Assistant</label>
             <select id="staff-who" class="form-select" @bind="_pickedUserId" disabled="@Busy">
-                <option value="">New assistant (enter email)…</option>
+                <option value="">@(FromOrganization ? "Choose an assistant…" : "New assistant (enter email)…")</option>
                 @foreach (var s in _staff ?? [])
                 { <option value="@s.UserId">@s.Name@(s.Email is null ? "" : $" ({s.Email})")</option> }
             </select>
-            @if (string.IsNullOrEmpty(_pickedUserId))
+            @if (string.IsNullOrEmpty(_pickedUserId) && !FromOrganization)
             {
                 <label class="visually-hidden" for="staff-email">Assistant email</label>
                 <input id="staff-email" class="form-control mt-2" type="email" maxlength="256"
@@ -97,10 +104,12 @@
             </select>
         </div>
         <div class="col-12 col-md-3">
-            <button class="cb-button" type="submit" disabled="@Busy">Assign</button>
+            <button class="cb-button" type="submit"
+                    disabled="@(Busy || (FromOrganization && string.IsNullOrEmpty(_pickedUserId)))">Assign</button>
         </div>
     </form>
 </PortalPanel>
+</div>
 
 <PortalPanel Title="Staff">
     <Actions>
@@ -111,15 +120,17 @@
     <ChildContent>
         @if (_staff is null)
         { <p role="status">Loading staff…</p> }
-        else if (_staff.Count == 0)
+        else if (!Assigned.Any())
         {
             <PortalEmptyState Icon="students" Title="No assistants yet"
-                              Description="Assign an assistant to one of your groups above. They need an account with the Assistant role." />
+                              Description="@(FromOrganization
+                                  ? "Assign one of your organization's assistants to a group above."
+                                  : "Assign an assistant to one of your groups above. They need an account with the Assistant role.")" />
         }
         else
         {
             var shown = Filtered.ToList();
-            <p class="small text-muted" role="status">@shown.Count of @_staff.Count assistant(s)</p>
+            <p class="small text-muted" role="status">@shown.Count of @Assigned.Count() assistant(s)</p>
             <div class="cb-table-wrap">
                 <table class="cb-table">
                     <caption class="visually-hidden">Assistants and their groups</caption>
@@ -174,6 +185,9 @@
     private CreateStaffAccountRequest _new = new();
     private CreatedStaffAccount? _created;
 
+    // Null until loaded, so the account form doesn't flash for organization teachers.
+    private OrganizationContext? _org;
+
     private void Pick(int groupId, ChangeEventArgs e)
     {
         _new.GroupIds.Remove(groupId);
@@ -190,16 +204,24 @@
             await LoadAsync();
         }
     }
+    // An organization's free assistants are listed to pick from, but only
+    // those already in a group appear in the table.
+    private IEnumerable<StaffMemberItem> Assigned => (_staff ?? []).Where(s => s.Groups.Count > 0);
+
     private IEnumerable<StaffMemberItem> Filtered =>
         string.IsNullOrWhiteSpace(_search)
-            ? _staff ?? []
-            : (_staff ?? []).Where(s =>
+            ? Assigned
+            : Assigned.Where(s =>
                 s.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ||
                 (s.Email?.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
                 s.Groups.Any(g => g.GroupName.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)));
 
+    private bool FromOrganization => _org is { IsTeacher: true };
+
     protected override async Task OnInitializedAsync()
     {
+        try { _org = await Organization.GetMineAsync(); }
+        catch (Exception) { _org = OrganizationContext.None; }
         try { _groups = await GroupGateway.GetOptionsAsync(); }
         catch (Exception) { _groups = []; }
         await LoadAsync();

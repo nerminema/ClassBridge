@@ -117,7 +117,7 @@
                 <div class="grid">
                     <section class="cb-panel wide" data-flip="payments">
                         <h2>Payments</h2>
-                        <small>@Money(child.Payments.TotalPaidEgp) paid so far@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")</small>
+                        <small>@Money(child.Payments.TotalPaidEgp) paid so far<LocalPrice Egp="child.Payments.TotalPaidEgp" />@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")<LocalPrice Egp="child.Payments.DueNowEgp" /></small>
                         @* What can be paid now first; with nothing due, the latest payments made. *@
                         @{
                             var payable = child.Payments.Subscriptions.Where(s => s.CanPay).Take(Preview).ToList();
@@ -138,7 +138,7 @@
                             {
                                 <div class="entry">
                                     <div><b>@p.GroupName · @p.Kind</b><small>@Day(p.DateUtc) · Paid by @p.PaidBy</small></div>
-                                    <span class="@(p.Status == "Failed" ? "failed" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
+                                    <span class="@(p.Status == "Failed" ? "failed" : "")"><LocalPrice Egp="p.AmountEgp">@Money(p.AmountEgp)</LocalPrice><small>@p.Status</small></span>
                                 </div>
                             }
                         }
@@ -185,7 +185,7 @@
                     <div class="focus-head">
                         <span class="focus-icon"><PortalIcon Name="@area.Icon" Size="24" /></span>
                         <h2>@area.Text</h2>
-                        <b>@figures[view].Long</b>
+                        <b>@figures[view].Long<LocalPrice Egp="figures[view].Egp" /></b>
                     </div>
                     <div class="spot-body" tabindex="0" role="region" aria-label="@area.Text">
                         @if (!inGroup)
@@ -329,7 +329,8 @@
     }
 
     // The key number of each section: in full for its heading, short for its square.
-    private Dictionary<string, (string Long, string Short)> Figures(FamilyChild child)
+    // Egp is set where that number is money, to show it in the parent's own currency.
+    private Dictionary<string, (string Long, string Short, decimal Egp)> Figures(FamilyChild child)
     {
         var rate = StudentWorkText.Percent(Rate(child.Sessions));
         var due = child.Payments.DueNowEgp;
@@ -339,12 +340,12 @@
         var exercises = $"{child.Progress.Exercises.Count(x => x.Status == StudentExerciseStatus.Done)} / {child.Progress.Exercises.Count}";
         return new()
         {
-            ["attendance"] = (rate, rate),
-            ["payments"] = due > 0 ? ($"{Money(due)} due now", Money(due)) : ("No subscription overdue", "Paid up"),
-            ["reports"] = ($"{shared} from teachers", shared.ToString(CultureInfo.InvariantCulture)),
-            ["homework"] = (homework, homework),
-            ["quizzes"] = (quizzes, quizzes),
-            ["exercises"] = (exercises, exercises)
+            ["attendance"] = (rate, rate, 0),
+            ["payments"] = due > 0 ? ($"{Money(due)} due now", Money(due), due) : ("No subscription overdue", "Paid up", 0),
+            ["reports"] = ($"{shared} from teachers", shared.ToString(CultureInfo.InvariantCulture), 0),
+            ["homework"] = (homework, homework, 0),
+            ["quizzes"] = (quizzes, quizzes, 0),
+            ["exercises"] = (exercises, exercises, 0)
         };
     }
 
@@ -367,7 +368,7 @@
     {
         if (notice is not null)
         {
-            <p class="alert alert-success mb-0" role="status">@notice</p>
+            <p class="alert alert-success mb-0" role="status">@notice<LocalPrice Egp="noticeEgp" /></p>
         }
         if (payError is not null)
         {
@@ -416,6 +417,10 @@
                 <div class="entry">
                     <div><b>@q.Title</b><small>@q.GroupName · Closes @StudentWorkText.Date(q.AvailableUntilUtc)</small></div>
                     <span>@(q.CanRetake ? "Retake available" : StudentWorkText.QuizLabel(q.Status))@(q.IsLocked ? " · Locked" : "")</span>
+                    @if (q.Flagged)
+                    {
+                        <PortalStatusBadge Text="Flagged" Tone="danger" />
+                    }
                 </div>
             }
             @if (limit != int.MaxValue) { <a class="see-more" href="/parent/quizzes">See more</a> }
@@ -523,6 +528,7 @@
     // The payment waiting for "Confirm": nothing is charged on the first click.
     private string? confirming;
     private string? notice, payError;
+    private decimal noticeEgp;
     private bool paying;
 
     private static string Money(decimal amount) => amount.ToString("#,0.##", CultureInfo.InvariantCulture) + " EGP";
@@ -550,6 +556,7 @@
         {
             var paid = await charge();
             notice = $"{Money(paid.AmountEgp)} paid for {what}.";
+            noticeEgp = paid.AmountEgp;
         }
         catch (ParentOperationException exception) { payError = exception.Message; }
         // The charge may have gone through, so send the parent to the history first.
@@ -562,13 +569,13 @@
         @<div class="pay">
             @if (confirming == key)
             {
-                <small>Pay @Money(amount) @covers?</small>
+                <small>Pay @Money(amount) @covers?<LocalPrice Egp="amount" /></small>
                 <button type="button" class="btn btn-primary" disabled="@paying" @onclick="confirm">@(paying ? "Paying…" : "Confirm")</button>
                 <button type="button" class="btn btn-outline-secondary" disabled="@paying" @onclick="() => confirming = null">Cancel</button>
             }
             else
             {
-                <button type="button" class="btn btn-primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)</button>
+                <button type="button" class="btn btn-primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)<LocalPrice Egp="amount" /></button>
             }
         </div>;
 
@@ -582,7 +589,7 @@
             }
             else if (!s.IsLapsed && !BillingCycle.IsForever(s.PaidUntilUtc))
             {
-                <span>@Money(s.AmountEgp) next time</span>
+                <span><LocalPrice Egp="s.AmountEgp">@Money(s.AmountEgp)</LocalPrice> next time</span>
             }
         </div>;
 
@@ -596,15 +603,15 @@
             }
             else
             {
-                <span>@Money(l.PriceEgp)<small>Renew the group first</small></span>
+                <span><LocalPrice Egp="l.PriceEgp">@Money(l.PriceEgp)</LocalPrice><small>Renew the group first</small></span>
             }
         </div>;
 
     private RenderFragment PaymentsView(FamilyChild child) =>
         @<div class="grid">
             <section class="cb-panel wide totals">
-                <div><strong>@Money(child.Payments.TotalPaidEgp)</strong>Paid so far</div>
-                <div><strong>@Money(child.Payments.DueNowEgp)</strong>Subscriptions due now</div>
+                <div><strong><LocalPrice Egp="child.Payments.TotalPaidEgp">@Money(child.Payments.TotalPaidEgp)</LocalPrice></strong>Paid so far</div>
+                <div><strong><LocalPrice Egp="child.Payments.DueNowEgp">@Money(child.Payments.DueNowEgp)</LocalPrice></strong>Subscriptions due now</div>
                 <div><strong>@child.Payments.Lessons.Count</strong>Paid lessons not bought</div>
             </section>
             <section class="cb-panel">
@@ -632,7 +639,7 @@
                 {
                     <div class="entry">
                         <div><b>@p.GroupName · @p.Kind</b><small>@Day(p.DateUtc) · Paid by @p.PaidBy@(p.Reference is null ? "" : $" · Ref {p.Reference}")</small></div>
-                        <span class="@(p.Status == "Failed" ? "failed" : "")">@Money(p.AmountEgp)<small>@p.Status</small></span>
+                        <span class="@(p.Status == "Failed" ? "failed" : "")"><LocalPrice Egp="p.AmountEgp">@Money(p.AmountEgp)</LocalPrice><small>@p.Status</small></span>
                     </div>
                 }
             </section>

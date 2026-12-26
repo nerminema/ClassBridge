@@ -15,7 +15,7 @@
 <div class="cb-home">
     @if (AssessmentsOnly)
     {
-        <PortalPageHeader Title="Assessments" Section="Teaching" Description="Assignments, quizzes and grading" Actions="NewWork" />
+        <PortalPageHeader Title="Assessments" Section="Teaching" Description="Homework, quizzes and grading" Actions="NewWork" />
     }
     else
     {
@@ -70,7 +70,7 @@
                 }
             </div>
             <a class="cb-tcard" href="/students"><small><PortalIcon Name="students" />Students</small><span class="big"><PopNum Value="@Count(data?.Students)" /></span></a>
-            <a class="cb-tcard" href="/assignments"><small><PortalIcon Name="homework" />Assignments</small><span class="big"><PopNum Value="@Count(data?.AssignmentCount)" /></span></a>
+            <a class="cb-tcard" href="/assignments"><small><PortalIcon Name="homework" />Homework</small><span class="big"><PopNum Value="@Count(data?.AssignmentCount)" /></span></a>
             <a class="cb-tcard" href="/quizzes"><small><PortalIcon Name="quiz" />Quizzes</small><span class="big"><PopNum Value="@Count(data?.QuizCount)" /></span></a>
             <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />Attendance</small><span class="big"><PopNum Value="@Percent(data?.AttendancePercent)" /></span></a>
             <a class="cb-tcard" href="/teacher/gradebook"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@Percent(data?.GradePercent)" /></span></a>
@@ -86,8 +86,8 @@
     {
         <div class="cb-cols is-even">
             <section class="cb-panel">
-                <div class="cb-panel-title"><h2>Assignments</h2><a href="/assignments">View all</a></div>
-                @if (data?.AssignmentCount == 0) { <p class="cb-empty-line">No assignments yet. <a href="/assignments/new">Create your first assignment</a></p> }
+                <div class="cb-panel-title"><h2>Homework</h2><a href="/assignments">View all</a></div>
+                @if (data?.AssignmentCount == 0) { <p class="cb-empty-line">No homework yet. <a href="/assignments/new">Create your first homework</a></p> }
                 else if (data is null && loading) { <p class="cb-empty-line" role="status">Loading…</p> }
                 @foreach (var a in data?.Assignments ?? [])
                 {
@@ -137,7 +137,7 @@
 
 @code {
     private static readonly RenderFragment NewWork =
-        @<text><a class="btn btn-outline-secondary" href="/quizzes/new">New quiz</a><a class="btn btn-primary" href="/assignments/new">New assignment</a></text>;
+        @<text><a class="btn btn-outline-secondary" href="/quizzes/new">New quiz</a><a class="btn btn-primary" href="/assignments/new">New homework</a></text>;
 
     private static readonly RenderFragment HomeActions =
         @<text><a class="btn btn-outline-secondary" href="/training"><PortalIcon Name="materials" Size="18" /> Training</a>@NewWork</text>;

@@ -198,8 +198,8 @@ public sealed partial class AssistantTools(
                 var found = await assignments.GetAssignmentsAsync(Str(args, "search"), 1, Int(args, "group_id"));
                 var active = await ActiveGroupIdsAsync();
                 found.Items.RemoveAll(a => a.GroupId is { } g && !active.Contains(g));
-                return Result(ctx, found, "Checked assignments", null,
-                    found.Items.Take(MaxItems).Select(a => Item("Assignments", WithGroup(a.Title, a.GroupName), $"/assignments/{a.Id}")));
+                return Result(ctx, found, "Checked homework", null,
+                    found.Items.Take(MaxItems).Select(a => Item("Homework", WithGroup(a.Title, a.GroupName), $"/assignments/{a.Id}")));
             }
             case "get_assignment_submissions":
             {

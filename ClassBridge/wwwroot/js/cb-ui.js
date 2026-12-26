@@ -284,7 +284,7 @@
       group: { en: 'Groups', ar: 'المجموعات', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
       lesson: { en: 'Lessons', ar: 'الدروس', icon: 'M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z' }
     };
-    const ROLES = { Student: 'طالب', Parent: 'ولي أمر', Assistant: 'مساعد' };
+    const ROLES = { Student: 'طالب', Parent: 'ولي أمر', Teacher: 'معلم', Assistant: 'مساعد' };
     const make = (tag, text, cls) => {
       const el = document.createElement(tag);
       el.setAttribute('data-no-tr', '');
@@ -627,10 +627,14 @@
 
   /* ------------------------------------------------------------- dialogs */
   function confirmDialog(message, okText) {
+    // One question at a time: the browser's back button can raise a second one
+    // over the first, which then answers "no".
+    document.querySelectorAll('dialog[data-confirm]').forEach(open => open.close(''));
     return new Promise(resolve => {
       const d = document.createElement('dialog');
       d.className = 'cb-dialog';
       d.setAttribute('data-no-tr', '');
+      d.setAttribute('data-confirm', '');
       const p = document.createElement('p');
       p.id = 'cb-dialog-text';
       p.textContent = isArabic() ? arabic(message) : message;

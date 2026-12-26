@@ -33,6 +33,11 @@ public class ClassSession
 
     public SessionStatus Status { get; set; } = SessionStatus.Scheduled;
 
+    // Set on the sessions ClassBridge makes to hold a lesson's QR attendance
+    // when the lesson is linked to no class of its own. They are attendance
+    // only: not in the schedule and not announced.
+    public int? AttendanceForLessonId { get; set; }
+
     public string? CancellationReason { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

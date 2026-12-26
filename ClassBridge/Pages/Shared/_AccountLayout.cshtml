@@ -4,6 +4,7 @@
 @using ClassBridge.Client.Components.Portal
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @inject ClassBridge.Services.NotificationService Notifications
+@inject Microsoft.EntityFrameworkCore.IDbContextFactory<ClassBridge.Data.ApplicationDbContext> Contexts
 @{
 // The server project has its own PortalIcon under the same name; either one draws these.
 #pragma warning disable CS0436
@@ -55,7 +56,14 @@
     @if (spot != null)
     {
         @* The same header as the app's own pages (MainLayout.razor), drawn on the server. *@
-        var mine = PortalNavigation.ForUser(User).ToList();
+        // An organization's teacher has payslips where others have earnings.
+        var organization = ClassBridge.Client.Contracts.OrganizationContext.None;
+        if (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } userId)
+        {
+            await using var database = await Contexts.CreateDbContextAsync();
+            organization = await ClassBridge.Services.ServerOrganizationContextGateway.ReadAsync(database, userId);
+        }
+        var mine = PortalNavigation.ForUser(User, organization).ToList();
         var chat = mine.Where(i => i.Menu == PortalNavigation.ChatMenu).ToList();
         var name = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Account";
         var unread = 0;
@@ -119,7 +127,7 @@
                     </details>
                 </div>
             </div>
-            <component type="typeof(NavMenu)" render-mode="Static" param-User="User" />
+            <component type="typeof(NavMenu)" render-mode="Static" param-User="User" param-Items="mine" />
         </header>
         <div class="cb-content report-content">
         <button type="button" class="cb-back" data-cb-back data-home="/teacher/dashboard" aria-label="Go back" title="Go back">

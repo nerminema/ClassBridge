@@ -169,6 +169,10 @@ else
                         <td>@item.StudentName</td>
                         <td>
                             <span class="badge @BadgeClass(item.Status)">@item.Status</span>
+                            @if (item.Method != AttendanceMethod.Staff)
+                            {
+                                <span class="badge bg-info-subtle text-info-emphasis">@(item.Method == AttendanceMethod.VideoQr ? "Watched video" : "Scanned")</span>
+                            }
                             @if (item.WasCorrected)
                             {
                                 <span class="badge bg-light text-dark border">Corrected</span>

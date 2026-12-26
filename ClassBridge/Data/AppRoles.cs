@@ -18,6 +18,15 @@ public static class AppRoles
     // payments. Only admins create these accounts.
     public const string Referrer = "Referrer";
 
+    // A centre's owner, and the staff the owner lets manage it. Its
+    // teachers and assistants keep the Teacher and Assistant roles.
+    public const string Organization = "Organization";
+
+    public const string OrganizationManager = "OrganizationManager";
+
+    // For [Authorize(Roles = ...)] on organization pages.
+    public const string OrganizationStaff = Organization + "," + OrganizationManager;
+
     public static readonly string[] All =
     [
         Teacher,
@@ -25,7 +34,9 @@ public static class AppRoles
         Student,
         Parent,
         Admin,
-        Referrer
+        Referrer,
+        Organization,
+        OrganizationManager
     ];
 
     // The account types a person has inside a workspace (not Admin).

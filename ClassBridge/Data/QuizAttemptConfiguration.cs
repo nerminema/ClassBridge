@@ -50,6 +50,33 @@ public sealed class QuizAttemptConfiguration
     }
 }
 
+public sealed class QuizRecordingConfiguration
+    : IEntityTypeConfiguration<QuizRecording>
+{
+    public void Configure(EntityTypeBuilder<QuizRecording> entity)
+    {
+        entity.ToTable("QuizRecordings");
+
+        entity.HasKey(recording => recording.Id);
+
+        entity.Property(recording => recording.ContentType)
+            .HasMaxLength(100)
+            .IsRequired();
+
+        entity.HasIndex(recording => new
+        {
+            recording.AttemptId,
+            recording.Key
+        })
+        .IsUnique();
+
+        entity.HasOne(recording => recording.Attempt)
+            .WithMany()
+            .HasForeignKey(recording => recording.AttemptId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class QuizAttemptAnswerConfiguration
     : IEntityTypeConfiguration<QuizAttemptAnswer>
 {

@@ -34,6 +34,9 @@ public class Quiz
     // Who marks written answers and when results are published.
     public ClassBridge.Client.Contracts.QuizMarking Marking { get; set; }
 
+    // "Open camera": students are recorded while they take it.
+    public bool CameraRequired { get; set; }
+
     public bool IsArchived { get; set; }
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

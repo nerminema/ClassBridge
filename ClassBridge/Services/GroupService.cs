@@ -32,6 +32,7 @@ public sealed class GroupService
 
         var rows = await context.GroupMembers
             .AsNoTracking()
+            .StillOpen()
             .Where(member =>
                 member.UserId == userId &&
                 member.Status == GroupMemberStatus.Active &&
@@ -133,6 +134,7 @@ public sealed class GroupService
         ClaimsPrincipal user,
         SaveGroupRequest request)
     {
+        // Bad input is refused before anything is read.
         var input = Normalize(request);
         var userId = GetUserId(user);
 
@@ -140,14 +142,37 @@ public sealed class GroupService
             await _contextFactory.CreateDbContextAsync();
 
         var workspaceId = await GetTeacherWorkspaceIdAsync(context, user);
+        var groupId = await AddGroupAsync(context, user, workspaceId, userId, input);
 
+        return await GetGroupAsync(user, groupId)
+            ?? throw new InvalidOperationException(
+                "The group could not be loaded after saving.");
+    }
+
+    // A group an organization makes for one of its teachers. The caller has
+    // checked that the actor may do this in that workspace.
+    public async Task<int> CreateForTeacherAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal actor,
+        int workspaceId,
+        string teacherUserId,
+        SaveGroupRequest request) =>
+        await AddGroupAsync(context, actor, workspaceId, teacherUserId, Normalize(request));
+
+    private async Task<int> AddGroupAsync(
+        ApplicationDbContext context,
+        ClaimsPrincipal actor,
+        int workspaceId,
+        string teacherUserId,
+        SaveGroupRequest input)
+    {
         var (subjectName, termName) = await CheckCatalogAsync(
             context, workspaceId, input, current: null);
 
         var group = new Group
         {
             WorkspaceId = workspaceId,
-            OwnerUserId = userId,
+            OwnerUserId = teacherUserId,
             Name = input.Name,
             Description = input.Description,
             SubjectId = input.SubjectId,
@@ -164,7 +189,7 @@ public sealed class GroupService
 
         group.Members.Add(new GroupMember
         {
-            UserId = userId,
+            UserId = teacherUserId,
             Role = GroupRole.Teacher,
             Status = GroupMemberStatus.Active
         });
@@ -176,7 +201,7 @@ public sealed class GroupService
         await using var transaction = await context.Database.BeginTransactionAsync();
         await context.SaveChangesAsync();
 
-        WorkspaceAudit.Add(context, workspaceId, user, "group.create", "Group",
+        WorkspaceAudit.Add(context, workspaceId, actor, "group.create", "Group",
             Id(group.Id), group.Name,
             Join(BillingCycle.PriceText(group.BillingInterval, group.JoinFeeEgp),
                 subjectName is null ? null : "subject " + subjectName,
@@ -184,16 +209,14 @@ public sealed class GroupService
 
         if (input.AssistantUserIds is { } assistants)
         {
-            await SyncAssistantsAsync(context, user, group, assistants, DateTime.UtcNow);
+            await SyncAssistantsAsync(context, actor, group, assistants, DateTime.UtcNow);
         }
 
         await context.SaveChangesAsync();
         await AddWorkspaceAssistantsAsync(context, workspaceId, group.Id);
         await transaction.CommitAsync();
 
-        return await GetGroupAsync(user, group.Id)
-            ?? throw new InvalidOperationException(
-                "The group could not be loaded after saving.");
+        return group.Id;
     }
 
     // Assistants given the whole workspace join each new group as well.
@@ -211,9 +234,20 @@ public sealed class GroupService
             .Select(account => account.Id)
             .ToListAsync();
 
-        if (missing.Count == 0) return;
+        // One who has since moved to another teacher is left out, not refused.
+        var allowed = new List<string>();
 
-        context.GroupMembers.AddRange(missing.Select(id => new GroupMember
+        foreach (var id in missing)
+        {
+            if (await OrganizationAccess.AssistantProblemAsync(context, workspaceId, id) is null)
+            {
+                allowed.Add(id);
+            }
+        }
+
+        if (allowed.Count == 0) return;
+
+        context.GroupMembers.AddRange(allowed.Select(id => new GroupMember
         {
             GroupId = groupId,
             UserId = id,
@@ -344,7 +378,8 @@ public sealed class GroupService
             return null;
         }
 
-        if (group.OwnerUserId != userId)
+        if (group.OwnerUserId != userId ||
+            await OrganizationAccess.IsClosedAsync(context, group.WorkspaceId))
         {
             throw new UnauthorizedAccessException();
         }
@@ -359,8 +394,11 @@ public sealed class GroupService
         if (group.Name != input.Name)
             changes.Add($"name \"{group.Name}\" → \"{input.Name}\"");
         if (group.BillingInterval != input.BillingInterval || group.JoinFeeEgp != input.JoinFeeEgp)
-            changes.Add($"plan {BillingCycle.PriceText(group.BillingInterval, group.JoinFeeEgp)} → " +
-                        BillingCycle.PriceText(input.BillingInterval, input.JoinFeeEgp));
+        {
+            changes.Add(PlanChange(group.BillingInterval, group.JoinFeeEgp,
+                input.BillingInterval, input.JoinFeeEgp));
+            await CloseRequestsAsync(context, group.Id, PriceRequestStatus.Superseded, now);
+        }
         if (group.RenewalDay != input.RenewalDay && BillingCycle.IsRecurring(input.BillingInterval))
             changes.Add($"renewal day {group.RenewalDay} → {input.RenewalDay}");
         if (group.SubjectId != input.SubjectId)
@@ -444,23 +482,103 @@ public sealed class GroupService
             return null;
         }
 
-        if (group.OwnerUserId != userId)
+        if (group.OwnerUserId != userId ||
+            await OrganizationAccess.IsClosedAsync(context, group.WorkspaceId))
         {
             throw new UnauthorizedAccessException();
         }
 
+        await ArchiveAsync(context, user, group, archived);
+        await context.SaveChangesAsync();
+
+        return await GetGroupAsync(user, groupId);
+    }
+
+    // Shared with an organization closing a teacher's group. The caller has
+    // checked the actor's right and saves.
+    public static async Task ArchiveAsync(
+        ApplicationDbContext context, ClaimsPrincipal actor, Group group, bool archived)
+    {
         if (group.IsArchived != archived)
         {
-            WorkspaceAudit.Add(context, group.WorkspaceId, user,
+            WorkspaceAudit.Add(context, group.WorkspaceId, actor,
                 archived ? "group.archive" : "group.restore", "Group", Id(group.Id), group.Name);
+        }
+
+        if (group.IsArchived && !archived)
+        {
+            await DropAssistantsNowElsewhereAsync(context, actor, group);
+        }
+
+        if (archived)
+        {
+            await CloseRequestsAsync(context, group.Id, PriceRequestStatus.Cancelled, DateTime.UtcNow);
         }
 
         group.IsArchived = archived;
         group.UpdatedAtUtc = DateTime.UtcNow;
+    }
 
-        await context.SaveChangesAsync();
+    // Changes only what a group costs, with the same audit line as the
+    // settings form. Used when a teacher accepts their organization's
+    // request. The caller has checked the actor's right and saves.
+    public static void ApplyFee(
+        ApplicationDbContext context, ClaimsPrincipal actor, Group group, decimal fee)
+    {
+        if (group.JoinFeeEgp == fee) return;
 
-        return await GetGroupAsync(user, groupId);
+        WorkspaceAudit.Add(context, group.WorkspaceId, actor, "group.update", "Group",
+            Id(group.Id), group.Name,
+            PlanChange(group.BillingInterval, group.JoinFeeEgp, group.BillingInterval, fee));
+        group.JoinFeeEgp = fee;
+        group.UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    private static string PlanChange(
+        BillingInterval oldPlan, decimal oldFee, BillingInterval plan, decimal fee) =>
+        $"plan {BillingCycle.PriceText(oldPlan, oldFee)} → {BillingCycle.PriceText(plan, fee)}";
+
+    // An organization's open request ends when the group it is about, or
+    // its price, changes some other way.
+    internal static async Task CloseRequestsAsync(
+        ApplicationDbContext context, int groupId, PriceRequestStatus status, DateTime now)
+    {
+        var open = await context.GroupPriceRequests
+            .Where(request => request.GroupId == groupId &&
+                              request.Status == PriceRequestStatus.Pending)
+            .ToListAsync();
+
+        foreach (var request in open)
+        {
+            request.Status = status;
+            request.AnsweredAtUtc = now;
+        }
+    }
+
+    // While a group was archived, its assistants may have moved to another
+    // teacher of the organization; they don't come back with it.
+    private static async Task DropAssistantsNowElsewhereAsync(
+        ApplicationDbContext context, ClaimsPrincipal user, Group group)
+    {
+        var rows = await context.GroupMembers
+            .Where(member => member.GroupId == group.Id &&
+                             member.Role == GroupRole.Assistant &&
+                             member.Status == GroupMemberStatus.Active)
+            .ToListAsync();
+
+        foreach (var row in rows)
+        {
+            if (await OrganizationAccess.AssistantProblemAsync(context, group.WorkspaceId, row.UserId) is null)
+            {
+                continue;
+            }
+
+            row.Status = GroupMemberStatus.Removed;
+            row.LeftAtUtc = DateTime.UtcNow;
+
+            WorkspaceAudit.Add(context, group.WorkspaceId, user, "staff.unassign", "Member",
+                row.UserId, await NameOfAsync(context, row.UserId), group.Name);
+        }
     }
 
     // Group settings → "Copy materials to a new group" (the owner only): for the
@@ -493,7 +611,8 @@ public sealed class GroupService
             return null;
         }
 
-        if (source.OwnerUserId != userId)
+        if (source.OwnerUserId != userId ||
+            await OrganizationAccess.IsClosedAsync(context, source.WorkspaceId))
         {
             throw new UnauthorizedAccessException();
         }
@@ -529,6 +648,7 @@ public sealed class GroupService
                         material.ContentType,
                         material.SizeBytes,
                         material.StoredFileName,
+                        material.DurationSeconds,
                         material.IsPublished,
                         material.PublishedAtUtc
                     })
@@ -585,6 +705,7 @@ public sealed class GroupService
                     ContentType = material.ContentType,
                     SizeBytes = material.SizeBytes,
                     StoredFileName = material.StoredFileName,
+                    DurationSeconds = material.DurationSeconds,
                     IsPublished = material.IsPublished,
                     // Kept as it was, so the copy is not announced as new.
                     PublishedAtUtc = material.IsPublished ? material.PublishedAtUtc ?? now : null,
@@ -1067,6 +1188,7 @@ public sealed class GroupService
             .FirstOrDefaultAsync(group =>
                 group.Id == groupId &&
                 !group.IsArchived &&
+                (group.Workspace.OrganizationId == null || group.Workspace.IsActive) &&
                 group.Members.Any(member =>
                     member.UserId == userId &&
                     member.Status == GroupMemberStatus.Active &&
@@ -1092,7 +1214,8 @@ public sealed class GroupService
             .Select(group => new { group.IsArchived, group.WorkspaceId, group.Name })
             .FirstOrDefaultAsync();
 
-        if (groupInfo is null || groupInfo.IsArchived)
+        if (groupInfo is null || groupInfo.IsArchived ||
+            await OrganizationAccess.IsClosedAsync(context, groupInfo.WorkspaceId))
         {
             return false;
         }
@@ -1126,6 +1249,12 @@ public sealed class GroupService
                     target.Status != GroupMemberStatus.Active)
                 {
                     return false;
+                }
+
+                if (action == GroupMemberAction.MakeAssistant)
+                {
+                    await OrganizationAccess.EnsureAssistantAllowedAsync(
+                        context, groupInfo.WorkspaceId, targetUserId);
                 }
 
                 target.Role = action == GroupMemberAction.MakeAssistant
@@ -1228,6 +1357,8 @@ public sealed class GroupService
             .Select(group => new
             {
                 group.WorkspaceId,
+                group.Workspace.OrganizationId,
+                group.OwnerUserId,
                 Suspended = group.SuspendedAtUtc != null,
                 group.BillingInterval,
                 group.JoinFeeEgp
@@ -1300,6 +1431,7 @@ public sealed class GroupService
             .Where(session =>
                 session.GroupId == groupId &&
                 session.WorkspaceId == workspaceId &&
+                session.AttendanceForLessonId == null &&
                 session.EndsAtUtc >= from &&
                 (isStaff || session.Status == SessionStatus.Scheduled))
             .OrderBy(session => session.StartsAtUtc)
@@ -1365,12 +1497,42 @@ public sealed class GroupService
             .Select(item => new ClassroomAnnouncement
             {
                 Id = item.Id,
+                Key = "a-" + item.Id,
                 Title = item.Title,
                 Body = item.Body,
                 IsForThisGroup = item.GroupId == groupId,
                 PublishedAtUtc = item.PublishedAtUtc
             })
             .ToListAsync();
+
+        // An organization's teacher's group also shows the organization's
+        // announcements that reach it and this viewer.
+        if (groupInfo.OrganizationId is { } organizationId)
+        {
+            var readable = await OrganizationAnnouncementService.CanReadQueryAsync(context, userId);
+            var notices = await readable
+                .Where(item => item.OrganizationId == organizationId &&
+                               (item.TargetGroupId == null || item.TargetGroupId == groupId) &&
+                               (item.TargetTeacherUserId == null || item.TargetTeacherUserId == groupInfo.OwnerUserId))
+                .OrderByDescending(item => item.PublishedAtUtc)
+                .Take(10)
+                .Select(item => new ClassroomAnnouncement
+                {
+                    Id = item.Id,
+                    Key = "o-" + item.Id,
+                    Title = item.Title,
+                    Body = item.Body,
+                    Organization = item.Organization.Name,
+                    IsForThisGroup = item.TargetGroupId == groupId,
+                    PublishedAtUtc = item.PublishedAtUtc
+                })
+                .ToListAsync();
+
+            announcements = announcements.Concat(notices)
+                .OrderByDescending(item => item.PublishedAtUtc)
+                .Take(10)
+                .ToList();
+        }
 
         return new ClassroomResponse
         {
@@ -1391,6 +1553,7 @@ public sealed class GroupService
     {
         return await context.GroupMembers
             .AsNoTracking()
+            .StillOpen()
             .Where(member =>
                 member.GroupId == groupId &&
                 member.UserId == userId &&
@@ -1453,9 +1616,15 @@ public sealed class GroupService
             .Select(account => account.Id)
             .FirstOrDefaultAsync();
 
-        return assistantId
-            ?? throw new ValidationException(
+        if (assistantId is null)
+        {
+            throw new ValidationException(
                 "No account with the Assistant role was found for that email.");
+        }
+
+        await OrganizationAccess.EnsureAssistantAllowedAsync(context, workspaceId, assistantId);
+
+        return assistantId;
     }
 
     private static SaveGroupRequest Normalize(SaveGroupRequest request)
@@ -1506,7 +1675,7 @@ public sealed class GroupService
     // The subject and term must be the workspace's own. An archived one
     // may stay on a group that already has it, but cannot be newly picked.
     // Returns their names for the audit log.
-    private static async Task<(string? Subject, string? Term)> CheckCatalogAsync(
+    public static async Task<(string? Subject, string? Term)> CheckCatalogAsync(
         ApplicationDbContext context,
         int workspaceId,
         SaveGroupRequest input,
@@ -1602,6 +1771,11 @@ public sealed class GroupService
         {
             throw new ValidationException(
                 "One of the chosen assistants no longer has the Assistant role. Reload the page.");
+        }
+
+        foreach (var account in accounts)
+        {
+            await OrganizationAccess.EnsureAssistantAllowedAsync(context, group.WorkspaceId, account.Id);
         }
 
         foreach (var account in accounts)

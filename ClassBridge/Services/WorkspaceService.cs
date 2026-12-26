@@ -276,7 +276,7 @@ public sealed partial class WorkspaceService(
             })
             .ToListAsync();
 
-        return rows
+        var staff = rows
             .GroupBy(r => r.UserId)
             .Select(g => new StaffMemberItem
             {
@@ -290,8 +290,43 @@ public sealed partial class WorkspaceService(
                         JoinedAtUtc = DateTime.SpecifyKind(r.JoinedAtUtc, DateTimeKind.Utc)
                     }).ToList()
             })
-            .OrderBy(s => s.Name)
             .ToList();
+
+        await AddFreeOrganizationAssistantsAsync(db, workspaceId, staff);
+
+        return staff.OrderBy(s => s.Name).ToList();
+    }
+
+    // An organization's teacher may also give a group to any of its
+    // assistants who isn't helping another teacher.
+    private static async Task AddFreeOrganizationAssistantsAsync(
+        ApplicationDbContext db, int workspaceId, List<StaffMemberItem> staff)
+    {
+        var organizationId = await db.Workspaces
+            .Where(w => w.Id == workspaceId)
+            .Select(w => w.OrganizationId)
+            .FirstOrDefaultAsync();
+
+        if (organizationId is null) return;
+
+        var listed = staff.Select(s => s.UserId).ToList();
+        var free = await db.OrganizationMembers.AsNoTracking()
+            .Where(m => m.OrganizationId == organizationId &&
+                        m.Kind == OrganizationMemberKind.Assistant && m.IsActive &&
+                        !listed.Contains(m.UserId) &&
+                        !db.GroupMembers.Any(g => g.UserId == m.UserId && g.Role == GroupRole.Assistant &&
+                                                  g.Status == GroupMemberStatus.Active && !g.Group.IsArchived &&
+                                                  g.Group.WorkspaceId != workspaceId))
+            .Select(m => new { m.UserId, m.User.FullName, m.User.Email })
+            .ToListAsync();
+
+        staff.AddRange(free.Select(m => new StaffMemberItem
+        {
+            UserId = m.UserId,
+            Name = string.IsNullOrWhiteSpace(m.FullName) ? m.Email ?? "Assistant" : m.FullName,
+            Email = m.Email,
+            Groups = []
+        }));
     }
 
     public async Task AssignStaffAsync(ClaimsPrincipal user, AssignStaffRequest request)
@@ -354,7 +389,8 @@ public sealed partial class WorkspaceService(
         {
             Subjects = await GetSubjectsAsync(user, includeArchived: true),
             Terms = await GetTermsAsync(user, includeArchived: true),
-            Assistants = await LoadStaffAsync(db, workspaceId)
+            Assistants = await LoadStaffAsync(db, workspaceId),
+            FromOrganization = await db.Workspaces.AnyAsync(w => w.Id == workspaceId && w.OrganizationId != null)
         };
     }
 

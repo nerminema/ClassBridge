@@ -93,6 +93,17 @@ public sealed class ServerStudentWorkGateway : IStudentWorkGateway
             ?? throw new KeyNotFoundException("Attempt not found.");
     }
 
+    public async Task<QuizAwayState> ReportAwayAsync(
+        int attemptId,
+        QuizAwayReport report)
+    {
+        return await _work.ReportAwayAsync(
+                await GetUserAsync(),
+                attemptId,
+                report)
+            ?? throw new KeyNotFoundException("Attempt not found.");
+    }
+
     private async Task<ClaimsPrincipal> GetUserAsync()
     {
         var state =

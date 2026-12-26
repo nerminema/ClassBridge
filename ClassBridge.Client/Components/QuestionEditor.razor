@@ -229,12 +229,13 @@
                 <label for="model-@_id" class="form-label">
                     Model answer (optional, visible to you only)
                 </label>
-                <InputTextArea id="@($"model-{_id}")"
-                               class="form-control"
-                               rows="3"
-                               maxlength="4000"
-                               dir="auto"
-                               @bind-Value="_form.ModelAnswer" />
+                <textarea id="model-@_id"
+                          class="form-control"
+                          rows="3"
+                          maxlength="4000"
+                          dir="auto"
+                          @bind="_form.ModelAnswer"
+                          @bind:event="oninput"></textarea>
                 <ValidationMessage For="() => _form.ModelAnswer" />
             </div>
 
@@ -246,38 +247,11 @@
                     Optional. Each one found in the answer earns an equal share of
                     the points: with 2 includes on a 2 point question, each is
                     worth 1 point. Small spelling mistakes are accepted, and a
-                    longer sentence only has to be close. Put a word in quotes,
-                    like "alkane", when it must be spelled exactly. Without
-                    includes, you mark the answer yourself.
+                    longer sentence only has to be close, unless you turn on
+                    Exact. Without includes, you mark the answer yourself.
                 </p>
 
-                @for (var i = 0; i < _terms.Count; i++)
-                {
-                    var term = _terms[i];
-                    var index = i;
-
-                    <div class="input-group mb-2" @key="term">
-                        <span class="input-group-text">@(index + 1)</span>
-                        <input class="form-control"
-                               placeholder="Word or sentence"
-                               aria-label="Word or sentence"
-                               maxlength="1000"
-                               dir="auto"
-                               @bind="term.Text"
-                               @bind:event="oninput" />
-                        <button type="button"
-                                class="btn btn-outline-danger"
-                                @onclick="() => _terms.Remove(term)">
-                            Remove
-                        </button>
-                    </div>
-                }
-
-                <button type="button"
-                        class="btn btn-sm btn-outline-secondary"
-                        @onclick="() => _terms.Add(new Term())">
-                    Add an include
-                </button>
+                <IncludePicker Answer="@_form.ModelAnswer" @bind-Terms="_terms" />
             </fieldset>
             break;
     }
@@ -316,16 +290,11 @@
     [Parameter]
     public EventCallback OnCancel { get; set; }
 
-    private sealed class Term
-    {
-        public string Text { get; set; } = string.Empty;
-    }
-
     // Two editors can be open at once, so their field ids differ.
     private readonly string _id = Guid.NewGuid().ToString("N")[..6];
 
     private SaveQuestionRequest _form = new();
-    private List<Term> _terms = [];
+    private List<string> _terms = [];
 
     // Fill in the blank answers for which including the text is enough.
     private readonly HashSet<QuestionOptionDto> _includes = [];
@@ -361,7 +330,7 @@
 
         var (text, terms) = IncludeLines.Split(question.ModelAnswer);
 
-        _terms = terms.Select(term => new Term { Text = term }).ToList();
+        _terms = terms;
         _form = new SaveQuestionRequest
         {
             Type = question.Type,
@@ -398,7 +367,7 @@
         Text = _form.Text,
         Points = _form.Points,
         ModelAnswer = _form.Type == QuestionType.Written
-            ? IncludeLines.Join(_form.ModelAnswer, _terms.Select(term => term.Text))
+            ? IncludeLines.Join(_form.ModelAnswer, _terms)
             : null,
         Options = _form.Options
             .Select(option => new QuestionOptionDto

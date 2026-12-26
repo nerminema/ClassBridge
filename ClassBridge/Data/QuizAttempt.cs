@@ -44,7 +44,51 @@ public class QuizAttempt
 
     public DateTime? UpdatedAtUtc { get; set; }
 
+    // Times the student left the page while the attempt ran (another tab,
+    // app, window or page), and for how long in all.
+    public int LeaveCount { get; set; }
+
+    public int AwaySeconds { get; set; }
+
+    // Set while the student is still away; cleared on their return.
+    public DateTime? AwaySinceUtc { get; set; }
+
+    // The page's name for the last departure, so none is counted twice.
+    public long? LastLeaveKey { get; set; }
+
+    // Flagged for leaving the quiz more than once.
+    public DateTime? FlaggedAtUtc { get; set; }
+
+    // Copied from the quiz at the start: this attempt is taken on camera.
+    public bool CameraRequired { get; set; }
+
     public List<QuizAttemptAnswer> Answers { get; set; } = [];
+}
+
+// One run of the camera recorder during an attempt. A reload or a camera
+// that stopped starts another. The video itself is a file on the server's
+// disk (QuizRecordingFiles); this row is what is known about it.
+public class QuizRecording
+{
+    public int Id { get; set; }
+
+    public int AttemptId { get; set; }
+
+    public QuizAttempt Attempt { get; set; } = null!;
+
+    // The page's name for this run, so its pieces join one file.
+    public long Key { get; set; }
+
+    // "video/webm" or "video/mp4".
+    public string ContentType { get; set; } = string.Empty;
+
+    public long Bytes { get; set; }
+
+    public int DurationMs { get; set; }
+
+    public DateTime StartedAtUtc { get; set; }
+
+    public DateTime UpdatedAtUtc { get; set; }
 }
 
 public class QuizAttemptAnswer

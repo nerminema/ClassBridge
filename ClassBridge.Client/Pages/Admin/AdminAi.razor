@@ -17,6 +17,7 @@
 
 @if (_data is not null)
 {
+    <div class="cb-cards">
     <PortalPanel Title="AI assistant"
                  Description="Off means under maintenance: teachers and students see its button in red and cannot use it. Admins still can.">
         @if (_data.AssistantEnabled)
@@ -93,6 +94,7 @@
             </div>
         </PortalPanel>
     }
+    </div>
 }
 
 @code {

@@ -53,7 +53,8 @@ public sealed class GroupJoinService
             .Select(account => account.FullName)
             .FirstOrDefaultAsync();
 
-        var state = GetState(user.IsInRole(AppRoles.Student), group, member, now);
+        var state = GetState(user.IsInRole(AppRoles.Student), group, member, now,
+            await IsOrganizationClosedAsync(context, group));
 
         // A renewal that is paid early starts where the paid period ends.
         var from = member is { Status: GroupMemberStatus.Active } &&
@@ -218,7 +219,8 @@ public sealed class GroupJoinService
             return false;
         }
 
-        if (group.OwnerUserId != userId)
+        if (group.OwnerUserId != userId ||
+            await OrganizationAccess.IsClosedAsync(context, group.WorkspaceId))
         {
             throw new UnauthorizedAccessException();
         }
@@ -253,10 +255,20 @@ public sealed class GroupJoinService
             return null;
         }
 
-        if (group.OwnerUserId != userId)
+        if (group.OwnerUserId != userId ||
+            await OrganizationAccess.IsClosedAsync(context, group.WorkspaceId))
         {
             throw new UnauthorizedAccessException();
         }
+
+        // An organization's teacher sees the group's money only when the
+        // organization allows it.
+        if (!await OrganizationAccess.MaySeeOwnEarningsAsync(context, userId!))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var organizationTeacher = await OrganizationAccess.MemberAsync(context, userId!) is not null;
 
         var now = DateTime.UtcNow;
 
@@ -276,6 +288,28 @@ public sealed class GroupJoinService
         }
 
         var unlocked = group.PayoutUnlockedAtUtc is not null;
+
+        if (organizationTeacher)
+        {
+            // Without what was paid while another teacher had the group.
+            var mine = await context.GroupPayments.AsNoTracking()
+                .Where(p => p.GroupId == groupId && p.Status == GroupPaymentStatus.Paid &&
+                            (p.TeacherUserId == null || p.TeacherUserId == userId))
+                .GroupBy(_ => 1)
+                .Select(g => new { Gross = g.Sum(p => p.AmountEgp), Fee = g.Sum(p => p.PlatformFeeEgp), Count = g.Count() })
+                .FirstOrDefaultAsync();
+
+            return new GroupEarnings
+            {
+                ForOrganization = true,
+                TotalCollectedEgp = mine?.Gross ?? 0m,
+                PlatformFeesEgp = mine?.Fee ?? 0m,
+                PaymentCount = mine?.Count ?? 0,
+                PayingStudents = paying,
+                MinStudentsForPayout = group.MinStudentsForPayout,
+                PayoutUnlocked = unlocked
+            };
+        }
 
         // Available = what ClassBridge still owes the teacher: collected,
         // minus the platform fee, minus what was already paid out.
@@ -309,7 +343,7 @@ public sealed class GroupJoinService
 
         var now = DateTime.UtcNow;
 
-        switch (GetState(isStudent, group, member, now))
+        switch (GetState(isStudent, group, member, now, await IsOrganizationClosedAsync(context, group)))
         {
             case GroupJoinState.NotAStudent:
                 throw new ValidationException(
@@ -462,6 +496,11 @@ public sealed class GroupJoinService
         {
             throw new ValidationException(
                 "This group is suspended and takes no payments right now.");
+        }
+
+        if (await IsOrganizationClosedAsync(context, group))
+        {
+            throw new ValidationException("This group is closed.");
         }
 
         if (GroupBilling.IsLapsed(member.Role, member.PaidUntilUtc, now))
@@ -730,7 +769,7 @@ public sealed class GroupJoinService
     }
 
     // Codes are unique inside a workspace. The teacher can edit this one.
-    private static async Task<string> NewStudentCodeAsync(
+    internal static async Task<string> NewStudentCodeAsync(
         ApplicationDbContext context,
         Group group)
     {
@@ -772,18 +811,24 @@ public sealed class GroupJoinService
             "Could not create a student code.");
     }
 
+    // A switched-off organization takes no new students or money.
+    private static Task<bool> IsOrganizationClosedAsync(ApplicationDbContext context, Group group) =>
+        context.Workspaces.AnyAsync(workspace =>
+            workspace.Id == group.WorkspaceId && workspace.OrganizationId != null && !workspace.IsActive);
+
     private static GroupJoinState GetState(
         bool isStudent,
         Group group,
         GroupMember? member,
-        DateTime now)
+        DateTime now,
+        bool organizationClosed)
     {
         if (!isStudent)
         {
             return GroupJoinState.NotAStudent;
         }
 
-        if (group.IsArchived || group.SuspendedAtUtc is not null)
+        if (group.IsArchived || group.SuspendedAtUtc is not null || organizationClosed)
         {
             return GroupJoinState.Closed;
         }

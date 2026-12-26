@@ -49,7 +49,11 @@ else
 
     <fieldset class="mb-3">
         <legend class="form-label fs-6 mb-1">Assistants</legend>
-        @if (_options.Assistants.Count == 0)
+        @if (_options.Assistants.Count == 0 && _options.FromOrganization)
+        {
+            <p class="form-text mt-0">Your organization has no free assistants yet.</p>
+        }
+        else if (_options.Assistants.Count == 0)
         {
             <p class="form-text mt-0">
                 No assistants on your staff yet. Add one by email on the <a href="/staff">Staff</a> page
@@ -73,7 +77,14 @@ else
                     </div>
                 }
             </div>
-            <div class="form-text">Assistants can add, remove and move students in this group. New assistants are added by email on the <a href="/staff">Staff</a> page.</div>
+            @if (_options.FromOrganization)
+            {
+                <div class="form-text">Assistants can add, remove and move students in this group.</div>
+            }
+            else
+            {
+                <div class="form-text">Assistants can add, remove and move students in this group. New assistants are added by email on the <a href="/staff">Staff</a> page.</div>
+            }
         }
     </fieldset>
 }

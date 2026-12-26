@@ -59,6 +59,19 @@ public sealed class QuizAttemptService
                 attempt.WorkspaceId == workspaceId)
             .ToListAsync();
 
+        // How much camera recording each attempt has.
+        var recorded = await context.QuizRecordings
+            .Where(recording =>
+                recording.Attempt.QuizId == quizId &&
+                recording.Attempt.WorkspaceId == workspaceId)
+            .GroupBy(recording => recording.AttemptId)
+            .Select(group => new
+            {
+                AttemptId = group.Key,
+                Milliseconds = group.Sum(recording => (long)recording.DurationMs)
+            })
+            .ToDictionaryAsync(item => item.AttemptId, item => item.Milliseconds);
+
         var byStudent = attempts
             .GroupBy(attempt => attempt.StudentId)
             .ToDictionary(
@@ -104,7 +117,13 @@ public sealed class QuizAttemptService
                         Percent = PercentOf(attempt),
                         Passed = attempt.Status == AttemptStatus.Graded
                             ? IsPassed(attempt)
-                            : null
+                            : null,
+                        LeaveCount = attempt.LeaveCount,
+                        AwaySeconds = attempt.AwaySeconds,
+                        Flagged = attempt.FlaggedAtUtc is not null,
+                        CameraRequired = attempt.CameraRequired,
+                        RecordedSeconds = QuizRecordingService.ToSeconds(
+                            recorded.GetValueOrDefault(attempt.Id))
                     })
                     .ToList()
             });

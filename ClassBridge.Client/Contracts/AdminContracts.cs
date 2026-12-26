@@ -137,6 +137,32 @@ public sealed class SetPayoutMinimumRequest
     public int MinStudents { get; set; } = GroupPricing.DefaultMinStudents;
 }
 
+// ------------------------------------------- organizations
+
+public sealed class AdminOrganizationItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Address { get; set; } = string.Empty;
+    public int PlacesCount { get; set; }
+    public List<string> Phones { get; set; } = [];
+    public string OwnerUserId { get; set; } = string.Empty;
+    public string OwnerName { get; set; } = string.Empty;
+    public string? OwnerEmail { get; set; }
+
+    // The owner's account is disabled: it has to be enabled first.
+    public bool OwnerIsDisabled { get; set; }
+
+    public int Teachers { get; set; }
+    public int Assistants { get; set; }
+    public int Managers { get; set; }
+    public int Groups { get; set; }
+    public int ActiveStudents { get; set; }
+    public decimal CollectedEgp { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+}
+
 // ------------------------------------------- group inspection (read only)
 
 // Everything inside one group, for quality control. Includes drafts and

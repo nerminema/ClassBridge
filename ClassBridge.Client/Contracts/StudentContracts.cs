@@ -51,12 +51,18 @@ public class StudentListItem
 
     // The login account, so the teacher can message the student.
     public string? UserId { get; set; }
+
+    // Flagged for leaving a quiz; the teacher removes it from the profile.
+    public bool Flagged { get; set; }
 }
 
 public sealed class StudentDetailsResponse : StudentListItem
 {
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
+
+    // The attempts behind the flag.
+    public List<StudentFlagItem> Flags { get; set; } = [];
 }
 
 public sealed class StudentListResponse

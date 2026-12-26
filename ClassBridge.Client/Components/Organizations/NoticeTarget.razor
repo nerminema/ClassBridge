@@ -1,0 +1,20 @@
+@using ClassBridge.Client.Contracts
+
+@* Who an organization announcement is addressed to. *@
+@if (Item.GroupName is not null)
+{
+    <span class="badge text-bg-light border"><span data-no-tr>@Item.GroupName</span></span>
+    <span class="text-muted small" data-no-tr>@Item.TeacherName</span>
+}
+else if (Item.TeacherName is not null)
+{
+    <span class="badge text-bg-light border"><span data-no-tr>@Item.TeacherName</span></span>
+}
+else
+{
+    <span class="badge text-bg-light border">Whole organization</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public OrganizationNotice Item { get; set; } = default!;
+}

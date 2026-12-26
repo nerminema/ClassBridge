@@ -16,6 +16,9 @@ public class AttendanceRecord
 
     public AttendanceStatus Status { get; set; }
 
+    // Staff, or the student's own QR scan or watched video.
+    public AttendanceMethod Method { get; set; }
+
     [MaxLength(AttendanceLimits.MaxNoteLength)]
     public string? Note { get; set; }
 

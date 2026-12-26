@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using ClassBridge.Client.Contracts;
 
 namespace ClassBridge.Client.Layout;
 
@@ -24,7 +25,8 @@ public static class PortalNavigation
     public const string ChatMenu = "Communication tools";
     public const string AccountMenu = "Settings";
 
-    private const string Everyone = "Teacher,Assistant,Student,Parent";
+    private const string Everyone = "Teacher,Assistant,Student,Parent,Organization,OrganizationManager";
+    private const string OrganizationStaff = "Organization,OrganizationManager";
     private const string Staff = "Teacher,Assistant";
     private const string Teacher = "Teacher";
     private const string Assistant = "Assistant";
@@ -40,6 +42,7 @@ public static class PortalNavigation
         new("Overview", "Overview", "dashboard", "/admin", Admin),
         new("Users", "Users", "students", "/admin/users", Admin),
         new("All groups", "All groups", "groups", "/admin/groups", Admin),
+        new("Organizations", "Organizations", "students", "/admin/organizations", Admin),
         new("Money", "Payments", "report", "/admin/payments", Admin),
         new("Money", "Payouts", "grades", "/admin/payouts", Admin),
         new("Money", "Payment settings", "settings", "/admin/providers", Admin),
@@ -48,6 +51,16 @@ public static class PortalNavigation
         new("Audit log", "Audit log", "approval", "/admin/audit", Admin),
 
         new("Dashboard", "Dashboard", "dashboard", "/referrer", "Referrer"),
+
+        // Organization owners and managers; a manager sees what their permissions cover.
+        new("Dashboard", "Dashboard", "dashboard", "/organization/dashboard", OrganizationStaff, ["/organization/teachers"]),
+        new("People", "People", "students", "/organization/people", OrganizationStaff),
+        new("Groups", "Groups", "groups", "/organization/groups", OrganizationStaff),
+        new("Money", "Earnings", "payments", "/organization/earnings", OrganizationStaff),
+        new("Money", "Payslips", "report", "/organization/payslips", OrganizationStaff),
+        new("Announcements", "Announcements", "announcement", "/organization/announcements", OrganizationStaff),
+        // A manager who cannot publish still reads what is sent to everyone.
+        new("Announcements", "Organization notices", "announcement", "/organization-notices", "OrganizationManager"),
 
         new("Home", "Home", "dashboard", "/student/dashboard", Student),
         new("Home", "Home", "dashboard", "/parent/dashboard", Parent, ["/parent/children", "/parent/links"]),
@@ -72,7 +85,7 @@ public static class PortalNavigation
         new("Grades", "Report generator", "report", "/reports/monthly", Teacher, FullPageLoad: true),
 
         // Assistants share these with the teacher for the groups they assist.
-        new("Assessments", "Assignments", "homework", "/assignments", Staff),
+        new("Assessments", "Homework", "homework", "/assignments", Staff),
         new("Assessments", "Quizzes", "quiz", "/quizzes", Staff, ["/attempts"]),
         new("Assessments", "Attendance", "attendance", "/attendance", Staff),
         new("Assessments", "Attendance summary", "report", "/attendance/summary", Staff),
@@ -81,6 +94,7 @@ public static class PortalNavigation
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
 
         new("Earnings", "Earnings", "payments", "/teacher/earnings", Teacher),
+        new("Earnings", "Payslips", "report", "/teacher/payslips", Teacher),
 
         new("Training", "Training", "materials", "/training", Staff),
 
@@ -99,7 +113,9 @@ public static class PortalNavigation
         new("Communication", "Teachers and assistants", "students", "/parent/teachers", Parent),
         new("Communication", "Messages", "message", "/conversations", Family),
         new("Communication", "Complaints", "report", "/complaints", Family),
+        new("Communication", "Organization notices", "announcement", "/organization-notices", Family),
 
+        new(ChatMenu, "Organization notices", "announcement", "/organization-notices", Staff),
         new(ChatMenu, "Messages", "message", "/conversations", Staff),
         new(ChatMenu, "Complaints", "report", "/complaints", Teacher),
         new(ChatMenu, "Announcements", "announcement", "/announcements", Teacher),
@@ -111,19 +127,43 @@ public static class PortalNavigation
         new(AccountMenu, "Google Forms", "quiz", "/settings/google-forms", Teacher, FullPageLoad: true),
         new(AccountMenu, "Workspace history", "approval", "/audit", Teacher),
         new(AccountMenu, "Archived records", "report", "/archive", Teacher),
+        new(AccountMenu, "Organization settings", "settings", "/organization/settings", OrganizationStaff),
     ];
 
-    public static IEnumerable<PortalNavigationItem> ForUser(ClaimsPrincipal user) =>
-        Items.Where(item => item.Roles.Split(',').Any(user.IsInRole));
+    /// <summary>The entries of a user. <paramref name="organization"/> is their place in an
+    /// organization; without it, independent accounts see exactly their own entries.</summary>
+    public static IEnumerable<PortalNavigationItem> ForUser(
+        ClaimsPrincipal user, OrganizationContext? organization = null) =>
+        Items.Where(item => item.Roles.Split(',').Any(user.IsInRole) &&
+                            Shows(item, organization ?? OrganizationContext.None));
+
+    private static bool Shows(PortalNavigationItem item, OrganizationContext organization) => item.Route switch
+    {
+        // An organization's teacher is paid by payslip, and sees what their
+        // groups earned only when the organization shows it.
+        "/teacher/earnings" => !organization.IsTeacher || organization.MaySeeEarnings,
+        "/teacher/payslips" => organization.IsTeacher,
+        // Money managers use it for the earnings switch.
+        "/organization/people" => organization.CanManagePeople || organization.CanManageMoney,
+        "/organization/groups" => organization.CanManageGroups || organization.CanManageMoney,
+        "/organization/earnings" or "/organization/payslips" => organization.CanManageMoney,
+        "/organization/announcements" => organization.CanSendAnnouncements,
+        "/organization/settings" => organization.Kind == OrganizationMemberKind.Owner,
+        "/organization-notices" => organization.HasNotices,
+        _ => true
+    };
 
     /// <summary>The open entry for the current page: the longest matching route or prefix.</summary>
-    public static PortalNavigationItem? ActiveItem(ClaimsPrincipal user, string relativePath)
+    public static PortalNavigationItem? ActiveItem(ClaimsPrincipal user, string relativePath) =>
+        ActiveItem(ForUser(user), relativePath);
+
+    public static PortalNavigationItem? ActiveItem(IEnumerable<PortalNavigationItem> items, string relativePath)
     {
         var path = "/" + relativePath.Split('?', '#')[0].Trim('/');
         PortalNavigationItem? best = null;
         var length = -1;
 
-        foreach (var item in ForUser(user))
+        foreach (var item in items)
         foreach (var prefix in (item.Also ?? []).Prepend(item.Route))
         {
             var matches = path.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
@@ -147,6 +187,7 @@ public static class PortalNavigation
         if (user.IsInRole("Student")) return "/student/dashboard";
         if (user.IsInRole("Parent")) return "/parent/dashboard";
         if (user.IsInRole("Referrer")) return "/referrer";
+        if (user.IsInRole("Organization") || user.IsInRole("OrganizationManager")) return "/organization/dashboard";
         return "/account/login";
     }
 }

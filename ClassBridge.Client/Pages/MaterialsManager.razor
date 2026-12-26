@@ -2,7 +2,6 @@
 
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
-@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using System.Text.Json
@@ -13,8 +12,6 @@
 @inject ILessonGateway LessonGateway
 @inject IMaterialGateway MaterialGateway
 @inject IJSRuntime JS
-@inject IEbookGateway EbookGateway
-@inject NavigationManager Navigation
 
 <PageTitle>Lesson materials - ClassBridge</PageTitle>
 
@@ -139,12 +136,7 @@ else
         {
             <section class="mm-group" aria-labelledby="mm-videos">
                 <h2 id="mm-videos" class="mm-heading">Videos <span class="mm-count" data-no-tr>@Videos.Count</span></h2>
-                <ul class="mm-list">
-                    @foreach (var material in Videos)
-                    {
-                        @Item(material, true)
-                    }
-                </ul>
+                <MaterialList Materials="Videos" OnChanged="Replace" OnDeleted="Remove" />
             </section>
         }
 
@@ -152,12 +144,7 @@ else
         {
             <section class="mm-group" aria-labelledby="mm-files">
                 <h2 id="mm-files" class="mm-heading">Files <span class="mm-count" data-no-tr>@Files.Count</span></h2>
-                <ul class="mm-list">
-                    @foreach (var material in Files)
-                    {
-                        @Item(material, false)
-                    }
-                </ul>
+                <MaterialList Materials="Files" OnChanged="Replace" OnDeleted="Remove" />
             </section>
         }
     }
@@ -174,11 +161,6 @@ else
     private string _newTitle = string.Empty;
     private int _fileInputKey;
 
-    private int? _editingId;
-    private string _editTitle = string.Empty;
-    private int? _confirmDeleteId;
-    private int? _busyId;
-
     private bool _loading = true;
     private bool _uploading;
     private string? _loadError;
@@ -190,85 +172,19 @@ else
     private List<MaterialListItem> Files =>
         _materials.Except(Videos).ToList();
 
-    // One row: icon, title and file, status, then the actions.
-    private RenderFragment Item(MaterialListItem material, bool video) =>
-        @<li class="mm-item" @key="material.Id">
-            <span class="mm-ico @(video ? "is-video" : null)" aria-hidden="true">
-                @if (video)
-                {
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>
-                }
-                else
-                {
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
-                }
-            </span>
+    // MaterialList does the saving; the page keeps its own list in step.
+    private void Replace(MaterialListItem updated)
+    {
+        var index = _materials.FindIndex(item => item.Id == updated.Id);
 
-            <div class="mm-main">
-                @if (_editingId == material.Id)
-                {
-                    <input class="form-control form-control-sm"
-                           maxlength="200"
-                           aria-label="Title"
-                           @bind="_editTitle" />
-                }
-                else
-                {
-                    <b data-no-tr>@material.Title</b>
-                }
-                <small data-no-tr>@material.FileName · @FormatSize(material.SizeBytes)</small>
-            </div>
+        if (index >= 0)
+        {
+            _materials[index] = updated;
+        }
+    }
 
-            <span class="cb-status @(material.IsPublished ? "is-success" : null)">
-                @(material.IsPublished ? "Published" : "Draft")
-            </span>
-
-            <div class="mm-actions">
-                @if (_editingId == material.Id)
-                {
-                    <button type="button" class="cb-button" disabled="@(_busyId == material.Id)"
-                            @onclick="() => SaveTitleAsync(material)">Save</button>
-                    <button type="button" class="cb-button is-secondary" @onclick="CancelEdit">Cancel</button>
-                }
-                else if (_confirmDeleteId == material.Id)
-                {
-                    <span class="mm-ask">Delete this file?</span>
-                    @if (material.EbookId is not null)
-                    {
-                        <span class="mm-ask">Its interactive version and the students' answers are deleted too.</span>
-                    }
-                    <button type="button" class="cb-button is-danger" disabled="@(_busyId == material.Id)"
-                            @onclick="() => DeleteAsync(material)">Yes, delete</button>
-                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmDeleteId = null">No</button>
-                }
-                else
-                {
-                    <button type="button"
-                            class="cb-button @(material.IsPublished ? "is-secondary" : null)"
-                            disabled="@(_busyId == material.Id)"
-                            @onclick="() => TogglePublishedAsync(material)">
-                        @(material.IsPublished ? "Unpublish" : "Publish")
-                    </button>
-                    @if (material.IsPdf)
-                    {
-                        @if (material.EbookId is { } ebookId)
-                        {
-                            <a class="mm-link" href="/ebooks/@ebookId/edit">
-                                @(material.EbookStatus == "Ready" ? "Edit interactive version" : "Interactive version")
-                            </a>
-                        }
-                        else
-                        {
-                            <button type="button" class="mm-link" disabled="@(_busyId == material.Id)"
-                                    @onclick="() => MakeInteractiveAsync(material)">Make interactive</button>
-                        }
-                    }
-                    <a class="mm-link" href="/api/materials/@material.Id/download">Download</a>
-                    <button type="button" class="mm-link" @onclick="() => StartEdit(material)">Rename</button>
-                    <button type="button" class="mm-link is-danger" @onclick="() => _confirmDeleteId = material.Id">Delete</button>
-                }
-            </div>
-        </li>;
+    private void Remove(MaterialListItem deleted) =>
+        _materials.RemoveAll(item => item.Id == deleted.Id);
 
     protected override async Task OnInitializedAsync()
     {
@@ -416,7 +332,7 @@ else
         }
         catch (Exception exception)
         {
-            _error = Describe(exception, "Unable to upload the file.");
+            _error = MaterialList.Describe(exception, "Unable to upload the file.");
         }
         finally
         {
@@ -480,135 +396,5 @@ else
         public string Body { get; set; } = string.Empty;
     }
 
-    // Converts the PDF to an interactive ebook, then opens its editor.
-    private async Task MakeInteractiveAsync(MaterialListItem material)
-    {
-        _error = null;
-        _busyId = material.Id;
-
-        try
-        {
-            var ebookId = await EbookGateway.CreateAsync(material.Id);
-            Navigation.NavigateTo($"/ebooks/{ebookId}/edit");
-        }
-        catch (Exception exception)
-        {
-            _error = Describe(exception, "Unable to make this PDF interactive.");
-        }
-        finally
-        {
-            _busyId = null;
-        }
-    }
-
-    private async Task TogglePublishedAsync(MaterialListItem material)
-    {
-        await UpdateAsync(
-            material,
-            material.Title,
-            !material.IsPublished);
-    }
-
-    private void StartEdit(MaterialListItem material)
-    {
-        _error = null;
-        _confirmDeleteId = null;
-        _editingId = material.Id;
-        _editTitle = material.Title;
-    }
-
-    private void CancelEdit()
-    {
-        _editingId = null;
-    }
-
-    private async Task SaveTitleAsync(MaterialListItem material)
-    {
-        if (await UpdateAsync(material, _editTitle, material.IsPublished))
-        {
-            _editingId = null;
-        }
-    }
-
-    private async Task<bool> UpdateAsync(
-        MaterialListItem material,
-        string title,
-        bool isPublished)
-    {
-        _error = null;
-        _busyId = material.Id;
-
-        try
-        {
-            var updated = await MaterialGateway.UpdateMaterialAsync(
-                material.Id,
-                new UpdateMaterialRequest
-                {
-                    Title = title,
-                    IsPublished = isPublished
-                });
-
-            var index = _materials.FindIndex(item => item.Id == material.Id);
-
-            if (index >= 0)
-            {
-                _materials[index] = updated;
-            }
-
-            return true;
-        }
-        catch (Exception exception)
-        {
-            _error = Describe(exception, "Unable to update the material.");
-            return false;
-        }
-        finally
-        {
-            _busyId = null;
-        }
-    }
-
-    private async Task DeleteAsync(MaterialListItem material)
-    {
-        _error = null;
-        _busyId = material.Id;
-
-        try
-        {
-            await MaterialGateway.DeleteMaterialAsync(material.Id);
-            _materials.RemoveAll(item => item.Id == material.Id);
-            _confirmDeleteId = null;
-        }
-        catch (Exception exception)
-        {
-            _error = Describe(exception, "Unable to delete the material.");
-        }
-        finally
-        {
-            _busyId = null;
-        }
-    }
-
-    private static string Describe(Exception exception, string fallback)
-    {
-        return exception switch
-        {
-            ValidationException => exception.Message,
-            UnauthorizedAccessException =>
-                "Only the teacher, or an assistant of its group, can open this.",
-            KeyNotFoundException => "The item was not found.",
-            _ => fallback + " Please try again."
-        };
-    }
-
-    private static string FormatSize(long bytes)
-    {
-        return bytes switch
-        {
-            < 1024 => $"{bytes} B",
-            < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
-            < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
-            _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
-        };
-    }
+    private static string FormatSize(long bytes) => MaterialList.FormatSize(bytes);
 }

@@ -103,7 +103,13 @@ else
                                         <div><small class="text-warning-emphasis">Closes @StudentWorkText.Relative(q.AvailableUntilUtc, now)</small></div>
                                     }
                                 </td>
-                                <td><PortalStatusBadge Text="@StudentWorkText.QuizLabel(q.Status)" Tone="@StudentWorkText.Tone(q.Status)" /></td>
+                                <td>
+                                    <PortalStatusBadge Text="@StudentWorkText.QuizLabel(q.Status)" Tone="@StudentWorkText.Tone(q.Status)" />
+                                    @if (q.Flagged)
+                                    {
+                                        <PortalStatusBadge Text="Flagged" Tone="danger" />
+                                    }
+                                </td>
                                 <td>
                                     @if (q.Score is { } score && q.MaxScore is { } maxScore)
                                     {

@@ -27,7 +27,11 @@ public sealed class StudentAnnouncementsService(
         var mine = await db.GroupMembers.AsNoTracking()
             .Where(m => m.UserId == userId && m.Role == GroupRole.Student &&
                         m.Status == GroupMemberStatus.Active && !m.Group.IsArchived)
-            .Select(m => new { m.GroupId, m.Group.WorkspaceId, m.Group.Name })
+            .Select(m => new
+            {
+                m.GroupId, m.Group.WorkspaceId, m.Group.Name,
+                m.Group.OwnerUserId, m.Group.Workspace.OrganizationId
+            })
             .ToListAsync();
         if (mine.Count == 0) return [];
 
@@ -53,9 +57,10 @@ public sealed class StudentAnnouncementsService(
             return string.IsNullOrWhiteSpace(found?.FullName) ? found?.UserName ?? "Teacher" : found.FullName.Trim();
         }
 
-        return rows.Select(r => new StudentAnnouncementItem
+        var items = rows.Select(r => new StudentAnnouncementItem
         {
             Id = r.Id,
+            Key = $"a-{r.Id}",
             Title = r.Title,
             Body = r.Body,
             AuthorName = Author(r.CreatedByUserId),
@@ -64,5 +69,37 @@ public sealed class StudentAnnouncementsService(
                 : string.Join(", ", mine.Where(g => g.WorkspaceId == r.WorkspaceId).Select(g => g.Name)),
             PublishedAtUtc = DateTime.SpecifyKind(r.PublishedAtUtc!.Value, DateTimeKind.Utc)
         }).ToList();
+
+        // Students of an organization's teachers also get its announcements.
+        if (mine.All(g => g.OrganizationId == null)) return items;
+
+        var readable = await OrganizationAnnouncementService.CanReadQueryAsync(db, userId);
+        var notices = await readable
+            .OrderByDescending(a => a.PublishedAtUtc)
+            .Take(take)
+            .Select(a => new
+            {
+                a.Id, a.Title, a.Body, a.OrganizationId, a.TargetGroupId, a.TargetTeacherUserId,
+                a.PublishedAtUtc, Organization = a.Organization.Name
+            })
+            .ToListAsync();
+
+        items.AddRange(notices.Select(n => new StudentAnnouncementItem
+        {
+            Id = n.Id,
+            Key = $"o-{n.Id}",
+            Title = n.Title,
+            Body = n.Body,
+            AuthorName = n.Organization,
+            FromOrganization = true,
+            GroupName = string.Join(", ", mine
+                .Where(g => g.OrganizationId == n.OrganizationId &&
+                            (n.TargetGroupId == null || g.GroupId == n.TargetGroupId) &&
+                            (n.TargetTeacherUserId == null || g.OwnerUserId == n.TargetTeacherUserId))
+                .Select(g => g.Name)),
+            PublishedAtUtc = DateTime.SpecifyKind(n.PublishedAtUtc, DateTimeKind.Utc)
+        }));
+
+        return items.OrderByDescending(item => item.PublishedAtUtc).Take(take).ToList();
     }
 }

@@ -21,6 +21,9 @@ public interface IAdminGateway
     Task<AdminActionResult> SuspendGroupAsync(int groupId, string? reason);
     Task<AdminActionResult> ReactivateGroupAsync(int groupId);
 
+    Task<List<AdminOrganizationItem>> GetOrganizationsAsync(string? search);
+    Task<AdminActionResult> SetOrganizationActiveAsync(int organizationId, bool active);
+
     Task<AdminPaymentListResponse> GetPaymentsAsync(AdminPaymentQuery query);
     Task<AdminPayoutsResponse> GetPayoutsAsync();
     Task<AdminActionResult> RecordPayoutAsync(RecordPayoutRequest request);

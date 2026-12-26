@@ -480,7 +480,8 @@ public class ProfileModel : PageModel
             : user.FullName.Trim()[..1].ToUpperInvariant();
 
         var roles = await _userManager.GetRolesAsync(user);
-        AccountType = string.Join(", ", roles);
+        AccountType = string.Join(", ", roles.Select(r =>
+            r == AppRoles.OrganizationManager ? "Organization manager" : r));
         IsStudent = roles.Contains(AppRoles.Student);
         IsParent = roles.Contains(AppRoles.Parent);
 
@@ -491,6 +492,8 @@ public class ProfileModel : PageModel
             _ when roles.Contains(AppRoles.Student) => "/student/dashboard",
             _ when roles.Contains(AppRoles.Parent) => "/parent/dashboard",
             _ when roles.Contains(AppRoles.Referrer) => "/referrer",
+            _ when roles.Contains(AppRoles.Organization) ||
+                   roles.Contains(AppRoles.OrganizationManager) => "/organization/dashboard",
             _ => "/"
         };
 

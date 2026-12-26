@@ -31,6 +31,36 @@ else
         attempt @_data.AttemptNumber - @_data.Status
     </p>
 
+    @if (_data.CameraRequired)
+    {
+        <p>
+            @if (_data.RecordedSeconds > 0)
+            {
+                <a href="attempts/@_data.AttemptId/recording" class="btn btn-sm btn-outline-primary">View recording</a>
+            }
+            else
+            {
+                <span class="badge bg-warning text-dark">No recording</span>
+            }
+        </p>
+    }
+
+    @if (_data.Flagged)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Flagged for cheating:</strong>
+            <span>the student left this quiz more than once.</span>
+            <div class="small mt-1">@QuizLeaves.Text(_data.LeaveCount, _data.AwaySeconds)</div>
+        </div>
+    }
+    else if (_data.LeaveCount > 0)
+    {
+        <div class="alert alert-warning">
+            <span>The student left the quiz during this attempt.</span>
+            <div class="small mt-1">@QuizLeaves.Text(_data.LeaveCount, _data.AwaySeconds)</div>
+        </div>
+    }
+
     @if (_data.Score is { } score)
     {
         <div class="alert @(_data.Passed == true ? "alert-success" : "alert-danger")">

@@ -1,0 +1,97 @@
+@page "/organization-notices"
+@page "/organization-notices/{Id:int}"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using System.Globalization
+@attribute [Authorize]
+@inject IOrganizationAnnouncementGateway Announcements
+@inject ILogger<OrganizationNotices> Logger
+
+<PageTitle>Organization notices - ClassBridge</PageTitle>
+<PortalPageHeader Title="Organization notices" Section="Communication"
+                  Description="What the organization has announced to you." />
+<StudentRequestError Message="@_error" Status="@_status" />
+
+@if (Id is not null)
+{
+    <p><a href="/organization-notices">All notices</a></p>
+}
+
+@if (_notices is null)
+{
+    if (_error is null) { <p role="status">Loading notices…</p> }
+}
+else if (_notices.Count == 0)
+{
+    <PortalEmptyState Icon="announcement" Title="@(Id is null ? "No notices" : "This notice is not available")"
+                      Description="Notices addressed to you appear here." />
+}
+else
+{
+    <div class="cb-cards">
+        @foreach (var n in _notices)
+        {
+            <article class="cb-announce" @key="n.Id">
+                <header class="cb-announce-head">
+                    <span class="cb-avatar is-teacher" aria-hidden="true"><RoleAvatar Role="Organization" Size="22" /></span>
+                    <span class="cb-announce-who">
+                        <b dir="auto" data-no-tr>@n.OrganizationName</b>
+                        <span class="cb-announce-meta">
+                            <span>@WorkspaceTime.ToLocal(n.PublishedAtUtc).ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture)</span>
+                        </span>
+                    </span>
+                    <span class="d-flex flex-wrap align-items-center gap-2 ms-auto"><NoticeTarget Item="n" /></span>
+                </header>
+                @if (Id is null)
+                {
+                    <h3 dir="auto"><a href="@($"/organization-notices/{n.Id}")" data-no-tr>@n.Title</a></h3>
+                }
+                else
+                {
+                    <h3 dir="auto" data-no-tr>@n.Title</h3>
+                }
+                <p dir="auto" data-no-tr>@n.Body</p>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private List<OrganizationNotice>? _notices;
+    private string? _error;
+    private int? _status;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _status = null;
+        _notices = null;
+        try
+        {
+            if (Id is { } id)
+            {
+                _notices = await Announcements.GetNoticeAsync(id) is { } notice ? [notice] : [];
+            }
+            else
+            {
+                _notices = await Announcements.GetMyNoticesAsync();
+            }
+        }
+        catch (OrganizationOperationException exception)
+        {
+            _error = exception.Message;
+            _status = exception.StatusCode;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Organization notices could not be loaded");
+            _error = "The request could not be completed. Please try again.";
+        }
+    }
+}

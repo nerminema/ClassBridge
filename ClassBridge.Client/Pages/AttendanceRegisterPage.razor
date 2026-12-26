@@ -85,6 +85,10 @@ else
                                 {
                                     <div class="small text-muted">@row.Code</div>
                                 }
+                                @if (row.Method != AttendanceMethod.Staff && row.Status == row.Original)
+                                {
+                                    <span class="badge bg-info-subtle text-info-emphasis">@(row.Method == AttendanceMethod.VideoQr ? "Watched video" : "Scanned")</span>
+                                }
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm" role="group" aria-label="Status for @row.Name">
@@ -145,6 +149,7 @@ else
         public string? Code { get; set; }
         public AttendanceStatus? Status { get; set; }
         public AttendanceStatus? Original { get; set; }
+        public AttendanceMethod Method { get; set; }
         public string? Note { get; set; }
     }
 
@@ -207,6 +212,7 @@ else
             Code = s.StudentCode,
             Status = s.Status,
             Original = s.Status,
+            Method = s.Method,
             Note = s.Note
         }).ToList();
     }

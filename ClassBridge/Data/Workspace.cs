@@ -36,6 +36,11 @@ public class Workspace
 
     public ApplicationUser OwnerUser { get; set; } = null!;
 
+    // Set for the workspace of an organization's teacher; null when independent.
+    public int? OrganizationId { get; set; }
+
+    public Organization? Organization { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

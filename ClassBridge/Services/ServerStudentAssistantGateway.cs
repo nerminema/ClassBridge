@@ -344,7 +344,7 @@ public sealed partial class ServerStudentAssistantGateway(
             .ToListAsync();
 
         var sessions = await db.ClassSessions.AsNoTracking()
-            .Where(s => s.GroupId != null && groupIds.Contains(s.GroupId.Value) &&
+            .Where(s => s.GroupId != null && groupIds.Contains(s.GroupId.Value) && s.AttendanceForLessonId == null &&
                         s.Status == SessionStatus.Scheduled && s.EndsAtUtc >= now && s.StartsAtUtc <= until)
             .OrderBy(s => s.StartsAtUtc)
             .Take(25)

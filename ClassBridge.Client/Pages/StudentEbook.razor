@@ -24,87 +24,95 @@ else if (_view is null)
 }
 else
 {
+    var leaf = _view.Pages.Count > 0 ? _view.Pages[Math.Clamp(_pageIndex, 0, _view.Pages.Count - 1)] : null;
+
+    @* On a wide screen the page sits on one side, with the title, marks and
+       buttons beside it (ebooks.css). *@
     <div class="eb-student">
-        <header class="eb-head">
-            <div>
-                <h1 class="h4 mb-1" data-no-tr>@_view.Title</h1>
-                @if (_view.HomeworkId is { } homeworkId)
-                {
-                    <a href="/student/homework/@homeworkId">Back to the homework</a>
-                }
-                else
-                {
-                    <a href="/student/lessons/@_view.LessonId">Back to the lesson</a>
-                }
-            </div>
-
-        </header>
-
-        @if (_view.HomeworkId is not null && !Submitted)
-        {
-            <div class="alert alert-info" role="status">
-                <b>Homework:</b> <span data-no-tr>@_view.HomeworkTitle</span>.
-                You can submit once. @(_view.HomeworkDueAtUtc is { } due ? "Due " + due.ToLocalTime().ToString("ddd d MMM, HH:mm", CultureInfo.InvariantCulture) + "." : "")
-            </div>
-        }
-
-        @if (_error is not null)
-        {
-            <div class="alert alert-danger" role="alert">@_error</div>
-        }
-
-        @if (Submitted)
-        {
-            <div class="eb-result @(_view.Status == "AwaitingMarking" ? "is-wait" : null)" role="status">
-                @if (_view.MaxScore <= 0)
-                {
-                    <b>Submitted.</b>
-                    <span>This ebook is for practice, so it has no score.</span>
-                }
-                else if (_view.Status == "AwaitingMarking")
-                {
-                    <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
-                    <span>so far. Your teacher still has to mark your written answers.</span>
-                }
-                else
-                {
-                    <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
-                    <span>Marked answers are shown in green or red.</span>
-                }
-            </div>
-        }
-
-        @if (_view.Pages.Count > 0)
-        {
-            var leaf = _view.Pages[Math.Clamp(_pageIndex, 0, _view.Pages.Count - 1)];
-
-            <div class="eb-stage" dir="ltr">
-                <button type="button" class="eb-flip-btn" aria-label="Previous page"
-                        disabled="@(_pageIndex <= 0)" @onclick="() => Flip(-1)">&#10094;</button>
-
-                <div class="eb-flip @_flipClass">
-                    <div class="eb-under @(_leaving is not null ? "is-revealing" : null)" @key="leaf.PageNumber">
-                        @Sheet(leaf)
-                    </div>
-
-                    @if (_leaving is not null)
+        <div class="eb-info">
+            <header class="eb-head">
+                <div>
+                    <h1 class="h4 mb-1" data-no-tr>@_view.Title</h1>
+                    @if (_view.HomeworkId is { } homeworkId)
                     {
-                        <div class="eb-leaving" @key="@($"out{_leaving.PageNumber}")" inert aria-hidden="true">
-                            @Sheet(_leaving)
-                            <div class="eb-shade"></div>
-                        </div>
+                        <a href="/student/homework/@homeworkId">Back to the homework</a>
+                    }
+                    else
+                    {
+                        <a href="/student/lessons/@_view.LessonId">Back to the lesson</a>
                     }
                 </div>
 
-                <button type="button" class="eb-flip-btn" aria-label="Next page"
-                        disabled="@(_pageIndex >= _view.Pages.Count - 1)" @onclick="() => Flip(1)">&#10095;</button>
-            </div>
+            </header>
 
-            <p class="eb-pager" role="status">
-                <span>Page</span> <span data-no-tr>@(_pageIndex + 1) / @_view.Pages.Count</span>
-            </p>
+            @if (_view.HomeworkId is not null && !Submitted)
+            {
+                <div class="alert alert-info" role="status">
+                    <b>Homework:</b> <span data-no-tr>@_view.HomeworkTitle</span>.
+                    You can submit once. @(_view.HomeworkDueAtUtc is { } due ? "Due " + due.ToLocalTime().ToString("ddd d MMM, HH:mm", CultureInfo.InvariantCulture) + "." : "")
+                </div>
+            }
+
+            @if (_error is not null)
+            {
+                <div class="alert alert-danger" role="alert">@_error</div>
+            }
 
             @if (Submitted)
+            {
+                <div class="eb-result @(_view.Status == "AwaitingMarking" ? "is-wait" : null)" role="status">
+                    @if (_view.MaxScore <= 0)
+                    {
+                        <b>Submitted.</b>
+                        <span>This ebook is for practice, so it has no score.</span>
+                    }
+                    else if (_view.Status == "AwaitingMarking")
+                    {
+                        <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                        <span>so far. Your teacher still has to mark your written answers.</span>
+                    }
+                    else
+                    {
+                        <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                        <span>Marked answers are shown in green or red.</span>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (leaf is not null)
+        {
+            <div class="eb-reader">
+                <div class="eb-stage" dir="ltr">
+                    <button type="button" class="eb-flip-btn" aria-label="Previous page"
+                            disabled="@(_pageIndex <= 0)" @onclick="() => Flip(-1)">&#10094;</button>
+
+                    <div class="eb-flip @_flipClass">
+                        <div class="eb-under @(_leaving is not null ? "is-revealing" : null)" @key="leaf.PageNumber">
+                            @Sheet(leaf)
+                        </div>
+
+                        @if (_leaving is not null)
+                        {
+                            <div class="eb-leaving" @key="@($"out{_leaving.PageNumber}")" inert aria-hidden="true">
+                                @Sheet(_leaving)
+                                <div class="eb-shade"></div>
+                            </div>
+                        }
+                    </div>
+
+                    <button type="button" class="eb-flip-btn" aria-label="Next page"
+                            disabled="@(_pageIndex >= _view.Pages.Count - 1)" @onclick="() => Flip(1)">&#10095;</button>
+                </div>
+
+                <p class="eb-pager" role="status">
+                    <span>Page</span> <span data-no-tr>@(_pageIndex + 1) / @_view.Pages.Count</span>
+                </p>
+            </div>
+        }
+
+        <div class="eb-after">
+            @if (leaf is not null && Submitted)
             {
                 var reviewed = leaf.Fields
                     .Where(f => f.Type == EbookFieldType.Written
@@ -141,27 +149,27 @@ else
                     </section>
                 }
             }
-        }
 
-        <div class="eb-foot">
-            @if (!Submitted)
-            {
-                @if (_confirmSubmit)
+            <div class="eb-foot">
+                @if (!Submitted)
                 {
-                    <span class="eb-ask">Submit your answers? You cannot change them afterwards.</span>
-                    <button type="button" class="cb-button" disabled="@_busy" @onclick="SubmitAsync">Yes, submit</button>
-                    <button type="button" class="cb-button is-secondary" @onclick="() => _confirmSubmit = false">Keep working</button>
+                    @if (_confirmSubmit)
+                    {
+                        <span class="eb-ask">Submit your answers? You cannot change them afterwards.</span>
+                        <button type="button" class="cb-button" disabled="@_busy" @onclick="SubmitAsync">Yes, submit</button>
+                        <button type="button" class="cb-button is-secondary" @onclick="() => _confirmSubmit = false">Keep working</button>
+                    }
+                    else
+                    {
+                        <span class="eb-saved" role="status">@(_saveFailed ? "Not saved" : "Saved automatically")</span>
+                        <button type="button" class="cb-button" @onclick="() => _confirmSubmit = true">Submit</button>
+                    }
                 }
-                else
+                else if (_view.HomeworkId is null)
                 {
-                    <span class="eb-saved" role="status">@(_saveFailed ? "Not saved" : "Saved automatically")</span>
-                    <button type="button" class="cb-button" @onclick="() => _confirmSubmit = true">Submit</button>
+                    <button type="button" class="cb-button is-secondary" disabled="@_busy" @onclick="TryAgainAsync">Try again</button>
                 }
-            }
-            else if (_view.HomeworkId is null)
-            {
-                <button type="button" class="cb-button is-secondary" disabled="@_busy" @onclick="TryAgainAsync">Try again</button>
-            }
+            </div>
         </div>
     </div>
 }

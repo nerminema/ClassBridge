@@ -31,6 +31,10 @@ public sealed class HttpStudentGateway(HttpClient http) : IStudentGateway
     public Task<StudentDetailsResponse> RestoreStudentAsync(int id, ChangeStudentStatusRequest request) =>
         SendAsync<StudentDetailsResponse>(HttpMethod.Post, $"api/students/{id}/restore", request);
 
+    // A body (empty) makes SendAsync add the antiforgery token.
+    public Task<StudentDetailsResponse> RemoveFlagAsync(int id) =>
+        SendAsync<StudentDetailsResponse>(HttpMethod.Post, $"api/students/{id}/unflag", new { });
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, object? body = null)
     {
         using var request = new HttpRequestMessage(method, url);

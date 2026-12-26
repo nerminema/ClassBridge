@@ -1,0 +1,552 @@
+@page "/organization/groups"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationGroupsGateway Groups
+@inject IGroupPriceRequestGateway PriceRequests
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Groups - ClassBridge</PageTitle>
+<PortalPageHeader Title="Groups" Section="Organization"
+                  Description="Your teachers' groups. You set a new group's starting price; after that the teacher changes it." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_view is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading groups…</p> }
+}
+else
+{
+    @if (Mine.CanManageGroups)
+    {
+        @if (_editing is not null)
+        {
+            <PortalPanel Title="Edit group" Description="Price, payment plan and renewal day stay with the teacher.">
+                <form class="row g-3" @onsubmit="SaveEditAsync" @onsubmit:preventDefault>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="edit-name">Group name</label>
+                        <input id="edit-name" class="form-control" maxlength="100" required @bind="_edit.Name" disabled="@Busy" />
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label" for="edit-subject">Subject</label>
+                        <select id="edit-subject" class="form-select" @bind="_edit.SubjectId" disabled="@Busy">
+                            <option value="">No subject</option>
+                            @foreach (var s in SubjectsOf(_editing.TeacherUserId, _edit.SubjectId))
+                            {
+                                <option value="@s.Id">@s.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label" for="edit-term">Academic term</label>
+                        <select id="edit-term" class="form-select" @bind="_edit.TermId" disabled="@Busy">
+                            <option value="">No term</option>
+                            @foreach (var t in TermsOf(_editing.TeacherUserId, _edit.TermId))
+                            {
+                                <option value="@t.Id">@t.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="edit-description">Description (optional)</label>
+                        <textarea id="edit-description" class="form-control" rows="2" maxlength="500" @bind="_edit.Description" disabled="@Busy"></textarea>
+                    </div>
+                    <div class="col-12 d-flex gap-2">
+                        <button class="cb-button" type="submit" disabled="@Busy">Save</button>
+                        <button class="btn btn-outline-secondary" type="button" @onclick="() => _editing = null">Cancel</button>
+                    </div>
+                </form>
+            </PortalPanel>
+        }
+        else if (!_creating)
+        {
+            <p><button type="button" class="cb-button" disabled="@(Busy || ActiveTeachers.Count == 0)" @onclick="StartCreate">New group</button>
+                @if (ActiveTeachers.Count == 0) { <span class="text-muted ms-2">Add a teacher on the People page first.</span> }</p>
+        }
+        else
+        {
+            <PortalPanel Title="New group" Description="The teacher you choose owns it and can add their assistants.">
+                <EditForm Model="_new" OnValidSubmit="CreateAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="text-danger" />
+                    <div class="cb-two">
+                    <div>
+                    <div class="mb-3">
+                        <label class="form-label" for="new-teacher">Teacher</label>
+                        <select id="new-teacher" class="form-select" value="@_newTeacher" @onchange="PickNewTeacher" disabled="@Busy">
+                            @foreach (var t in ActiveTeachers)
+                            {
+                                <option value="@t.UserId">@t.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="new-name">Group name</label>
+                        <InputText id="new-name" class="form-control" maxlength="100" @bind-Value="_new.Name" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="new-description">Description (optional)</label>
+                        <InputTextArea id="new-description" class="form-control" rows="2" maxlength="500" @bind-Value="_new.Description" />
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label" for="new-subject">Subject</label>
+                            <InputSelect id="new-subject" class="form-select" @bind-Value="_new.SubjectId">
+                                <option value="">No subject</option>
+                                @foreach (var s in SubjectsOf(_newTeacher, null))
+                                {
+                                    <option value="@s.Id">@s.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label" for="new-term">Academic term</label>
+                            <InputSelect id="new-term" class="form-select" @bind-Value="_new.TermId">
+                                <option value="">No term</option>
+                                @foreach (var t in TermsOf(_newTeacher, null))
+                                {
+                                    <option value="@t.Id">@t.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="form-text">Teachers add their subjects and terms in their own account.</div>
+                    </div>
+                    </div>
+                    <div>
+                    <GroupPlanFields Form="_new" />
+                    </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="cb-button" disabled="@Busy">Create group</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => _creating = false">Cancel</button>
+                    </div>
+                </EditForm>
+            </PortalPanel>
+        }
+    }
+
+    @if (_pricing is not null)
+    {
+        <PortalPanel Title="Ask for a new price" Description="The teacher accepts or rejects it. What students have paid for stays as it is.">
+            <form class="row g-3" @onsubmit="AskAsync" @onsubmit:preventDefault>
+                <p class="col-12 mb-0">
+                    <strong data-no-tr dir="auto">@_pricing.Name</strong> · <span data-no-tr dir="auto">@_pricing.TeacherName</span> ·
+                    <span>@BillingCycle.PriceText(_pricing.BillingInterval, _pricing.FeeEgp)</span>
+                </p>
+                <div class="col-12 col-md-3">
+                    <label class="form-label" for="price-fee">New price (EGP)</label>
+                    <input id="price-fee" type="number" step="0.01" class="form-control" required @bind="_ask.FeeEgp" disabled="@Busy" />
+                </div>
+                <div class="col-12 col-md-9">
+                    <label class="form-label" for="price-note">Note to the teacher (optional)</label>
+                    <textarea id="price-note" class="form-control" rows="2" maxlength="500" @bind="_ask.Note" disabled="@Busy"></textarea>
+                </div>
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="cb-button" disabled="@Busy">Send request</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => _pricing = null">Cancel</button>
+                </div>
+            </form>
+        </PortalPanel>
+    }
+
+    @if (_moving is not null)
+    {
+        <PortalPanel Title="Change teacher" Description="The group moves with its students, lessons, homework, quizzes and attendance.">
+            <form class="row g-3" @onsubmit="MoveAsync" @onsubmit:preventDefault>
+                <p class="col-12 mb-0">
+                    <strong data-no-tr>@_moving.Name</strong> · <span data-no-tr>@_moving.TeacherName</span>
+                </p>
+                <div class="col-12 col-sm-8 col-lg-4">
+                    <label class="form-label" for="move-teacher">New teacher</label>
+                    <select id="move-teacher" class="form-select" @bind="_newOwner" disabled="@Busy">
+                        @foreach (var t in OthersFor(_moving))
+                        {
+                            <option value="@t.UserId" data-no-tr>@t.Name</option>
+                        }
+                    </select>
+                </div>
+                <ul class="col-12 small text-muted mb-0 ps-4">
+                    <li>Private messages, complaints, monthly reports and work set for all students stay with the current teacher.</li>
+                    <li>The group's assistants are removed; the new teacher adds their own.</li>
+                    <li>Homework linked to a Google Form is unlinked from it.</li>
+                </ul>
+                <div class="col-12 d-flex gap-2 align-items-center">
+                    <button type="submit" class="cb-button" disabled="@Busy">Move group</button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@Busy" @onclick="() => _moving = null">Cancel</button>
+                    @if (Busy) { <span role="status">Moving…</span> }
+                </div>
+            </form>
+        </PortalPanel>
+    }
+
+    <PortalPanel Title="All groups">
+        <Actions>
+            <label class="visually-hidden" for="filter-teacher">Teacher</label>
+            <select id="filter-teacher" class="form-select form-select-sm" style="max-width: 14rem" @bind="_teacher">
+                <option value="">All teachers</option>
+                @foreach (var t in _view.Teachers)
+                {
+                    <option value="@t.UserId">@t.Name</option>
+                }
+            </select>
+            <div class="form-check form-check-inline mb-0">
+                <input class="form-check-input" type="checkbox" id="show-archived" @bind="_archived" />
+                <label class="form-check-label" for="show-archived">Archived</label>
+            </div>
+        </Actions>
+        <ChildContent>
+            @{ var shown = Shown.ToList(); }
+            @if (shown.Count == 0)
+            {
+                <PortalEmptyState Icon="groups" Title="No groups" Description="Groups your teachers make, or you make for them, appear here." />
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Groups by teacher</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Group</th>
+                                <th scope="col">Teacher</th>
+                                <th scope="col">Price</th>
+                                <th scope="col">Students</th>
+                                <th scope="col">Assistants</th>
+                                <th scope="col"><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var g in shown)
+                            {
+                                <tr @key="g.Id">
+                                    @* A cell with several lines keeps them in one box,
+                                       so a phone stacks them beside the column's label. *@
+                                    <td>
+                                        <div>
+                                            <span class="fw-semibold" data-no-tr>@g.Name</span>
+                                            <div class="small text-muted" data-no-tr>
+                                                @string.Join(" · ", new[] { g.SubjectName, g.TermName }.Where(x => x is not null))
+                                            </div>
+                                            @if (g.IsArchived) { <PortalStatusBadge Text="Archived group" Tone="neutral" /> }
+                                            @if (g.IsSuspended) { <PortalStatusBadge Text="Suspended" Tone="danger" /> }
+                                        </div>
+                                    </td>
+                                    <td><a href="@($"/organization/teachers/{g.TeacherUserId}")" data-no-tr>@g.TeacherName</a></td>
+                                    <td>
+                                        <div>
+                                            <span>@BillingCycle.PriceText(g.BillingInterval, g.FeeEgp)</span>
+                                            @if (Pending(g.Id) is { } asked)
+                                            {
+                                                <div class="small mt-1">
+                                                    <PortalStatusBadge Text="Waiting for the teacher" Tone="warning" />
+                                                    <span class="d-block text-muted">@($"Asked: {BillingCycle.PriceText(asked.BillingInterval, asked.RequestedFeeEgp)}")</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div>
+                                            @g.Students
+                                            @if (g.BillingInterval != BillingInterval.PerLesson && g.Students > 0)
+                                            {
+                                                <div class="small text-muted">@($"{g.PaidUp} paid up")</div>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (g.Assistants.Count == 0) { <span class="text-muted">—</span> }
+                                        else { <span data-no-tr>@string.Join(", ", g.Assistants)</span> }
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-2 justify-content-end">
+                                            @if (g.JoinPath is not null)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => CopyAsync(g)">
+                                                    @(_copied == g.Id ? "Copied" : "Copy join link")
+                                                </button>
+                                            }
+                                            @if (Mine.CanManageMoney && !g.IsArchived)
+                                            {
+                                                if (Pending(g.Id) is { } open)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                                                            @onclick="() => WithdrawAsync(open)">Withdraw request</button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                                                            @onclick="() => StartPricing(g)">Change price</button>
+                                                }
+                                            }
+                                            @if (Mine.CanManageGroups)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy" @onclick="() => StartEdit(g)">Edit</button>
+                                                if (OthersFor(g).Any())
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                                                            @onclick="() => StartMoving(g)">Change teacher</button>
+                                                }
+                                                <button type="button" class="btn btn-sm @(g.IsArchived ? "btn-outline-secondary" : "btn-outline-danger")" disabled="@Busy"
+                                                        @onclick="() => ArchiveAsync(g)">@(g.IsArchived ? "Restore" : "Archive group")</button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </ChildContent>
+    </PortalPanel>
+
+    @if (_view.PriceRequests.Count > 0)
+    {
+        <PortalPanel Title="Price requests">
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Price requests</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Asked on</th>
+                            <th scope="col">Group</th>
+                            <th scope="col">Teacher</th>
+                            <th scope="col">Price</th>
+                            <th scope="col">Asked by</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _view.PriceRequests)
+                        {
+                            <tr @key="r.Id">
+                                <td>@DateTimeText(r.CreatedAtUtc)</td>
+                                <td data-no-tr>@r.GroupName</td>
+                                <td data-no-tr>@r.TeacherName</td>
+                                <td>
+                                    <div>
+                                        <span>@($"{Money(r.OldFeeEgp)} → {Money(r.RequestedFeeEgp)}")</span>
+                                        @if (r.Note is not null) { <div class="small text-muted" data-no-tr>@r.Note</div> }
+                                    </div>
+                                </td>
+                                <td data-no-tr>@r.RequestedByName</td>
+                                <td>
+                                    <div>
+                                        <PortalStatusBadge Text="@StatusText(r.Status)" Tone="@StatusTone(r.Status)" />
+                                        @if (r.AnswerNote is not null) { <div class="small text-muted" data-no-tr>@r.AnswerNote</div> }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </PortalPanel>
+    }
+}
+
+@code {
+    private OrganizationGroupsView? _view;
+    private string _teacher = "";
+    private bool _archived;
+    private int? _copied;
+
+    private bool _creating;
+    private SaveGroupRequest _new = new();
+    private string _newTeacher = "";
+
+    private OrganizationGroupItem? _editing;
+    private OrganizationGroupDetails _edit = new();
+
+    private List<OrganizationTeacherOption> ActiveTeachers => _view?.Teachers.Where(t => t.IsActive).ToList() ?? [];
+
+    private IEnumerable<OrganizationGroupItem> Shown => (_view?.Groups ?? [])
+        .Where(g => _teacher == "" || g.TeacherUserId == _teacher)
+        .Where(g => _archived || !g.IsArchived);
+
+    protected override Task LoadAsync() => RunAsync(async () => _view = await Groups.GetAsync());
+
+    private IEnumerable<OrganizationCatalogOption> SubjectsOf(string teacherId, int? current) =>
+        _view?.Teachers.FirstOrDefault(t => t.UserId == teacherId)?.Subjects.Where(s => !s.IsArchived || s.Id == current) ?? [];
+
+    private IEnumerable<OrganizationCatalogOption> TermsOf(string teacherId, int? current) =>
+        _view?.Teachers.FirstOrDefault(t => t.UserId == teacherId)?.Terms.Where(t => !t.IsArchived || t.Id == current) ?? [];
+
+    private void StartCreate()
+    {
+        _creating = true;
+        _new = new();
+        _newTeacher = ActiveTeachers.FirstOrDefault(t => t.UserId == _teacher)?.UserId
+                      ?? ActiveTeachers.First().UserId;
+        Notice = null;
+    }
+
+    private void PickNewTeacher(ChangeEventArgs e)
+    {
+        _newTeacher = e.Value as string ?? "";
+        // Subjects and terms are the teacher's own.
+        _new.SubjectId = null;
+        _new.TermId = null;
+    }
+
+    private async Task CreateAsync()
+    {
+        Notice = null;
+        var name = _new.Name.Trim();
+        if (await RunAsync(() => Groups.CreateAsync(_newTeacher, _new)))
+        {
+            _creating = false;
+            Notice = $"{name} was created.";
+            await LoadAsync();
+        }
+    }
+
+    private void StartEdit(OrganizationGroupItem g)
+    {
+        _editing = g;
+        _creating = false;
+        Notice = null;
+        _edit = new()
+        {
+            Name = g.Name,
+            Description = g.Description,
+            SubjectId = g.SubjectId,
+            TermId = g.TermId
+        };
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editing is null) return;
+        Notice = null;
+        var id = _editing.Id;
+        if (await RunAsync(() => Groups.UpdateAsync(id, _edit)))
+        {
+            _editing = null;
+            Notice = "Saved.";
+            await LoadAsync();
+        }
+    }
+
+    private async Task ArchiveAsync(OrganizationGroupItem g)
+    {
+        if (!g.IsArchived && !await JS.InvokeAsync<bool>("CB.confirm",
+                $"Archive {g.Name}? Members lose access until it is restored.")) return;
+        Notice = null;
+        if (await RunAsync(() => Groups.SetArchivedAsync(g.Id, !g.IsArchived)))
+        {
+            Notice = g.IsArchived ? $"{g.Name} was restored." : $"{g.Name} was archived.";
+        }
+        await ReloadAsync();
+    }
+
+    // The group being given to another teacher.
+    private OrganizationGroupItem? _moving;
+    private string _newOwner = "";
+
+    private IEnumerable<OrganizationTeacherOption> OthersFor(OrganizationGroupItem g) =>
+        ActiveTeachers.Where(t => t.UserId != g.TeacherUserId);
+
+    private void StartMoving(OrganizationGroupItem g)
+    {
+        _moving = g;
+        _newOwner = OthersFor(g).First().UserId;
+        _editing = null;
+        _pricing = null;
+        _creating = false;
+        Notice = null;
+    }
+
+    private async Task MoveAsync()
+    {
+        if (_moving is null) return;
+        var group = _moving;
+        var teacher = OthersFor(group).FirstOrDefault(t => t.UserId == _newOwner);
+        if (teacher is null || !await JS.InvokeAsync<bool>("CB.confirm",
+                $"Give {group.Name} to {teacher.Name}?")) return;
+        Notice = null;
+        if (await RunAsync(() => Groups.ChangeTeacherAsync(group.Id, teacher.UserId)))
+        {
+            _moving = null;
+            Notice = $"{group.Name} now belongs to {teacher.Name}.";
+        }
+        await ReloadAsync();
+    }
+
+    // The group whose price is being asked about.
+    private OrganizationGroupItem? _pricing;
+    private NewPriceRequest _ask = new();
+
+    private PriceRequestItem? Pending(int groupId) =>
+        _view?.PriceRequests.FirstOrDefault(r => r.GroupId == groupId && r.Status == PriceRequestStatus.Pending);
+
+    private void StartPricing(OrganizationGroupItem g)
+    {
+        _pricing = g;
+        _ask = new() { FeeEgp = g.FeeEgp };
+        _editing = null;
+        _creating = false;
+        Notice = null;
+    }
+
+    private async Task AskAsync()
+    {
+        if (_pricing is null) return;
+        Notice = null;
+        var group = _pricing;
+        if (await RunAsync(() => PriceRequests.RequestAsync(group.Id, _ask)))
+        {
+            _pricing = null;
+            Notice = $"Your request was sent to {group.TeacherName}.";
+        }
+        await ReloadAsync();
+    }
+
+    private async Task WithdrawAsync(PriceRequestItem request)
+    {
+        Notice = null;
+        if (await RunAsync(() => PriceRequests.CancelAsync(request.Id)))
+        {
+            Notice = "Price request withdrawn.";
+        }
+        await ReloadAsync();
+    }
+
+    private static string StatusText(PriceRequestStatus status) => status switch
+    {
+        PriceRequestStatus.Pending => "Waiting for the teacher",
+        PriceRequestStatus.Accepted => "Accepted",
+        PriceRequestStatus.Rejected => "Rejected",
+        PriceRequestStatus.Cancelled => "Withdrawn",
+        _ => "Changed by the teacher"
+    };
+
+    private static string StatusTone(PriceRequestStatus status) => status switch
+    {
+        PriceRequestStatus.Pending => "warning",
+        PriceRequestStatus.Accepted => "success",
+        PriceRequestStatus.Rejected => "danger",
+        _ => "neutral"
+    };
+
+    private async Task CopyAsync(OrganizationGroupItem g)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText",
+                Navigation.ToAbsoluteUri(g.JoinPath!).ToString());
+            _copied = g.Id;
+        }
+        catch (Exception)
+        {
+            _copied = null;
+        }
+    }
+}

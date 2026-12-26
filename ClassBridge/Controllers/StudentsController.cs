@@ -59,6 +59,11 @@ public sealed class StudentsController(StudentService students) : ControllerBase
     public async Task<ActionResult<StudentDetailsResponse>> RestoreStudent(int id,
         [FromBody] ChangeStudentStatusRequest request) =>
         Ok(await students.SetArchivedAsync(User, id, false, request));
+
+    [HttpPost("{id:int}/unflag")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<StudentDetailsResponse>> RemoveFlag(int id) =>
+        Ok(await students.RemoveFlagAsync(User, id));
 }
 
 // TypeFilter constructs this without an extra Program.cs registration.

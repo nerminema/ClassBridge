@@ -1,0 +1,70 @@
+@page "/organization/settings"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization")]
+@inject IOrganizationPeopleGateway People
+
+<PageTitle>Organization settings - ClassBridge</PageTitle>
+<PortalPageHeader Title="Organization settings" Section="Organization"
+                  Description="Your organization's name, address and phone numbers." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_settings is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading settings…</p> }
+}
+else
+{
+    <PortalPanel Title="Details">
+        <form class="row g-3" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <div class="col-12 col-md-8 col-xl-4">
+                <label class="form-label" for="org-name">Organization name</label>
+                <input id="org-name" class="form-control" maxlength="150" required @bind="_settings.Name" disabled="@Busy" />
+            </div>
+            <div class="col-12 col-md-4 col-xl-2">
+                <label class="form-label" for="org-places">Number of places</label>
+                <input id="org-places" class="form-control" type="number" min="1" max="1000" required @bind="_settings.PlacesCount" disabled="@Busy" />
+            </div>
+            <div class="col-12 col-xl-6">
+                <label class="form-label" for="org-address">Address</label>
+                <input id="org-address" class="form-control" maxlength="300" required @bind="_settings.Address" disabled="@Busy" />
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label" for="org-phone">Phone number</label>
+                <input id="org-phone" class="form-control" type="tel" maxlength="30" required @bind="_settings.Phone" disabled="@Busy" />
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label" for="org-phone2">Second phone (optional)</label>
+                <input id="org-phone2" class="form-control" type="tel" maxlength="30" @bind="_settings.SecondPhone" disabled="@Busy" />
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label" for="org-phone3">Third phone (optional)</label>
+                <input id="org-phone3" class="form-control" type="tel" maxlength="30" @bind="_settings.ThirdPhone" disabled="@Busy" />
+            </div>
+            <div class="col-12">
+                <button class="cb-button" type="submit" disabled="@Busy">Save</button>
+            </div>
+        </form>
+    </PortalPanel>
+}
+
+@code {
+    private OrganizationSettings? _settings;
+
+    protected override Task LoadAsync() => RunAsync(async () => _settings = await People.GetSettingsAsync());
+
+    private async Task SaveAsync()
+    {
+        Notice = null;
+        if (_settings is not null && await RunAsync(() => People.SaveSettingsAsync(_settings)))
+        {
+            Notice = "Saved.";
+        }
+    }
+}

@@ -1,0 +1,229 @@
+@* The student's side of QR attendance, under a lesson's video. The code
+   stays locked until the video has played for half its length with the tab
+   in front (js/cb-watch.js reports it; the server does the counting). *@
+
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using Microsoft.JSInterop
+
+@inject ILessonAttendanceGateway Gateway
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (_state is not null)
+{
+    <section class="card mt-3" aria-labelledby="gate-heading">
+        <div class="card-body">
+            <h2 id="gate-heading" class="h5">Attendance</h2>
+
+            @if (_state.IsMarked)
+            {
+                <div class="alert alert-success mb-0" role="status">
+                    @(_state.Status == AttendanceStatus.Present
+                        ? "You are marked present for this lesson."
+                        : "Your attendance for this lesson is already recorded.")
+                </div>
+            }
+            else if (_state.Problem is not null)
+            {
+                <p class="text-muted mb-0">@_state.Problem</p>
+            }
+            else if (_state.IsUnlocked && _state.CodeSvg is not null)
+            {
+                @* The code, and what to do with it beside it (under it on a phone). *@
+                <div class="d-flex flex-wrap align-items-center gap-4">
+                    <button type="button" class="cb-qr" data-link="@_state.Link" disabled="@_busy"
+                            title="Mark my attendance" aria-label="Mark my attendance" @onclick="MarkAsync">
+                        @((MarkupString)_state.CodeSvg)
+                    </button>
+                    <p class="mb-0">Press the code to mark your attendance, or scan it with your phone camera.</p>
+                </div>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap align-items-center gap-4">
+                    <div class="cb-qr is-locked" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <rect x="4" y="10" width="16" height="11" rx="2" />
+                            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                        </svg>
+                    </div>
+                    <div class="flex-grow-1" style="flex-basis: 280px">
+                        <p>Your attendance code unlocks after the video has played for half of its length. Time counts only while the video is playing and this page is in front.</p>
+                        <div class="progress" role="progressbar" aria-label="Watch time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+                            <div class="progress-bar" style="width: @(Percent)%"></div>
+                        </div>
+                        <p class="small text-muted mt-1 mb-0">
+                            <bdi dir="ltr" data-no-tr>@Clock(_state.WatchedSeconds) / @Clock(_state.RequiredSeconds)</bdi>
+                        </p>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    // A shown code is replaced before it runs out.
+    private static readonly TimeSpan CodeAge = TimeSpan.FromMinutes(5);
+
+    [Parameter, EditorRequired] public int LessonId { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly string _watchId = Guid.NewGuid().ToString("N");
+    private DotNetObjectReference<LessonAttendanceGate>? _self;
+    private LessonWatchState? _state;
+    private DateTime _codeAt;
+    private bool _counting;
+    private bool _busy;
+
+    private int Percent => _state is { RequiredSeconds: > 0 }
+        ? Math.Min(100, _state.WatchedSeconds * 100 / _state.RequiredSeconds)
+        : 0;
+
+    private bool Locked => _state is { IsUnlocked: false, IsMarked: false, Problem: null };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Apply(await Gateway.GetWatchAsync(LessonId, Navigation.BaseUri));
+        }
+        catch (Exception)
+        {
+            // The lesson itself still shows; only this box is missing.
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = FollowAsync(_stop.Token);
+        }
+
+        if (Locked == _counting)
+        {
+            return;
+        }
+
+        _counting = Locked;
+
+        if (_counting)
+        {
+            _self ??= DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("cbWatch.start", _self, _watchId);
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("cbWatch.stop", _watchId);
+        }
+    }
+
+    // From cb-watch.js: the tab is in front. watched: the time since the
+    // last report counts too.
+    [JSInvokable]
+    public async Task ReportAsync(bool watched)
+    {
+        if (!Locked)
+        {
+            return;
+        }
+
+        try
+        {
+            Apply(await Gateway.ReportWatchingAsync(LessonId, watched, Navigation.BaseUri));
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception)
+        {
+            // The next report tries again.
+        }
+    }
+
+    private async Task MarkAsync()
+    {
+        _busy = true;
+
+        try
+        {
+            Apply(await Gateway.MarkWatchedAsync(LessonId, Navigation.BaseUri));
+        }
+        catch (Exception)
+        {
+            // The code stays, so the student can press it again.
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // While the code is out, a phone may use it: follow that, and renew it.
+    private async Task FollowAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (_state is not { IsUnlocked: true, IsMarked: false })
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Apply(await Gateway.GetWatchAsync(LessonId, Navigation.BaseUri));
+                    await InvokeAsync(StateHasChanged);
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // Keeps the code on screen until it is old, so it does not flicker.
+    private void Apply(LessonWatchState? next)
+    {
+        if (next?.CodeSvg is not null && _state?.CodeSvg is not null && DateTime.UtcNow - _codeAt < CodeAge)
+        {
+            next.CodeSvg = _state.CodeSvg;
+            next.Link = _state.Link;
+        }
+        else if (next?.CodeSvg is not null)
+        {
+            _codeAt = DateTime.UtcNow;
+        }
+
+        _state = next;
+    }
+
+    private static string Clock(int seconds) =>
+        TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+
+        if (_counting)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("cbWatch.stop", _watchId);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        _self?.Dispose();
+    }
+}

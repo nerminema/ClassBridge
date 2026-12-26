@@ -228,7 +228,7 @@ public sealed class SubmissionService
         if (submission is null)
         {
             throw new ValidationException(
-                "This student has not submitted this assignment yet.");
+                "This student has not submitted this homework yet.");
         }
 
         if (request.Score is { } score && score > assignment.MaxScore)

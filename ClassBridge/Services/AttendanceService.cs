@@ -58,6 +58,7 @@ public class AttendanceService
         public string MarkedByUserId { get; set; } = string.Empty;
         public DateTime UpdatedAtUtc { get; set; }
         public bool WasCorrected { get; set; }
+        public AttendanceMethod Method { get; set; }
     }
 
     // ------------------------------------------------------------ SCR-36
@@ -103,7 +104,8 @@ public class AttendanceService
                 GroupName = s.Group != null ? s.Group.Name : null,
                 s.StartsAtUtc,
                 s.EndsAtUtc,
-                IsCancelled = s.Status == SessionStatus.Cancelled
+                IsCancelled = s.Status == SessionStatus.Cancelled,
+                IsLessonAttendance = s.AttendanceForLessonId != null
             })
             .ToListAsync(cancellationToken);
 
@@ -137,6 +139,7 @@ public class AttendanceService
             StartsAtUtc = s.StartsAtUtc,
             EndsAtUtc = s.EndsAtUtc,
             IsCancelled = s.IsCancelled,
+            IsLessonAttendance = s.IsLessonAttendance,
             StudentCount = studentCounts.GetValueOrDefault(s.GroupId ?? 0),
             MarkedCount = marked
                 .FirstOrDefault(m => m.SessionId == s.Id)?.Count ?? 0
@@ -277,6 +280,7 @@ public class AttendanceService
                     });
 
                     record.Status = entry.Status;
+                    record.Method = AttendanceMethod.Staff;
                     record.MarkedByUserId = access.UserId;
                     record.UpdatedAtUtc = now;
                     notify.Add((entry.StudentId, entry.Status));
@@ -447,6 +451,7 @@ public class AttendanceService
             });
 
             record.Status = request.Status;
+            record.Method = AttendanceMethod.Staff;
             record.MarkedByUserId = access.UserId;
         }
 
@@ -687,6 +692,86 @@ public class AttendanceService
             Rows = rows,
             SessionCount = records.Select(r => r.SessionId).Distinct().Count()
         };
+    }
+
+    // ------------------------------------------------------- lesson codes
+
+    // A student's own attendance, from a lesson's code. What staff already
+    // recorded stays, except an absence: the student did turn up after all.
+    // Added is false when nothing changed. The caller has checked that the
+    // student belongs to the session's group.
+    internal async Task<(bool Added, AttendanceStatus Status)> RecordScanAsync(
+        ApplicationDbContext context,
+        ClassSession session,
+        int studentId,
+        string studentUserId,
+        AttendanceMethod method,
+        CancellationToken cancellationToken = default)
+    {
+        var record = await context.AttendanceRecords.FirstOrDefaultAsync(
+            r => r.SessionId == session.Id && r.StudentId == studentId, cancellationToken);
+
+        if (record is not null && record.Status != AttendanceStatus.Absent)
+        {
+            return (false, record.Status);
+        }
+
+        var before = await ComputeStatsAsync(
+            context, session.WorkspaceId, session.GroupId, [studentId], cancellationToken);
+        var now = DateTime.UtcNow;
+
+        if (record is null)
+        {
+            context.AttendanceRecords.Add(new AttendanceRecord
+            {
+                WorkspaceId = session.WorkspaceId,
+                SessionId = session.Id,
+                StudentId = studentId,
+                Status = AttendanceStatus.Present,
+                Method = method,
+                MarkedByUserId = studentUserId,
+                MarkedAtUtc = now
+            });
+        }
+        else
+        {
+            context.AttendanceChanges.Add(new AttendanceChange
+            {
+                RecordId = record.Id,
+                OldStatus = record.Status,
+                NewStatus = AttendanceStatus.Present,
+                Reason = method == AttendanceMethod.VideoQr
+                    ? "Watched the lesson video"
+                    : "Scanned the lesson code",
+                ChangedByUserId = studentUserId,
+                ChangedAtUtc = now
+            });
+            record.Status = AttendanceStatus.Present;
+            record.Method = method;
+            record.MarkedByUserId = studentUserId;
+            record.UpdatedAtUtc = now;
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The same student, twice at once: the first one counts.
+            context.ChangeTracker.Clear();
+            var saved = await context.AttendanceRecords.AsNoTracking()
+                .Where(r => r.SessionId == session.Id && r.StudentId == studentId)
+                .Select(r => (AttendanceStatus?)r.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (saved is null) throw;
+            return (false, saved.Value);
+        }
+
+        await AfterChangeAsync(
+            context, session, [(studentId, AttendanceStatus.Present)], [studentId], before, cancellationToken);
+
+        return (true, AttendanceStatus.Present);
     }
 
     // ------------------------------------------------------------ helpers
@@ -982,6 +1067,7 @@ public class AttendanceService
                 StudentName = st.FullName,
                 Status = r.Status,
                 Note = r.Note,
+                Method = r.Method,
                 MarkedByUserId = r.MarkedByUserId,
                 UpdatedAtUtc = r.UpdatedAtUtc ?? r.MarkedAtUtc,
                 WasCorrected = context.AttendanceChanges.Any(c => c.RecordId == r.Id)
@@ -1011,6 +1097,7 @@ public class AttendanceService
             StudentName = r.StudentName,
             Status = r.Status,
             Note = r.Note,
+            Method = r.Method,
             MarkedByName = names.GetValueOrDefault(r.MarkedByUserId, "Unknown user"),
             UpdatedAtUtc = r.UpdatedAtUtc,
             WasCorrected = r.WasCorrected
@@ -1057,6 +1144,7 @@ public class AttendanceService
                     StudentName = s.FullName,
                     StudentCode = s.StudentCode,
                     Status = record?.Status,
+                    Method = record?.Method ?? AttendanceMethod.Staff,
                     Note = record?.Note
                 };
             }).ToList()

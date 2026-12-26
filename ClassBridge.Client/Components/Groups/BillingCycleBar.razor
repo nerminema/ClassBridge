@@ -22,7 +22,7 @@
             }
             @if (!string.IsNullOrEmpty(Footnote))
             {
-                <span>@Footnote</span>
+                <span>@Footnote<LocalPrice Egp="FootnoteEgp" /></span>
             }
         </div>
     }
@@ -37,6 +37,9 @@
     [Parameter] public string Title { get; set; } = "Billing cycle";
 
     [Parameter] public string? Footnote { get; set; }
+
+    // A price the footnote asks a student to pay, also shown in their own currency.
+    [Parameter] public decimal FootnoteEgp { get; set; }
 
     [Parameter] public bool Compact { get; set; }
 

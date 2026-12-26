@@ -142,4 +142,7 @@ public sealed class StudentQuizListItem
     public decimal? MaxScore { get; set; }
     public decimal? Percent { get; set; }
     public bool? Passed { get; set; }
+
+    // An attempt at this quiz is flagged for leaving it.
+    public bool Flagged { get; set; }
 }

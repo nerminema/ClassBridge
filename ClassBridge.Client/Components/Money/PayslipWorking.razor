@@ -1,0 +1,41 @@
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+
+@* How a payslip's amount was worked out, and what was written with it. The
+   working is left out for a teacher who may not see their groups' earnings. *@
+
+@* One box, so a phone's stacked table keeps the lines under each other. *@
+<div>
+    @if (Item.Method == PayslipMethod.Percent && Item.Percent is { } percent && Item.BaseNetEgp is { } baseNet)
+    {
+        <span>@($"{percent.ToString("0.##", CultureInfo.InvariantCulture)}% of {Egp(baseNet)}")</span>
+    }
+    else if (Item.Method == PayslipMethod.Manual)
+    {
+        <span>Typed amount</span>
+    }
+
+    @if (Item.Lines.Count > 0)
+    {
+        <details class="small">
+            <summary>Groups</summary>
+            <ul class="mb-0">
+                @foreach (var line in Item.Lines)
+                {
+                    <li><span data-no-tr dir="auto">@line.GroupName</span>: <span class="text-nowrap">@Egp(line.NetEgp)</span></li>
+                }
+            </ul>
+        </details>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Item.Note))
+    {
+        <div class="small text-muted" data-no-tr>@Item.Note</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PayslipItem Item { get; set; } = default!;
+
+    private static string Egp(decimal value) => value.ToString("#,##0.00", CultureInfo.InvariantCulture) + " EGP";
+}

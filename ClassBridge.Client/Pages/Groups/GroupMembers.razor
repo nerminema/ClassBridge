@@ -11,6 +11,7 @@
 
 @inject IJSRuntime JS
 @inject IStaffAccountGateway Accounts
+@inject IOrganizationContextGateway Organization
 
 <PageTitle>@(Group?.Name ?? "Group") - Members - ClassBridge</PageTitle>
 
@@ -165,7 +166,7 @@ else
         </div>
     }
 
-    @if (IsTeacher && !Group.IsArchived)
+    @if (IsTeacher && !Group.IsArchived && _fromOrganization == false)
     {
         <details class="card card-body mb-3">
             <summary class="fw-bold">Create an assistant account</summary>
@@ -175,7 +176,7 @@ else
                 the temporary password and must choose their own.
             </p>
 
-            <form class="row g-3" style="max-width: 56rem" @onsubmit="CreateAssistantAsync" @onsubmit:preventDefault>
+            <form class="row g-3" @onsubmit="CreateAssistantAsync" @onsubmit:preventDefault>
                 <div class="col-12 col-md-4">
                     <label class="form-label" for="new-name">Full name</label>
                     <input id="new-name" class="form-control" maxlength="100" required autocomplete="off"
@@ -238,10 +239,10 @@ else
     }
     else
     {
-        <div class="row g-3">
+        <div class="cb-cards is-tiles" style="--card-min: 360px">
             @foreach (var member in _members)
             {
-                <div class="col-12 col-md-6 col-lg-4" @key="member.UserId">
+                <div @key="member.UserId">
                     <div class="card h-100">
                         <div class="card-body">
                             <div class="d-flex justify-content-between align-items-start gap-2">
@@ -296,7 +297,7 @@ else
                                 }
                                 else
                                 {
-                                    @if (IsTeacher && member.Role == GroupRole.Student)
+                                    @if (IsTeacher && member.Role == GroupRole.Student && _fromOrganization == false)
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_busy"
                                                 @onclick="() => ActAsync(member, GroupMemberAction.MakeAssistant)">
@@ -446,6 +447,16 @@ else
         }
     }
     private CreatedStaffAccount? _created;
+
+    // Organization teachers don't create accounts or promote students:
+    // their organization makes the assistants. Null until loaded.
+    private bool? _fromOrganization;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _fromOrganization = (await Organization.GetMineAsync()).IsTeacher; }
+        catch (Exception) { _fromOrganization = false; }
+    }
 
     // Creates the account and puts it straight into this group.
     private async Task CreateAssistantAsync()

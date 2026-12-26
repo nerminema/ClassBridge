@@ -21,6 +21,11 @@ public sealed class AttemptReviewDetails
     public decimal MaxScore { get; set; }
     public decimal? Score { get; set; }
     public bool? Passed { get; set; }
+    public int LeaveCount { get; set; }
+    public int AwaySeconds { get; set; }
+    public bool Flagged { get; set; }
+    public bool CameraRequired { get; set; }
+    public int RecordedSeconds { get; set; }
     public List<ReviewAnswer> Answers { get; set; } = [];
 }
 

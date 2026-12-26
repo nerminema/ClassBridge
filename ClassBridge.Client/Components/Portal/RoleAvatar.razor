@@ -22,6 +22,11 @@
             <circle cx="18" cy="12.5" r="2.2" />
             <path d="M15.8 20v-.6a3.6 3.6 0 0 1 6.4-2.2" />
             break;
+        case "Organization":
+            <path d="M4 20V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V20" />
+            <path d="M15 10h3.5a1.5 1.5 0 0 1 1.5 1.5V20" />
+            <path d="M2.5 20h19M8 8h3M8 12h3M8 16h3" />
+            break;
         default:
             <circle cx="10" cy="7.5" r="3.2" />
             <path d="M3.5 20v-1a6.5 6.5 0 0 1 13 0v1" />
@@ -40,12 +45,14 @@
         "Admin" => "Admin",
         "Student" => "Student",
         "Parent" => "Parent",
+        "Organization" => "Organization",
         _ => "Teacher"
     };
 
     // The kind of icon for a signed-in user; the most powerful role wins.
     public static string RoleOf(ClaimsPrincipal user) =>
         user.IsInRole("Admin") ? "Admin"
+        : user.IsInRole("Organization") || user.IsInRole("OrganizationManager") ? "Organization"
         : user.IsInRole("Teacher") ? "Teacher"
         : user.IsInRole("Assistant") ? "Assistant"
         : user.IsInRole("Parent") ? "Parent"

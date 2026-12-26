@@ -25,6 +25,9 @@ public class Student
 
     public bool IsArchived { get; set; }
 
+    // Raised when a quiz attempt is flagged; only the teacher removes it.
+    public DateTime? FlaggedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }

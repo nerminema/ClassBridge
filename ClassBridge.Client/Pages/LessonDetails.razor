@@ -7,6 +7,7 @@
 @attribute [Authorize(Roles = "Teacher,Assistant")]
 
 @inject ILessonGateway LessonGateway
+@inject IMaterialGateway MaterialGateway
 
 <PageTitle>Lesson details - ClassBridge</PageTitle>
 
@@ -125,61 +126,29 @@ else if (_lesson is not null)
         </div>
     }
 
-    <h3 class="h6">Materials (@_lesson.Materials.Count)</h3>
+    <h3 class="h6">Materials (@_materials.Count)</h3>
 
-    @if (_lesson.Materials.Count == 0)
+    @if (_materials.Count == 0)
     {
         <p class="text-muted">No materials yet.</p>
     }
     else
     {
-        <ul class="list-group mb-3">
-            @foreach (var material in InOrder)
-            {
-                <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
-                    @key="material.Id">
-                    <span>
-                        @material.Title
-                        <span class="text-muted small">
-                            (@material.FileName, @FormatSize(material.SizeBytes))
-                        </span>
-
-                        @if (material.IsPublished)
-                        {
-                            <span class="badge bg-success ms-2">Published</span>
-                        }
-                        else
-                        {
-                            <span class="badge bg-secondary ms-2">Draft</span>
-                        }
-                    </span>
-
-                    <span class="text-nowrap">
-                        @if (_selected?.Id == material.Id)
-                        {
-                            <button type="button"
-                                    class="btn btn-sm btn-secondary"
-                                    @onclick="CloseViewer">
-                                Close
-                            </button>
-                        }
-                        else
-                        {
-                            <button type="button"
-                                    class="btn btn-sm btn-outline-primary"
-                                    @onclick="() => Open(material)">
-                                Open
-                            </button>
-                        }
-
-                        <a class="btn btn-sm btn-outline-secondary"
-                           href="/api/materials/@material.Id/download">
-                            Download
-                        </a>
-                    </span>
-                </li>
-            }
-        </ul>
+        @* The same rows and actions as the Materials tab, plus Open. *@
+        <div class="mb-3">
+            <MaterialList Materials="InOrder" OnChanged="Replace" OnDeleted="Remove">
+                <Extra Context="material">
+                    @if (_selected?.Id == material.Id)
+                    {
+                        <button type="button" class="cb-button" @onclick="CloseViewer">Close</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="cb-button is-secondary" @onclick="() => Open(material)">Open</button>
+                    }
+                </Extra>
+            </MaterialList>
+        </div>
     }
 
             <a class="btn btn-outline-secondary" href="/lessons">
@@ -187,6 +156,8 @@ else if (_lesson is not null)
             </a>
         </div>
     </div>
+
+    <LessonAttendanceCard LessonId="Id" @key="Id" />
 }
 
 @code {
@@ -194,14 +165,14 @@ else if (_lesson is not null)
     public int Id { get; set; }
 
     private LessonListItem? _lesson;
+    private List<MaterialListItem> _materials = [];
     private MaterialListItem? _selected;
     private bool _loading = true;
     private string? _error;
 
     // Videos first, then the files (PDFs and the rest), each in upload order.
     private IEnumerable<MaterialListItem> InOrder =>
-        (_lesson?.Materials ?? [])
-            .OrderBy(item => MaterialLimits.IsPlayableVideo(item.FileName) ? 0 : 1);
+        _materials.OrderBy(item => MaterialLimits.IsPlayableVideo(item.FileName) ? 0 : 1);
 
     private enum ViewerKind
     {
@@ -223,6 +194,8 @@ else if (_lesson is not null)
             }
             else
             {
+                // The Materials tab's list: it also knows which PDFs are interactive.
+                _materials = await MaterialGateway.GetMaterialsAsync(Id);
                 _selected = InOrder.FirstOrDefault(item => MaterialLimits.IsPlayableVideo(item.FileName));
             }
         }
@@ -250,6 +223,32 @@ else if (_lesson is not null)
         _selected = null;
     }
 
+    private void Replace(MaterialListItem updated)
+    {
+        var index = _materials.FindIndex(item => item.Id == updated.Id);
+
+        if (index >= 0)
+        {
+            _materials[index] = updated;
+        }
+
+        // The viewer shows the new title too.
+        if (_selected?.Id == updated.Id)
+        {
+            _selected = updated;
+        }
+    }
+
+    private void Remove(MaterialListItem deleted)
+    {
+        _materials.RemoveAll(item => item.Id == deleted.Id);
+
+        if (_selected?.Id == deleted.Id)
+        {
+            _selected = null;
+        }
+    }
+
     // Must match the types the server allows to be shown inline.
     private static ViewerKind GetViewerKind(string fileName)
     {
@@ -259,17 +258,6 @@ else if (_lesson is not null)
             ".png" or ".jpg" or ".jpeg" => ViewerKind.Image,
             _ when MaterialLimits.IsPlayableVideo(fileName) => ViewerKind.Video,
             _ => ViewerKind.None
-        };
-    }
-
-    private static string FormatSize(long bytes)
-    {
-        return bytes switch
-        {
-            < 1024 => $"{bytes} B",
-            < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
-            < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.#} MB",
-            _ => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.##} GB"
         };
     }
 }

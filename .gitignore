@@ -366,3 +366,6 @@ FodyWeavers.xsd
 
 # Uploaded teaching materials (local files, never commit)
 ClassBridge/App_Data/materials/
+
+# Camera recordings of students taking quizzes (never commit)
+ClassBridge/App_Data/quiz-recordings/

@@ -8,6 +8,7 @@
 @attribute [Authorize(Roles = "Teacher")]
 
 @inject IGroupGateway GroupGateway
+@inject IOrganizationContextGateway Organizations
 @inject NavigationManager Navigation
 
 <PageTitle>Create group - ClassBridge</PageTitle>
@@ -25,10 +26,13 @@
     <div class="alert alert-danger" role="alert">@_error</div>
 }
 
-<EditForm Model="_form" OnValidSubmit="CreateAsync" style="max-width: 640px">
+<EditForm Model="_form" OnValidSubmit="CreateAsync">
     <DataAnnotationsValidator />
     <ValidationSummary class="text-danger" />
 
+    @* The group on one side, how students pay on the other. *@
+    <div class="cb-two">
+    <div>
     <div class="mb-3">
         <label for="name" class="form-label">Group name</label>
         <InputText id="name"
@@ -50,6 +54,7 @@
     <GroupCatalogFields Form="_form" />
 
     <GroupCodeFields Form="_form" />
+    </div>
 
     <fieldset class="card card-body mb-3">
         <legend class="h5">Payment plan</legend>
@@ -63,15 +68,19 @@
         <GroupPlanFields Form="_form" />
 
         <div class="mb-0">
-            <label for="minStudents" class="form-label">Minimum students before you are paid</label>
+            <label for="minStudents" class="form-label">@(_forOrganization ? "Minimum students before the organization is paid" : "Minimum students before you are paid")</label>
             <input id="minStudents" class="form-control" value="@GroupPricing.DefaultMinStudents" readonly aria-describedby="minStudentsHelp" />
             <div id="minStudentsHelp" class="form-text">
-                Set by ClassBridge. Payments are collected from the first student,
-                but your earnings are held until @GroupPricing.DefaultMinStudents
+                @* One string each, so each has its own Arabic. *@
+                @(_forOrganization
+                    ? "Set by ClassBridge. Payments are collected from the first student, but the organization's earnings are held until"
+                    : "Set by ClassBridge. Payments are collected from the first student, but your earnings are held until")
+                @GroupPricing.DefaultMinStudents
                 students have paid. Contact ClassBridge support to change it.
             </div>
         </div>
     </fieldset>
+    </div>
 
     <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary" disabled="@_saving">
@@ -86,6 +95,19 @@
     private readonly SaveGroupRequest _form = new();
     private bool _saving;
     private string? _error;
+    private bool _forOrganization;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _forOrganization = (await Organizations.GetMineAsync()).IsTeacher;
+        }
+        catch (Exception)
+        {
+            _forOrganization = false;
+        }
+    }
 
     private async Task CreateAsync()
     {

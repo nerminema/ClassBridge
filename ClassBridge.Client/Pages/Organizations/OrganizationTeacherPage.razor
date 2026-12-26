@@ -1,0 +1,90 @@
+@page "/organization/teachers/{TeacherId}"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationDashboardGateway Dashboard
+
+<PageTitle>Teacher progress - ClassBridge</PageTitle>
+<PortalPageHeader Title="@(_teacher?.Name ?? "Teacher progress")" Section="Organization"
+                  Description="This teacher's open groups and how they are doing.">
+    <Actions>
+        <a class="btn btn-outline-secondary" href="/organization/dashboard">Back to dashboard</a>
+    </Actions>
+</PortalPageHeader>
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+@if (_teacher is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading the teacher…</p> }
+}
+else
+{
+    <p class="text-muted mb-3">
+        <span data-no-tr>@_teacher.Email</span>
+        @if (!_teacher.IsActive) { <PortalStatusBadge Text="Disabled" Tone="neutral" /> }
+    </p>
+
+    <PerformanceBar Title="All groups" Summary="_teacher.Performance" />
+
+    @if (_teacher.Groups.Count == 0)
+    {
+        <PortalEmptyState Icon="groups" Title="No open groups"
+                          Description="Groups this teacher makes, or you make for them, appear here." />
+    }
+    else
+    {
+        @foreach (var g in _teacher.Groups)
+        {
+            <section class="cb-panel" @key="g.Id">
+                <div class="cb-panel-heading">
+                    <div>
+                        <h2 data-no-tr>@g.Name</h2>
+                        <p class="cb-panel-description" data-no-tr>
+                            @string.Join(" · ", new[] { g.SubjectName, g.TermName }.Where(x => x is not null))
+                        </p>
+                    </div>
+                    <span class="text-muted">@Students(g.Students)</span>
+                </div>
+                <p class="small mb-2">
+                    <span class="text-muted">Assistants</span>
+                    @if (g.Assistants.Count == 0)
+                    {
+                        <span>—</span>
+                    }
+                    else
+                    {
+                        <span data-no-tr>@string.Join(", ", g.Assistants)</span>
+                    }
+                </p>
+                <PerformanceBar Title="Group performance" Summary="g.Performance" />
+            </section>
+        }
+    }
+}
+
+@code {
+    [Parameter] public string TeacherId { get; set; } = "";
+
+    private OrganizationTeacherProgress? _teacher;
+    private string? _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The same page is reused when moving between teachers.
+        if (_loaded is not null && _loaded != TeacherId) await LoadAsync();
+    }
+
+    protected override Task LoadAsync()
+    {
+        _loaded = TeacherId;
+        _teacher = null;
+        return RunAsync(async () => _teacher = await Dashboard.GetTeacherAsync(TeacherId));
+    }
+
+    private static string Students(int count) => count == 1 ? "1 student" : $"{count} students";
+}

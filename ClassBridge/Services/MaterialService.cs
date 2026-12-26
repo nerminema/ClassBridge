@@ -278,7 +278,19 @@ public sealed class MaterialService
 
         await context.SaveChangesAsync();
 
-        return ToItem(material);
+        // The answer keeps the interactive version, so a rename or publish
+        // does not make the page forget it.
+        var ebook = await context.Ebooks
+            .Where(entry => entry.MaterialId == material.Id)
+            .Select(entry => new { entry.Id, Status = entry.Status.ToString(), entry.IsPublished })
+            .FirstOrDefaultAsync();
+
+        var item = ToItem(material);
+        item.EbookId = ebook?.Id;
+        item.EbookStatus = ebook?.Status;
+        item.EbookPublished = ebook?.IsPublished ?? false;
+
+        return item;
     }
 
     // Returns false when the material is not found in the workspace.

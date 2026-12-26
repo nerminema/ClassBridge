@@ -110,7 +110,8 @@ public sealed class NotificationScheduleService(
             ("materials", run.MaterialsAsync),
             ("payments", run.PaymentsAsync),
             ("dues", run.DuesAsync),
-            ("removals", run.RemovalsAsync)
+            ("removals", run.RemovalsAsync),
+            ("organization-announcements", run.OrganizationAnnouncementsAsync)
         };
 
         if (heavy)
@@ -597,6 +598,38 @@ public sealed class NotificationScheduleService(
 
         // --- marks: homework and quiz results the student can now see ---
 
+        // An organization's announcements from the last few days, told once
+        // to each person they are for. The workspace is left empty, so they
+        // stay out of a teacher's own notification history.
+        public async Task OrganizationAnnouncementsAsync()
+        {
+            var since = now.AddDays(-3);
+            var recent = await db.OrganizationAnnouncements
+                .AsNoTracking()
+                .Where(item => item.ArchivedAtUtc == null && item.PublishedAtUtc >= since &&
+                               item.PublishedAtUtc <= now && item.Organization.IsActive)
+                .OrderBy(item => item.PublishedAtUtc)
+                .Include(item => item.Organization)
+                .ToListAsync(ct);
+
+            var left = Cap;
+
+            foreach (var announcement in recent)
+            {
+                var prefix = $"orgnews:{announcement.Id}:";
+
+                foreach (var userId in await OrganizationAnnouncementService.RecipientsAsync(db, announcement))
+                {
+                    if (await Sent.HasAsync(prefix, userId)) continue;
+                    if (left-- <= 0) return;
+
+                    await Sent.OnceAsync(prefix, userId, null, NotificationType.Announcement,
+                        $"{announcement.Organization.Name}: {announcement.Title}", announcement.Body,
+                        $"/organization-notices/{announcement.Id}");
+                }
+            }
+        }
+
         public async Task ResultsAsync()
         {
             var homework = await db.HomeworkSubmissions
@@ -720,6 +753,8 @@ public sealed class NotificationScheduleService(
                 .AsNoTracking()
                 .Where(session =>
                     session.GroupId != null &&
+                    // A lesson's QR attendance is not a class to announce.
+                    session.AttendanceForLessonId == null &&
                     session.EndsAtUtc > now &&
                     (session.CreatedAtUtc > Recent || session.UpdatedAtUtc > Recent))
                 .OrderBy(session => session.Id)
@@ -1278,12 +1313,22 @@ public sealed class NotificationScheduleService(
                 .Take(Cap)
                 .ToListAsync(ct);
 
+            // An organization receives its teachers' money, so its owner is
+            // told instead of the teacher.
+            var organizationOwners = await (
+                from workspace in db.Workspaces.AsNoTracking()
+                where workspace.OrganizationId != null
+                select new { workspace.Id, workspace.Organization!.OwnerUserId })
+                .ToDictionaryAsync(row => row.Id, row => row.OwnerUserId, ct);
+
             foreach (var group in groups)
             {
                 var (start, end) = LastCycle(group, now);
+                var organizationOwner = organizationOwners.GetValueOrDefault(group.WorkspaceId);
+                var recipient = organizationOwner ?? group.OwnerUserId;
 
                 if (group.CreatedAtUtc >= end ||
-                    await sender.HasAsync($"earnings:{group.Id}:{Stamp(end)}:", group.OwnerUserId))
+                    await sender.HasAsync($"earnings:{group.Id}:{Stamp(end)}:", recipient))
                 {
                     continue;
                 }
@@ -1313,13 +1358,15 @@ public sealed class NotificationScheduleService(
                     ? $" The earnings stay on hold until {group.MinStudentsForPayout} students have paid."
                     : string.Empty;
 
+                // An organization's notice stays out of its teacher's history.
                 await sender.OnceAsync(
-                    $"earnings:{group.Id}:{Stamp(end)}:", group.OwnerUserId, group.WorkspaceId,
+                    $"earnings:{group.Id}:{Stamp(end)}:", recipient,
+                    organizationOwner is null ? group.WorkspaceId : null,
                     NotificationType.Payment,
                     $"{group.Name}: earnings for the billing cycle",
                     $"{Day(start)} to {Day(end)}: {totals.Count} payment(s) brought in " +
                     $"{Egp(totals.Gross - totals.Fee)} after the platform fee (of {Egp(totals.Gross)} paid).{held}",
-                    $"/groups/{group.Id}");
+                    organizationOwner is null ? $"/groups/{group.Id}" : "/organization/earnings");
             }
         }
 

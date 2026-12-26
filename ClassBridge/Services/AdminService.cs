@@ -190,12 +190,21 @@ public sealed class AdminService(
         if (user.IsDisabled == disabled)
             throw Error(409, disabled ? "This account is already disabled." : "This account is already enabled.");
 
+        await using var db = await contextFactory.CreateDbContextAsync();
+        var member = await OrganizationAccess.MemberAsync(db, user.Id);
+        if (!disabled && member is { IsActive: false })
+            throw Error(400, "The organization removed this account. It can be restored from the organization.");
+
         user.IsDisabled = disabled;
         user.DisabledAtUtc = disabled ? DateTime.UtcNow : null;
         Check(await users.UpdateAsync(user));
 
         // A new stamp signs the person out everywhere within a minute.
         Check(await users.UpdateSecurityStampAsync(user));
+
+        // An organization goes off and on with its owner's account.
+        if (member is { Kind: OrganizationMemberKind.Owner })
+            await OrganizationAccess.SetActiveAsync(db, member.OrganizationId, !disabled);
 
         await AuditAsync(admin, disabled ? "user.disable" : "user.enable", "User", user.Id, user.Email);
         return Done(disabled ? $"{Name(user)} is disabled and will be signed out within a minute." : $"{Name(user)} can sign in again.");
@@ -244,6 +253,11 @@ public sealed class AdminService(
         var user = await users.FindByIdAsync(userId) ?? throw UserNotFound();
         if (await users.IsInRoleAsync(user, AppRoles.Referrer))
             throw Error(400, "A referring account keeps its type.");
+        await using (var check = await contextFactory.CreateDbContextAsync())
+        {
+            if (await OrganizationAccess.MemberAsync(check, user.Id) is not null)
+                throw Error(400, "An organization account keeps its type.");
+        }
         var current = (await users.GetRolesAsync(user)).Where(r => AppRoles.AccountTypes.Contains(r)).ToList();
         if (current.Count == 1 && current[0] == request.Role) throw Error(409, $"This account is already a {request.Role}.");
 
@@ -277,6 +291,12 @@ public sealed class AdminService(
             if (user.IsDisabled) throw Error(400, "Enable the account before making it an admin.");
             if (await users.IsInRoleAsync(user, AppRoles.Referrer))
                 throw Error(400, "A referring account cannot also be an admin.");
+            // Its organization's managers could reset its password.
+            await using (var check = await contextFactory.CreateDbContextAsync())
+            {
+                if (await OrganizationAccess.MemberAsync(check, user.Id) is not null)
+                    throw Error(400, "An organization account cannot also be an admin.");
+            }
             Check(await users.AddToRoleAsync(user, AppRoles.Admin));
         }
         else
@@ -525,7 +545,8 @@ public sealed class AdminService(
 
         var since = DateTime.UtcNow.AddDays(-30);
         var sessions = await db.ClassSessions.AsNoTracking()
-            .Where(s => s.GroupId == groupId && s.WorkspaceId == ws && s.EndsAtUtc >= since)
+            .Where(s => s.GroupId == groupId && s.WorkspaceId == ws && s.EndsAtUtc >= since &&
+                        s.AttendanceForLessonId == null)
             .OrderBy(s => s.StartsAtUtc).Take(50)
             .Select(s => new { s.Id, s.Title, s.StartsAtUtc, s.EndsAtUtc, s.Location, s.Status })
             .ToListAsync();
@@ -589,6 +610,107 @@ public sealed class AdminService(
         if (m is null) return null;
 
         return (DbFileStore.Key(DbFileStore.MaterialsArea, m.WorkspaceId, m.StoredFileName), m.FileName, m.ContentType);
+    }
+
+    // =========================================================== organizations
+
+    public async Task<List<AdminOrganizationItem>> GetOrganizationsAsync(ClaimsPrincipal admin, string? search)
+    {
+        RequireAdmin(admin);
+        search = CheckSearch(search);
+        await using var db = await contextFactory.CreateDbContextAsync();
+
+        var query = db.Organizations.AsNoTracking();
+        if (!string.IsNullOrEmpty(search))
+        {
+            query = query.Where(o => o.Name.Contains(search) || o.OwnerUser.FullName.Contains(search) ||
+                                     (o.OwnerUser.Email != null && o.OwnerUser.Email.Contains(search)));
+        }
+
+        var rows = await query.OrderByDescending(o => o.CreatedAtUtc).Take(500)
+            .Select(o => new
+            {
+                o.Id, o.Name, o.Address, o.PlacesCount, o.Phone, o.SecondPhone, o.ThirdPhone, o.OwnerUserId,
+                OwnerName = o.OwnerUser.FullName, OwnerEmail = o.OwnerUser.Email, o.OwnerUser.IsDisabled,
+                o.IsActive, o.CreatedAtUtc,
+                Teachers = o.Members.Count(m => m.Kind == OrganizationMemberKind.Teacher && m.IsActive),
+                Assistants = o.Members.Count(m => m.Kind == OrganizationMemberKind.Assistant && m.IsActive),
+                Managers = o.Members.Count(m => m.Kind == OrganizationMemberKind.Manager && m.IsActive)
+            })
+            .ToListAsync();
+
+        var ids = rows.Select(r => r.Id).ToList();
+        var groups = await db.Groups.AsNoTracking()
+            .Where(g => g.Workspace.OrganizationId != null && ids.Contains(g.Workspace.OrganizationId.Value))
+            .Select(g => new
+            {
+                OrganizationId = g.Workspace.OrganizationId!.Value,
+                g.IsArchived,
+                Collected = db.GroupPayments
+                    .Where(p => p.GroupId == g.Id && p.Status == GroupPaymentStatus.Paid)
+                    .Sum(p => (decimal?)p.AmountEgp) ?? 0m
+            })
+            .ToListAsync();
+        var students = await db.GroupMembers.AsNoTracking()
+            .Where(m => m.Role == GroupRole.Student && m.Status == GroupMemberStatus.Active &&
+                        !m.Group.IsArchived && m.Group.Workspace.OrganizationId != null &&
+                        ids.Contains(m.Group.Workspace.OrganizationId.Value))
+            .Select(m => new { OrganizationId = m.Group.Workspace.OrganizationId!.Value, m.UserId })
+            .Distinct()
+            .ToListAsync();
+
+        return rows.Select(r => new AdminOrganizationItem
+        {
+            Id = r.Id,
+            Name = r.Name,
+            Address = r.Address,
+            PlacesCount = r.PlacesCount,
+            Phones = new[] { r.Phone, r.SecondPhone, r.ThirdPhone }
+                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToList(),
+            OwnerUserId = r.OwnerUserId,
+            OwnerName = string.IsNullOrWhiteSpace(r.OwnerName) ? r.OwnerEmail ?? "Owner" : r.OwnerName,
+            OwnerEmail = r.OwnerEmail,
+            OwnerIsDisabled = r.IsDisabled,
+            Teachers = r.Teachers,
+            Assistants = r.Assistants,
+            Managers = r.Managers,
+            Groups = groups.Count(g => g.OrganizationId == r.Id && !g.IsArchived),
+            ActiveStudents = students.Count(s => s.OrganizationId == r.Id),
+            CollectedEgp = groups.Where(g => g.OrganizationId == r.Id).Sum(g => g.Collected),
+            IsActive = r.IsActive,
+            CreatedAtUtc = U(r.CreatedAtUtc)
+        }).ToList();
+    }
+
+    public async Task<AdminActionResult> SetOrganizationActiveAsync(
+        ClaimsPrincipal admin, int organizationId, bool active)
+    {
+        RequireAdmin(admin);
+        await using var db = await contextFactory.CreateDbContextAsync();
+
+        var organization = await db.Organizations.AsNoTracking()
+            .Where(o => o.Id == organizationId)
+            .Select(o => new { o.Name, o.IsActive, o.OwnerUser.IsDisabled })
+            .FirstOrDefaultAsync() ?? throw Error(404, "The organization could not be found.");
+
+        if (organization.IsActive == active)
+        {
+            throw Error(409, active
+                ? "This organization is already on."
+                : "This organization is already switched off.");
+        }
+
+        // Its owner couldn't sign in to it anyway.
+        if (active && organization.IsDisabled)
+            throw Error(400, "Enable the owner's account first, on the Users page.");
+
+        await OrganizationAccess.SetActiveAsync(db, organizationId, active);
+        await AuditAsync(admin, active ? "organization.enable" : "organization.disable", "Organization",
+            organizationId.ToString(CultureInfo.InvariantCulture), organization.Name);
+
+        return Done(active
+            ? $"{organization.Name} is switched on again."
+            : $"{organization.Name} is switched off. Its staff are signed out within a minute.");
     }
 
     // ================================================================ payments
@@ -729,9 +851,14 @@ public sealed class AdminService(
             orderby w.RequestedAtUtc
             select new { w, w.User.FullName, w.User.Email }).ToListAsync();
 
+        // Organization owners ask for their teachers' money, so name both.
+        var organizations = await db.Organizations.AsNoTracking()
+            .ToDictionaryAsync(o => o.OwnerUserId, o => o.Name);
+
         var withdrawals = requests.Select(r => new AdminWithdrawalRequest
         {
-            TeacherName = string.IsNullOrWhiteSpace(r.FullName) ? r.Email ?? "Teacher" : r.FullName,
+            TeacherName = (organizations.TryGetValue(r.w.UserId, out var organization) ? organization + " · " : "") +
+                          (string.IsNullOrWhiteSpace(r.FullName) ? r.Email ?? "Teacher" : r.FullName),
             TeacherEmail = r.Email,
             RequestedEgp = r.w.RequestedEgp!.Value,
             RequestedAtUtc = DateTime.SpecifyKind(r.w.RequestedAtUtc ?? DateTime.UtcNow, DateTimeKind.Utc),
@@ -791,9 +918,12 @@ public sealed class AdminService(
             PaidByUserId = adminId
         });
 
-        // Money sent counts against what the teacher asked to withdraw.
-        var ownerId = await db.Groups.Where(g => g.Id == group.Id).Select(g => g.OwnerUserId).SingleAsync();
-        var asked = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == ownerId);
+        // Money sent counts against what was asked to withdraw: by the
+        // teacher, or by the owner of the organization they belong to.
+        var payeeId = await db.Groups.Where(g => g.Id == group.Id)
+            .Select(g => g.Workspace.Organization != null ? g.Workspace.Organization.OwnerUserId : g.OwnerUserId)
+            .SingleAsync();
+        var asked = await db.TeacherWithdrawals.SingleOrDefaultAsync(w => w.UserId == payeeId);
         if (asked?.RequestedEgp is { } wanted)
         {
             asked.RequestedEgp = wanted > request.AmountEgp ? wanted - request.AmountEgp : null;
@@ -819,8 +949,18 @@ public sealed class AdminService(
             .ToDictionaryAsync(x => x.GroupId, x => x.Amount);
 
         var ids = paid.Select(p => p.GroupId).Union(paidOut.Keys).ToList();
+        // An organization's groups are paid out to its owner.
         var groups = await db.Groups.AsNoTracking().Where(g => ids.Contains(g.Id))
-            .Select(g => new { g.Id, g.Name, g.PayoutUnlockedAtUtc, OwnerName = g.OwnerUser.FullName, OwnerEmail = g.OwnerUser.Email })
+            .Select(g => new
+            {
+                g.Id, g.Name, g.PayoutUnlockedAtUtc,
+                OwnerName = g.Workspace.Organization != null
+                    ? g.Workspace.Organization.Name + " · " + g.Workspace.Organization.OwnerUser.FullName
+                    : g.OwnerUser.FullName,
+                OwnerEmail = g.Workspace.Organization != null
+                    ? g.Workspace.Organization.OwnerUser.Email
+                    : g.OwnerUser.Email
+            })
             .ToDictionaryAsync(g => g.Id);
 
         return ids.Where(groups.ContainsKey).Select(id =>

@@ -19,6 +19,10 @@
             @(group.BillingInterval == BillingInterval.PerLesson
                 ? "Open the group to rejoin for free."
                 : $"Pay {group.FeeEgp:0.##} EGP to get back in.")
+            @if (group.BillingInterval != BillingInterval.PerLesson)
+            {
+                <LocalPrice Egp="group.FeeEgp" />
+            }
         </span>
         <a class="btn btn-sm btn-danger" href="@($"/groups/{group.Id}/classroom")">Pay now</a>
     </div>
@@ -31,6 +35,7 @@
             <strong>@group.Name</strong> renews on
             @WorkspaceTime.ToLocal(group.PaidUntilUtc!.Value).ToString("ddd d MMM, HH:mm")
             (@Left(group.PaidUntilUtc.Value) left). Pay @group.FeeEgp.ToString("0.##") EGP to keep access.
+            <LocalPrice Egp="group.FeeEgp" />
         </span>
         <a class="btn btn-sm btn-outline-dark" href="@($"/groups/{group.Id}/classroom")">Renew</a>
     </div>

@@ -303,6 +303,27 @@ Check(AnswerMatcher.WithInclude("Text\ninclude: word", 4000) == "Text\ninclude: 
 Check(AnswerMatcher.WithInclude(new string('a', 3000), 4000)!.Length == 3000, "Too long stays for the teacher");
 Check(AnswerMatcher.AsInclude("Paris", 1000) == "include: Paris" && AnswerMatcher.AsInclude("15", 1000) == "15", "Fill in the blank include");
 
+// ---- include words picked from the model answer ----
+const string picked = "1- Plants make food by photosynthesis, using light energy.\r\nThey release oxygen.";
+var offered = AnswerWords.Of(picked);
+Check(string.Join(' ', offered.Select(w => w.Text)) == "Plants make food by photosynthesis using light energy They release oxygen",
+    "Words offered without list numbers or punctuation: " + string.Join(' ', offered.Select(w => w.Text)));
+Check(offered[7].Line == 0 && offered[8].Line == 1, "Words know their line");
+Check(AnswerWords.Stretch(picked, offered, "light", 7) == "light energy", "Phrase stretched forwards");
+Check(AnswerWords.Stretch(picked, offered, "Energy", 4) == "photosynthesis, using light energy", "Phrase stretched backwards");
+Check(AnswerWords.Stretch(picked, offered, "light energy", 6) == "light energy", "A word already inside changes nothing");
+Check(AnswerWords.Stretch(picked, offered, "oxygen", 0) is null, "No phrase across lines");
+Check(AnswerWords.Stretch(picked, offered, "chlorophyll", 0) is null, "No phrase from a word that is not there");
+Check(AnswerMatcher.Matches("plants use light energy", AnswerWords.Stretch(picked, offered, "light", 7)!, null), "A picked phrase is marked");
+Check(AnswerWords.Used(offered, ["Light Energy", "\"oxygen\""]).Order().SequenceEqual(new[] { 6, 7, 10 }), "Picked words shown as used");
+var equation = AnswerWords.Of("x = -3 | س = 3");
+Check(equation.Select(w => w.Text).SequenceEqual(new[] { "x", "-3", "س", "3" }) && equation[2].Line == 1, "Signs and accepted answers");
+Check(AnswerWords.Stretch("x = -3 | س = 3", equation, "x", 1) == "x = -3", "An equation as a phrase");
+Check(AnswerWords.Unquote("“alkane”") is ("alkane", true) && AnswerWords.Unquote("alkane") is ("alkane", false), "Exact terms read");
+var exactTerm = AnswerWords.Quote("alkane", true);
+Check(!AnswerMatcher.Matches("alkene", exactTerm, null) && AnswerMatcher.Matches("an alkane gas", exactTerm, null), "Exact terms marked exactly");
+Check(AnswerMatcher.TermsOf(IncludeLines.Join("It is an alkane.", [exactTerm])).SequenceEqual(new[] { exactTerm }), "Exact terms saved");
+
 // ---- ebook answers with include words ----
 decimal? Ebook(EbookFieldKind kind, string key, string answer, decimal points = 2) =>
     ClassBridge.Services.Ebooks.EbookService.AutoScore(

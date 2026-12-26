@@ -41,6 +41,10 @@ public class LessonMaterial
     // only ever picked up once.
     public bool VariantsReady { get; set; }
 
+    // A video's length, read from the file the first time attendance needs
+    // it. Null = not read yet, 0 = the file does not say.
+    public int? DurationSeconds { get; set; }
+
     public ICollection<MaterialVariant> Variants { get; set; }
         = new List<MaterialVariant>();
 }

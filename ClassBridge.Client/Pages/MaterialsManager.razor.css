@@ -143,88 +143,6 @@
     margin-bottom: 28px;
 }
 
-.mm-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 8px;
-}
-
-.mm-item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 14px;
-    padding: 12px 14px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-}
-
-.mm-ico {
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    background: var(--chip-plain);
-    color: var(--text-muted);
-}
-
-.mm-ico.is-video {
-    background: var(--teal-soft);
-    color: var(--teal-soft-ink);
-}
-
-.mm-main {
-    flex: 1 1 220px;
-    min-width: 0;
-    display: grid;
-}
-
-.mm-main b,
-.mm-main small {
-    overflow-wrap: anywhere;
-}
-
-.mm-main small {
-    color: var(--text-muted);
-}
-
-.mm-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    margin-inline-start: auto;
-}
-
-.mm-ask {
-    font-weight: 600;
-}
-
-.mm-link {
-    border: 0;
-    background: none;
-    padding: 6px 4px;
-    font: inherit;
-    font-size: .9rem;
-    font-weight: 600;
-    color: var(--teal);
-    text-decoration: none;
-    cursor: pointer;
-}
-
-.mm-link:hover {
-    text-decoration: underline;
-}
-
-.mm-link.is-danger {
-    color: var(--danger);
-}
-
 @media (max-width: 575px) {
     .mm-add {
         padding: 14px;
@@ -232,10 +150,5 @@
 
     .mm-drop {
         padding: 16px;
-    }
-
-    .mm-actions {
-        width: 100%;
-        margin-inline-start: 0;
     }
 }

@@ -24,17 +24,20 @@ public class StudentWorkController : ControllerBase
     private readonly MaterialService _materials;
     private readonly AssignmentMaterialService _assignmentMaterials;
     private readonly StudentProgressService _progress;
+    private readonly QuizRecordingService _recordings;
 
     public StudentWorkController(
         StudentWorkService work,
         MaterialService materials,
         AssignmentMaterialService assignmentMaterials,
-        StudentProgressService progress)
+        StudentProgressService progress,
+        QuizRecordingService recordings)
     {
         _work = work;
         _materials = materials;
         _assignmentMaterials = assignmentMaterials;
         _progress = progress;
+        _recordings = recordings;
     }
 
     // Homework, quizzes and grades across all the student's groups.
@@ -286,6 +289,54 @@ public class StudentWorkController : ControllerBase
         });
     }
 
+    [HttpPost("attempts/{id:int}/away")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> ReportAway(
+        int id,
+        [FromBody] QuizAwayReport report)
+    {
+        return RunAsync(async () =>
+        {
+            var state = await _work.ReportAwayAsync(User, id, report);
+
+            return state is null ? NotFound() : Ok(state);
+        });
+    }
+
+    // One piece of the camera recording of an open camera quiz, as raw
+    // bytes (cb-camera.js).
+    [HttpPost("attempts/{id:int}/recording")]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(QuizRecordingService.MaxPieceBytes)]
+    public Task<IActionResult> AppendRecording(
+        int id,
+        [FromQuery] long key,
+        [FromQuery] long offset,
+        [FromQuery] int elapsedMs,
+        [FromQuery] string? type,
+        CancellationToken cancellationToken)
+    {
+        return RunAsync(async () =>
+        {
+            using var piece = new MemoryStream();
+            await Request.Body.CopyToAsync(piece, cancellationToken);
+
+            var result = await _recordings.AppendAsync(
+                User, id, key, offset, elapsedMs, type,
+                piece.GetBuffer().AsMemory(0, (int)piece.Length), cancellationToken);
+
+            // Problem() writes a body, so the not-found page is not run
+            // again for these.
+            return result switch
+            {
+                RecordingResult.Saved => NoContent(),
+                RecordingResult.NotFound => NotFound(),
+                RecordingResult.Gap => Problem(statusCode: StatusCodes.Status409Conflict),
+                RecordingResult.Busy => Problem(statusCode: StatusCodes.Status503ServiceUnavailable),
+                _ => Problem(statusCode: StatusCodes.Status422UnprocessableEntity)
+            };
+        });
+    }
 
     private async Task<IActionResult> RunAsync(
         Func<Task<IActionResult>> action)

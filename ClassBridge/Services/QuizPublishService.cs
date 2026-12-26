@@ -230,7 +230,8 @@ public sealed class QuizPublishService
             MaxAttempts = quiz.MaxAttempts,
             PassingPercent = quiz.PassingPercent,
             IsPublished = quiz.IsPublished,
-            Marking = quiz.Marking
+            Marking = quiz.Marking,
+            CameraRequired = quiz.CameraRequired
         };
     }
 

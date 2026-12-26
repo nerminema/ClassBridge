@@ -13,8 +13,8 @@
 @if (Model.Email != null)
 {
     <p class="alert alert-success">Linked account <strong>@Model.Email</strong></p>
-    <p>Paste the form's editor URL in an assignment. Enable verified email collection and publish the form for students.</p>
-    <a href="/assignments/new" class="btn btn-primary mb-3">New assignment</a>
+    <p>Paste the form's editor URL into the homework. Enable verified email collection and publish the form for students.</p>
+    <a href="/assignments/new" class="btn btn-primary mb-3">New homework</a>
 }
 @if (!Model.Enabled || !Request.IsHttps)
 {

@@ -53,6 +53,12 @@ public sealed class ServerAdminGateway(
     public async Task<AdminActionResult> ReactivateGroupAsync(int groupId) =>
         await admin.SetGroupSuspendedAsync(await U(), groupId, false, null);
 
+    public async Task<List<AdminOrganizationItem>> GetOrganizationsAsync(string? search) =>
+        await admin.GetOrganizationsAsync(await U(), search);
+
+    public async Task<AdminActionResult> SetOrganizationActiveAsync(int organizationId, bool active) =>
+        await admin.SetOrganizationActiveAsync(await U(), organizationId, active);
+
     public async Task<AdminPaymentListResponse> GetPaymentsAsync(AdminPaymentQuery query) =>
         await admin.GetPaymentsAsync(await U(), query);
 

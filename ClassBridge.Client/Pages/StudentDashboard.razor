@@ -98,9 +98,9 @@
                 @if (announcements.Count == 0) { <p class="cb-empty-line">Announcements from your teachers will appear here.</p> }
                 @foreach (var item in announcements.Take(announcementsShown))
                 {
-                    <article class="cb-announce" @key="item.Id">
+                    <article class="cb-announce" @key="item.Key">
                         <header class="cb-announce-head">
-                            <span class="cb-avatar is-teacher" aria-hidden="true"><RoleAvatar Role="Teacher" Size="22" /></span>
+                            <span class="cb-avatar is-teacher" aria-hidden="true"><RoleAvatar Role="@(item.FromOrganization ? "Organization" : "Teacher")" Size="22" /></span>
                             <span class="cb-announce-who">
                                 <b dir="auto" data-no-tr>@item.AuthorName</b>
                                 <span class="cb-announce-meta">

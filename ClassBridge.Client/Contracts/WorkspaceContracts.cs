@@ -111,6 +111,10 @@ public sealed class GroupFormOptions
     public List<SubjectItem> Subjects { get; set; } = [];
     public List<TermItem> Terms { get; set; } = [];
     public List<StaffMemberItem> Assistants { get; set; } = [];
+
+    // An organization's teacher picks from the organization's assistants
+    // and doesn't add accounts.
+    public bool FromOrganization { get; set; }
 }
 
 // --------------------------------------------------------------- audit

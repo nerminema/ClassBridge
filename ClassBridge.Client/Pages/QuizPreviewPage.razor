@@ -48,6 +48,10 @@ else
                 &middot; Questions: @_preview.Questions.Count
                 &middot; Total points: @_preview.TotalPoints.ToString("0.##")
             </p>
+            @if (quiz.CameraRequired)
+            {
+                <p class="mb-0 mt-1"><span class="badge bg-info text-dark">Open camera quiz</span></p>
+            }
         </div>
     </div>
 

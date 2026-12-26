@@ -35,9 +35,16 @@ else
         Due @Local(_homework.DueAtUtc) - max score @_homework.MaxScore.ToString("0.##")
     </p>
 
+    @* What the teacher set on one side, the student's own work on the other.
+       With nothing set, the work takes the whole width. *@
+    var hasBrief = !string.IsNullOrWhiteSpace(_homework.Instructions) || _homework.Materials.Count > 0;
+    <div class="@(hasBrief ? "cb-two" : null)">
+    @if (hasBrief)
+    {
+    <div>
     @if (!string.IsNullOrWhiteSpace(_homework.Instructions))
     {
-        <section class="card card-body mb-3" style="max-width: 760px" aria-labelledby="instructions-heading">
+        <section class="card card-body mb-3" aria-labelledby="instructions-heading">
             <h2 id="instructions-heading" class="h5">Instructions</h2>
             <AssignmentInstructions Instructions="@_homework.Instructions" />
         </section>
@@ -45,7 +52,7 @@ else
 
     @if (_homework.Materials.Count > 0)
     {
-        <section class="card card-body mb-3" style="max-width: 760px" aria-labelledby="materials-heading">
+        <section class="card card-body mb-3" aria-labelledby="materials-heading">
             <h2 id="materials-heading" class="h5">Materials from your teacher</h2>
             <ul class="mb-0">
                 @foreach (var material in _homework.Materials)
@@ -58,10 +65,12 @@ else
             </ul>
         </section>
     }
-
+    </div>
+    }
+    <div>
     @if (_homework.GradePublished)
     {
-        <div class="alert alert-success" style="max-width: 760px" role="status">
+        <div class="alert alert-success" role="status">
             <h2 class="h5">Your grade</h2>
             <p class="mb-1">
                 @(_homework.Score is { } score ? score.ToString("0.##") : "-") / @_homework.MaxScore.ToString("0.##")
@@ -75,7 +84,7 @@ else
     }
     else if (_homework.SubmittedAtUtc is not null)
     {
-        <div class="alert @(_homework.WasLate ? "alert-warning" : "alert-info")" style="max-width: 760px" role="status">
+        <div class="alert @(_homework.WasLate ? "alert-warning" : "alert-info")" role="status">
             You handed this in on @Local(_homework.SubmittedAtUtc.Value)@(_homework.WasLate ? " (late)" : "").
             Your teacher has not published a grade yet.
         </div>
@@ -83,12 +92,12 @@ else
 
     @if (_error is not null)
     {
-        <div class="alert alert-danger" style="max-width: 760px" role="alert">@_error</div>
+        <div class="alert alert-danger" role="alert">@_error</div>
     }
 
     @if (_homework.EbookId is { } ebookId)
     {
-        <section class="card card-body mb-3" style="max-width: 760px">
+        <section class="card card-body mb-3">
             <h2 class="h5">Interactive exercise</h2>
             <p>Fill in the pages your teacher chose, then submit. Your answers are marked and your grade appears here.</p>
             <p class="mb-0">
@@ -102,7 +111,7 @@ else
     {
         @if (_homework.IsPastDue)
         {
-            <div class="alert alert-warning" style="max-width: 760px" role="status">
+            <div class="alert alert-warning" role="status">
                 The deadline has passed. Late work is accepted
                 @(_homework.LatePenaltyPercent > 0
                     ? $"with a {_homework.LatePenaltyPercent}% penalty."
@@ -110,7 +119,7 @@ else
             </div>
         }
 
-        <EditForm Model="_form" OnValidSubmit="SubmitAsync" style="max-width: 760px">
+        <EditForm Model="_form" OnValidSubmit="SubmitAsync">
             <DataAnnotationsValidator />
             <ValidationSummary class="text-danger" />
 
@@ -209,12 +218,12 @@ else
     {
         @if (_homework.CannotSubmitReason is not null && !_homework.GradePublished)
         {
-            <div class="alert alert-secondary" style="max-width: 760px" role="status">@_homework.CannotSubmitReason</div>
+            <div class="alert alert-secondary" role="status">@_homework.CannotSubmitReason</div>
         }
 
         @if (!string.IsNullOrWhiteSpace(_homework.MyResponse) || _homework.MyFiles.Count > 0)
         {
-            <section class="card card-body" style="max-width: 760px" aria-labelledby="mine-heading">
+            <section class="card card-body" aria-labelledby="mine-heading">
                 <h2 id="mine-heading" class="h5">Your answer</h2>
 
                 @if (!string.IsNullOrWhiteSpace(_homework.MyResponse))
@@ -237,6 +246,8 @@ else
             </section>
         }
     }
+    </div>
+    </div>
 }
 
 @code {

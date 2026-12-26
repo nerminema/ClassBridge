@@ -1,0 +1,298 @@
+@page "/organization/payslips"
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Money
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Organization,OrganizationManager")]
+@inject IOrganizationMoneyGateway Finance
+@inject IJSRuntime JS
+
+<PageTitle>Payslips - ClassBridge</PageTitle>
+<PortalPageHeader Title="Payslips" Section="Organization"
+                  Description="Tell each teacher how much they earned. A payslip is a record: you pay them outside ClassBridge." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+
+@if (_view is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading payslips…</p> }
+}
+else
+{
+    <PortalPanel Title="New payslip">
+        @if (_view.Teachers.Count == 0)
+        {
+            <PortalEmptyState Icon="students" Title="No teachers yet" Description="Add your teachers on the People page first." />
+        }
+        else
+        {
+            <form class="row g-3" @onsubmit="SendAsync" @onsubmit:preventDefault>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="ps-teacher">Teacher</label>
+                    <select id="ps-teacher" class="form-select" @bind="_new.TeacherUserId" @bind:after="PreviewAsync" disabled="@Busy">
+                        <option value="">Choose a teacher</option>
+                        @foreach (var t in _view.Teachers)
+                        {
+                            <option value="@t.UserId">@(t.IsActive ? t.Name : $"{t.Name} (disabled)")</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="ps-from">From</label>
+                    <input id="ps-from" type="date" class="form-control" @bind="_new.From" @bind:after="PreviewAsync"
+                           max="@Iso(_view.Today)" disabled="@Busy" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label" for="ps-to">To</label>
+                    <input id="ps-to" type="date" class="form-control" @bind="_new.To" @bind:after="PreviewAsync"
+                           max="@Iso(_view.Today)" disabled="@Busy" />
+                </div>
+                <fieldset class="col-12">
+                    <legend class="form-label fs-6">How much</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ps-method" id="ps-percent"
+                               checked="@(_new.Method == PayslipMethod.Percent)" @onchange="() => _new.Method = PayslipMethod.Percent" />
+                        <label class="form-check-label" for="ps-percent">A percentage of their groups' earnings</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ps-method" id="ps-manual"
+                               checked="@(_new.Method == PayslipMethod.Manual)" @onchange="() => _new.Method = PayslipMethod.Manual" />
+                        <label class="form-check-label" for="ps-manual">An amount I type</label>
+                    </div>
+                </fieldset>
+                @if (_new.Method == PayslipMethod.Percent)
+                {
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <label class="form-label" for="ps-share">Percentage</label>
+                        <input id="ps-share" type="number" min="0.01" max="100" step="0.01" class="form-control"
+                               @bind="_new.Percent" @bind:event="oninput" />
+                    </div>
+                }
+                else
+                {
+                    <div class="col-12 col-sm-6 col-md-3">
+                        <label class="form-label" for="ps-amount">Amount (EGP)</label>
+                        <input id="ps-amount" type="number" min="0.01" max="10000000" step="0.01" class="form-control"
+                               @bind="_new.AmountEgp" @bind:event="oninput" />
+                    </div>
+                }
+                <div class="col-12">
+                    <label class="form-label" for="ps-note">Note (optional)</label>
+                    <textarea id="ps-note" class="form-control" rows="2" maxlength="500" @bind="_new.Note"></textarea>
+                </div>
+
+                @if (_preview is not null)
+                {
+                    <div class="col-12">
+                        <p class="mb-1">
+                            <span>Their groups earned</span> <strong>@Money(_preview.BaseNetEgp)</strong>
+                            <span>after the ClassBridge fee.</span> <span class="text-muted">@($"{_preview.Payments} payment(s)")</span>
+                        </p>
+                        @if (_preview.Lines.Count > 0)
+                        {
+                            <ul class="small mb-2">
+                                @foreach (var line in _preview.Lines)
+                                {
+                                    <li><span data-no-tr dir="auto">@line.GroupName</span>: <span class="text-nowrap">@Money(line.NetEgp)</span></li>
+                                }
+                            </ul>
+                        }
+                        @if (_preview.Overlapping.Count > 0)
+                        {
+                            <div class="alert alert-warning">
+                                <p class="mb-1">Some of these days are already on another payslip:</p>
+                                <ul class="mb-0">
+                                    @foreach (var other in _preview.Overlapping)
+                                    {
+                                        <li>@($"{Date(other.PeriodFrom)} – {Date(other.PeriodTo)}: {Money(other.AmountEgp)}")</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                        @if (Amount is { } amount)
+                        {
+                            <p class="fs-5 mb-0"><span>This payslip:</span> <strong>@Money(amount)</strong></p>
+                        }
+                    </div>
+                }
+
+                <div class="col-12">
+                    <button class="cb-button" type="submit" disabled="@(Busy || _new.TeacherUserId == "")">Send payslip</button>
+                </div>
+            </form>
+        }
+    </PortalPanel>
+
+    <PortalPanel Title="Sent payslips">
+        <Actions>
+            <label class="visually-hidden" for="sent-teacher">Teacher</label>
+            <select id="sent-teacher" class="form-select form-select-sm" style="max-width: 14rem" @bind="_filter">
+                <option value="">All teachers</option>
+                @foreach (var t in _view.Teachers)
+                {
+                    <option value="@t.UserId">@t.Name</option>
+                }
+            </select>
+        </Actions>
+        <ChildContent>
+            @{ var shown = _view.Payslips.Where(p => _filter == "" || p.TeacherUserId == _filter).ToList(); }
+            @if (shown.Count == 0)
+            {
+                <PortalEmptyState Icon="report" Title="No payslips" Description="Payslips you send appear here." />
+            }
+            else
+            {
+                <div class="cb-table-wrap">
+                    <table class="cb-table">
+                        <caption class="visually-hidden">Sent payslips</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Sent</th>
+                                <th scope="col">Teacher</th>
+                                <th scope="col">Days</th>
+                                <th scope="col">How</th>
+                                <th scope="col">Amount</th>
+                                <th scope="col">Status</th>
+                                <th scope="col"><span class="visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in shown)
+                            {
+                                <tr @key="p.Id">
+                                    <td>@DateTimeText(p.SentAtUtc)</td>
+                                    <td data-no-tr>@p.TeacherName</td>
+                                    <td>@($"{Date(p.PeriodFrom)} – {Date(p.PeriodTo)}")</td>
+                                    <td><PayslipWorking Item="p" /></td>
+                                    <td><strong>@Money(p.AmountEgp)</strong></td>
+                                    <td>
+                                        @if (p.CancelledAtUtc is not null) { <PortalStatusBadge Text="Cancelled" Tone="neutral" /> }
+                                        else if (p.PaidAtUtc is not null) { <PortalStatusBadge Text="Paid" Tone="success" /> }
+                                        else { <PortalStatusBadge Text="Not paid yet" Tone="warning" /> }
+                                    </td>
+                                    <td>
+                                        @if (p.CancelledAtUtc is null)
+                                        {
+                                            <div class="d-flex flex-wrap gap-2 justify-content-end">
+                                                @if (p.PaidAtUtc is null)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy" @onclick="() => MarkAsync(p, true)">Mark paid</button>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@Busy" @onclick="() => CancelAsync(p)">Cancel payslip</button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy" @onclick="() => MarkAsync(p, false)">Undo paid</button>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </ChildContent>
+    </PortalPanel>
+}
+
+@code {
+    [SupplyParameterFromQuery] private string? Teacher { get; set; }
+    [SupplyParameterFromQuery] private string? From { get; set; }
+    [SupplyParameterFromQuery] private string? To { get; set; }
+
+    private OrganizationPayslips? _view;
+    private NewPayslip _new = new();
+    private PayslipPreview? _preview;
+    private string _filter = "";
+    private bool _started;
+
+    // What the payslip would come to, from the latest preview.
+    private decimal? Amount
+    {
+        get
+        {
+            if (_new.Method == PayslipMethod.Manual) return _new.AmountEgp is > 0 ? _new.AmountEgp : null;
+            if (_preview is null || _new.Percent is not (> 0 and <= 100)) return null;
+            return PayslipRules.Share(_preview.BaseNetEgp, _new.Percent.Value);
+        }
+    }
+
+    protected override async Task LoadAsync()
+    {
+        await RunAsync(async () => _view = await Finance.GetPayslipsAsync());
+        if (_view is null || _started) return;
+        _started = true;
+
+        // This month so far, unless the earnings screen passed its choice.
+        _new.From = Day(From) ?? new DateOnly(_view.Today.Year, _view.Today.Month, 1);
+        _new.To = Day(To) is { } to && to <= _view.Today ? to : _view.Today;
+        if (_view.Teachers.Any(t => t.UserId == Teacher))
+        {
+            _new.TeacherUserId = Teacher!;
+            _filter = Teacher!;
+        }
+        await PreviewAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        _preview = null;
+        if (_new.TeacherUserId == "" || _new.From == default || _new.To == default) return;
+        await RunAsync(async () => _preview = await Finance.PreviewPayslipAsync(_new.TeacherUserId, _new.From, _new.To));
+    }
+
+    private async Task SendAsync()
+    {
+        if (Busy || _new.TeacherUserId == "") return;
+        Notice = null;
+
+        // Looked up again, so the question shows today's figures.
+        await PreviewAsync();
+        if (_preview is null) return;
+
+        var name = _view?.Teachers.FirstOrDefault(t => t.UserId == _new.TeacherUserId)?.Name ?? "";
+
+        // With no amount to ask about, the server says what is wrong.
+        if (Amount is { } amount && amount > 0)
+        {
+            var question = $"Send {name} a payslip of {Money(amount)}?";
+            if (_preview.Overlapping.Count > 0) question += " Some of these days are already on another payslip.";
+            if (!await JS.InvokeAsync<bool>("CB.confirm", question)) return;
+        }
+        _new.AllowOverlap = _preview.Overlapping.Count > 0;
+
+        if (await RunAsync(() => Finance.SendPayslipAsync(_new)))
+        {
+            Notice = $"Payslip sent to {name}.";
+            _new = new NewPayslip { From = _new.From, To = _new.To, Method = _new.Method };
+            _preview = null;
+            await ReloadAsync();
+        }
+    }
+
+    private async Task MarkAsync(PayslipItem p, bool paid)
+    {
+        Notice = null;
+        await RunAsync(() => Finance.SetPayslipPaidAsync(p.Id, paid));
+        await ReloadAsync();
+    }
+
+    private async Task CancelAsync(PayslipItem p)
+    {
+        if (!await JS.InvokeAsync<bool>("CB.confirm", "Cancel this payslip? The teacher is told it was cancelled.")) return;
+        Notice = null;
+        await RunAsync(() => Finance.CancelPayslipAsync(p.Id));
+        await ReloadAsync();
+    }
+
+    private static string Iso(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateOnly? Day(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+}

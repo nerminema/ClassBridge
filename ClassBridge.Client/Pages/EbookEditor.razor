@@ -2,6 +2,7 @@
 
 @using System.ComponentModel.DataAnnotations
 @using System.Globalization
+@using ClassBridge.Client.Components
 @using ClassBridge.Client.Components.Shared
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
@@ -193,7 +194,7 @@ else
                         @if (_edit.Type == EbookFieldType.Blank)
                         {
                             <label class="form-label mt-2" for="eb-key">Correct answers</label>
-                            <input id="eb-key" class="form-control" maxlength="500" @bind="_keyText" />
+                            <input id="eb-key" class="form-control" maxlength="500" @bind="_keyText" @bind:event="oninput" />
                             <small class="text-muted">Separate accepted answers with |. Small spelling mistakes are accepted.</small>
                         }
                         else
@@ -204,7 +205,8 @@ else
                             <small class="text-muted d-block">Shown to you when marking. Read from the PDF; correct it if needed.</small>
 
                             <label class="form-label mt-2" for="eb-key">Model answer</label>
-                            <textarea id="eb-key" class="form-control" rows="3" maxlength="500" @bind="_keyText"></textarea>
+                            <textarea id="eb-key" class="form-control" rows="3" maxlength="500" dir="auto"
+                                      @bind="_keyText" @bind:event="oninput"></textarea>
                         }
 
                         @if (_edit.Type == EbookFieldType.Written)
@@ -226,29 +228,13 @@ else
                             <small class="text-muted d-block mb-1">
                                 Each one found in the answer earns an equal share of the points.
                                 Small spelling mistakes are accepted, and a longer sentence only has
-                                to be close. Put a word in quotes, like "alkane", when it must be
-                                spelled exactly.
+                                to be close, unless you turn on Exact.
                                 @(_edit.Type == EbookFieldType.Written
                                     ? "Without includes, you mark written answers yourself."
                                     : "Leave everything empty for practice only.")
                             </small>
 
-                            @for (var i = 0; i < _terms.Count; i++)
-                            {
-                                var index = i;
-
-                                <div class="input-group input-group-sm mb-1" @key="_terms[index]">
-                                    <input class="form-control" maxlength="200" aria-label="Include"
-                                           value="@_terms[index].Text"
-                                           @onchange="e => _terms[index].Text = e.Value?.ToString() ?? string.Empty" />
-                                    <button type="button" class="cb-button is-danger"
-                                            @onclick="() => _terms.RemoveAt(index)">Remove</button>
-                                </div>
-                            }
-
-                            <button type="button" class="cb-button" @onclick="() => _terms.Add(new IncludeTerm())">
-                                Add an include
-                            </button>
+                            <IncludePicker @key="_edit" Answer="@_keyText" @bind-Terms="_terms" />
                         </fieldset>
                     }
 
@@ -755,18 +741,13 @@ else
         var (text, terms) = IncludeLines.Split(
             field?.Type == EbookFieldType.Choice ? null : field?.AnswerKey);
         _keyText = text;
-        _terms = terms.Select(term => new IncludeTerm { Text = term }).ToList();
+        _terms = terms;
     }
 
     // The accepted answers or model answer, and its include words, which
     // are saved as "include:" lines of the answer key.
     private string? _keyText;
-    private List<IncludeTerm> _terms = [];
-
-    private sealed class IncludeTerm
-    {
-        public string Text { get; set; } = string.Empty;
-    }
+    private List<string> _terms = [];
 
     private async Task SaveAsync(int pageNumber, EbookFieldView field)
     {
@@ -809,7 +790,7 @@ else
 
         if (_edit.Type != EbookFieldType.Choice)
         {
-            _edit.AnswerKey = IncludeLines.Join(_keyText, _terms.Select(term => term.Text));
+            _edit.AnswerKey = IncludeLines.Join(_keyText, _terms);
         }
 
         try

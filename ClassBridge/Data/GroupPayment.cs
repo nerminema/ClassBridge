@@ -60,6 +60,10 @@ public class GroupPayment
 
     public decimal ReferralShareEgp { get; set; }
 
+    // Who the payment belongs to, when the group has since moved to another
+    // teacher; null means the group's current owner.
+    public string? TeacherUserId { get; set; }
+
     // The payment gateway's own reference for this charge.
     public string? ProviderReference { get; set; }
 

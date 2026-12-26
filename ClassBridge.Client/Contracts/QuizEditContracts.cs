@@ -44,6 +44,9 @@ public sealed class QuizDetails
     public bool IsPublished { get; set; }
 
     public QuizMarking Marking { get; set; }
+
+    // "Open camera": students are recorded while they take it.
+    public bool CameraRequired { get; set; }
 }
 
 public sealed class SaveQuizRequest : IValidatableObject
@@ -83,6 +86,8 @@ public sealed class SaveQuizRequest : IValidatableObject
     public bool IsPublished { get; set; }
 
     public QuizMarking Marking { get; set; } = QuizMarking.Teacher;
+
+    public bool CameraRequired { get; set; }
 
     public IEnumerable<ValidationResult> Validate(
         ValidationContext validationContext)

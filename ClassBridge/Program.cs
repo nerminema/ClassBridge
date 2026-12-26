@@ -108,6 +108,10 @@ builder.Services.AddHostedService<GoogleFormsSync>();
 builder.Services.AddHostedService<SubscriptionReminderService>();
 builder.Services.AddHostedService<NotificationScheduleService>();
 builder.Services.AddHostedService<VideoTranscodeService>();
+// Rates for showing prices in a visitor's own currency (cb-money.js).
+builder.Services.AddHttpClient(nameof(ExchangeRates), http => http.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddSingleton<ExchangeRates>();
+builder.Services.AddHostedService(services => services.GetRequiredService<ExchangeRates>());
 builder.Services.AddHostedService<ClassBridge.Services.Ebooks.EbookProcessingService>();
 builder.Services.AddScoped<ClassBridge.Services.Ebooks.EbookAiMarker>();
 builder.Services.AddScoped<ClassBridge.Services.Ebooks.EbookUploadAdvisor>();
@@ -119,7 +123,8 @@ builder.Services.AddScoped<IStudentWorkGateway, ServerStudentWorkGateway>();
 builder.Services.AddScoped<IGroupGateway, ServerGroupGateway>();
 builder.Services.AddScoped<StudentService>();
 builder.Services.AddScoped<IStudentWarningGateway, StudentWarningService>();
-builder.Services.AddScoped<IEarningsGateway, EarningsService>();
+builder.Services.AddScoped<EarningsService>();
+builder.Services.AddScoped<IEarningsGateway>(services => services.GetRequiredService<EarningsService>());
 builder.Services.AddScoped<IStudentMistakesGateway, StudentMistakesService>();
 builder.Services.AddScoped<IStaffChatGateway, StaffChatService>();
 builder.Services.AddScoped<IStudentAnnouncementsGateway, StudentAnnouncementsService>();
@@ -159,12 +164,23 @@ builder.Services.AddScoped<SubmissionService>();
 builder.Services.AddScoped<ISubmissionGateway, ServerSubmissionGateway>();
 builder.Services.AddScoped<ITeacherOverviewGateway, ServerTeacherOverviewGateway>();
 builder.Services.AddScoped<IStaffAccountGateway, ServerStaffAccountGateway>();
+builder.Services.AddScoped<IOrganizationContextGateway, ServerOrganizationContextGateway>();
+builder.Services.AddScoped<IOrganizationPeopleGateway, OrganizationPeopleService>();
+builder.Services.AddScoped<GroupHandoverService>();
+builder.Services.AddScoped<IOrganizationGroupsGateway, OrganizationGroupsService>();
+builder.Services.AddScoped<IOrganizationDashboardGateway, OrganizationDashboardService>();
+builder.Services.AddScoped<IOrganizationMoneyGateway, OrganizationMoneyService>();
+builder.Services.AddScoped<IGroupPriceRequestGateway, GroupPriceRequestService>();
+builder.Services.AddScoped<IOrganizationAnnouncementGateway, OrganizationAnnouncementService>();
 builder.Services.AddScoped<QuizService>();
 builder.Services.AddScoped<IQuizGateway, ServerQuizGateway>();
 builder.Services.AddScoped<QuizQuestionService>();
 builder.Services.AddScoped<IQuizQuestionGateway, ServerQuizQuestionGateway>();
 builder.Services.AddScoped<QuizAttemptService>();
 builder.Services.AddScoped<QuizRemarkService>();
+// Open camera quizzes: the videos are files on disk, not in the database.
+builder.Services.AddSingleton<QuizRecordingFiles>();
+builder.Services.AddScoped<QuizRecordingService>();
 builder.Services.AddScoped<IQuizAttemptGateway, ServerQuizAttemptGateway>();
 builder.Services.AddScoped<QuestionBankService>();
 builder.Services.AddScoped<IQuestionBankGateway, ServerQuestionBankGateway>();
@@ -201,6 +217,8 @@ builder.Services.AddScoped<ComplaintService>();
 builder.Services.AddScoped<IComplaintGateway, ServerComplaintGateway>();
 builder.Services.AddScoped<AttendanceService>();
 builder.Services.AddScoped<IAttendanceGateway, ServerAttendanceGateway>();
+builder.Services.AddScoped<LessonAttendanceService>();
+builder.Services.AddScoped<ILessonAttendanceGateway, ServerLessonAttendanceGateway>();
 builder.Services.AddScoped<MessagingLimitService>();
 builder.Services.AddScoped<IMessagingLimitGateway, ServerMessagingLimitGateway>();
 
@@ -234,7 +252,13 @@ if (app.Environment.IsDevelopment())
     var teachers = await userManager.GetUsersInRoleAsync(
         AppRoles.Teacher);
 
-    foreach (var teacher in teachers)
+    // Organization teachers get their workspace from the organization.
+    var organizationAccounts = (await context.OrganizationMembers
+            .Select(member => member.UserId)
+            .ToListAsync())
+        .ToHashSet();
+
+    foreach (var teacher in teachers.Where(item => !organizationAccounts.Contains(item.Id)))
     {
         var workspace = await context.Workspaces
             .Include(item => item.Members)

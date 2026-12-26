@@ -8,6 +8,7 @@
 @attribute [Authorize(Roles = "Student")]
 
 @inject IStudentWorkGateway Work
+@inject IJSRuntime JS
 @inject NavigationManager Navigation
 
 <PageTitle>@(_quiz?.Title ?? "Quiz") - ClassBridge</PageTitle>
@@ -36,7 +37,9 @@ else
         <p>@_quiz.Description</p>
     }
 
-    <section class="card card-body mb-3" style="max-width: 640px" aria-labelledby="info-heading">
+    @* About the quiz on one side; starting it and your attempts on the other. *@
+    <div class="cb-two">
+    <section class="card card-body mb-3" aria-labelledby="info-heading">
         <h2 id="info-heading" class="h5">About this quiz</h2>
 
         <dl class="row mb-0">
@@ -59,13 +62,33 @@ else
         </dl>
     </section>
 
+    <div>
     @if (_error is not null)
     {
-        <div class="alert alert-danger" style="max-width: 640px" role="alert">@_error</div>
+        <div class="alert alert-danger" role="alert">@_error</div>
     }
 
     @if (_quiz.CanStart)
     {
+        @if (_quiz.CameraRequired)
+        {
+            <div class="cb-note is-warning">
+                <strong>This is an open camera quiz.</strong>
+                <span>Your camera is recorded from start to finish (picture only, no sound), and your teacher and assistants can watch it. Allow the camera when your browser asks.</span>
+            </div>
+        }
+
+        <div class="cb-note is-warning">
+            @if (_quiz.Leaves == 0)
+            {
+                <span>Leaving the quiz page while you take it is recorded: another tab, app or window counts. You get one warning. If you leave again, the attempt is flagged as cheating and your teacher is told.</span>
+            }
+            else
+            {
+                <span>You have already left this quiz. If you leave it again, the attempt is flagged as cheating and your teacher is told.</span>
+            }
+        </div>
+
         var retake = _quiz.InProgressAttemptId is null && _quiz.Attempts.Count > 0;
         @if (retake)
         {
@@ -87,12 +110,12 @@ else
     }
     else if (_quiz.CannotStartReason is not null)
     {
-        <div class="alert alert-secondary" style="max-width: 640px" role="status">@_quiz.CannotStartReason</div>
+        <div class="alert alert-secondary" role="status">@_quiz.CannotStartReason</div>
     }
 
     @if (_quiz.Attempts.Count > 0)
     {
-        <section class="card" style="max-width: 640px" aria-labelledby="attempts-heading">
+        <section class="card" aria-labelledby="attempts-heading">
             <div class="card-header">
                 <h2 id="attempts-heading" class="h5 mb-0">Your attempts</h2>
             </div>
@@ -107,6 +130,10 @@ else
                         </div>
 
                         <div class="text-end">
+                            @if (attempt.Flagged)
+                            {
+                                <span class="badge bg-danger me-1">Flagged</span>
+                            }
                             @if (attempt.Status == AttemptStatus.InProgress)
                             {
                                 <span class="badge bg-warning text-dark">In progress</span>
@@ -134,6 +161,8 @@ else
             </ul>
         </section>
     }
+    </div>
+    </div>
 }
 
 @code {
@@ -178,11 +207,29 @@ else
     // a prerender can not start the timer by accident.
     private async Task StartAsync()
     {
+        if (_busy)
+        {
+            return;
+        }
+
         _busy = true;
         _error = null;
 
         try
         {
+            // The camera is asked for first, so the timer does not run while
+            // the browser is asking.
+            if (_quiz is { CameraRequired: true })
+            {
+                var problem = await JS.InvokeAsync<string>("cbCamera.prepare", TimeSpan.FromMinutes(5));
+
+                if (problem.Length > 0)
+                {
+                    _error = QuizRecordingText.CameraProblem(problem);
+                    return;
+                }
+            }
+
             var attempt = await Work.StartAttemptAsync(Id);
 
             Navigation.NavigateTo($"/student/attempts/{attempt.AttemptId}");
@@ -190,14 +237,33 @@ else
         catch (ValidationException exception)
         {
             _error = exception.Message;
+            await CancelCameraAsync();
         }
         catch (Exception)
         {
             _error = "Unable to start the quiz. Please try again.";
+            await CancelCameraAsync();
         }
         finally
         {
             _busy = false;
+        }
+    }
+
+    private async Task CancelCameraAsync()
+    {
+        if (_quiz is not { CameraRequired: true })
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("cbCamera.cancel");
+        }
+        catch (Exception)
+        {
+            // cb-camera.js lets the camera go after a minute anyway.
         }
     }
 

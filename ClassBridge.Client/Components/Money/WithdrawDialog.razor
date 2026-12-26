@@ -1,0 +1,171 @@
+@using System.Globalization
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+
+@* The balances, the request to be paid and where the money goes, for the
+   teacher or organization owner who receives it. *@
+
+<div class="ea-modal" @onclick="OnClose" role="presentation">
+    <div class="ea-modal-box" role="dialog" aria-modal="true" aria-label="Withdraw" @onclick:stopPropagation>
+        <div class="ea-modal-head">
+            <h2 class="h5 mb-0">Withdraw</h2>
+            <button type="button" class="cb-icon-link" aria-label="Close" @onclick="OnClose">&times;</button>
+        </div>
+        <p class="text-muted small">@Description</p>
+        @if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+        @if (_error is not null) { <div class="alert alert-danger" role="alert">@_error</div> }
+        <div class="cb-metric-grid">
+            <PortalMetricCard Label="Available to withdraw" Value="@Egp(View.AvailableEgp)" />
+            <PortalMetricCard Label="On hold" Value="@Egp(View.OnHoldEgp)" Footnote="Unlocks when a group reaches its student goal" />
+            <PortalMetricCard Label="Already paid to you" Value="@Egp(View.PaidOutEgp)" />
+        </div>
+
+        <div class="ea-withdraw">
+            @if (View.RequestedEgp is { } asked)
+            {
+                <p class="mb-0"><strong>@Egp(asked)</strong> <span>Withdrawal requested. ClassBridge will send it.</span></p>
+            }
+            else
+            {
+                <button class="cb-button" type="button" @onclick="RequestAsync"
+                        disabled="@(_busy || View.Withdrawal is null || View.AvailableEgp < WithdrawalRules.MinimumEgp)">Withdraw</button>
+                <small>
+                    @(View.Withdrawal is null ? "Set up a withdrawal method first."
+                        : View.AvailableEgp < WithdrawalRules.MinimumEgp ? $"You can withdraw from {Egp(WithdrawalRules.MinimumEgp)}."
+                        : "This asks for everything that is available.")
+                </small>
+            }
+        </div>
+
+        <h3 class="h6 mt-3">Withdraw method</h3>
+        @if (View.Withdrawal is { } method && !_editing)
+        {
+            <p class="mb-2">
+                <strong>@WithdrawalMethods.Label(method.Method)</strong>@if (!string.IsNullOrWhiteSpace(method.BankName)) { <span data-no-tr> · @method.BankName</span> }<br />
+                <span data-no-tr>@method.HolderName</span><br />
+                <span data-no-tr dir="ltr">@method.Account</span>
+            </p>
+            <button class="cb-button is-secondary" type="button" @onclick="EditMethod">Change</button>
+        }
+        else
+        {
+            <EditForm Model="_form" OnValidSubmit="SaveMethodAsync" FormName="withdraw-method">
+                <DataAnnotationsValidator />
+                <div class="cb-field">
+                    <label class="form-label" for="wd-method">Send my money by</label>
+                    <InputSelect id="wd-method" class="form-select" @bind-Value="_form.Method">
+                        <option value="@WithdrawalMethods.InstaPay">InstaPay</option>
+                        <option value="@WithdrawalMethods.Wallet">Mobile wallet (Vodafone Cash, Orange Cash…)</option>
+                        <option value="@WithdrawalMethods.Bank">Bank account (IBAN)</option>
+                    </InputSelect>
+                </div>
+                <div class="cb-field">
+                    <label class="form-label" for="wd-holder">Account holder's name</label>
+                    <InputText id="wd-holder" class="form-control" @bind-Value="_form.HolderName" maxlength="150" />
+                    <ValidationMessage For="() => _form.HolderName" />
+                </div>
+                @if (_form.Method == WithdrawalMethods.Wallet)
+                {
+                    <div class="cb-field">
+                        <label class="form-label" for="wd-wallet">Wallet</label>
+                        <InputSelect id="wd-wallet" class="form-select" @bind-Value="_form.BankName">
+                            @foreach (var provider in WalletProviders.All) { <option value="@provider">@provider</option> }
+                        </InputSelect>
+                    </div>
+                }
+                else if (_form.Method == WithdrawalMethods.Bank)
+                {
+                    <div class="cb-field">
+                        <label class="form-label" for="wd-bank">Bank name</label>
+                        <InputText id="wd-bank" class="form-control" @bind-Value="_form.BankName" maxlength="100" />
+                    </div>
+                }
+                <div class="cb-field">
+                    <label class="form-label" for="wd-account">
+                        @(_form.Method switch
+                        {
+                            WithdrawalMethods.Wallet => "Wallet mobile number",
+                            WithdrawalMethods.Bank => "Account number or IBAN",
+                            _ => "InstaPay address or mobile number"
+                        })
+                    </label>
+                    <InputText id="wd-account" class="form-control" dir="ltr" @bind-Value="_form.Account" maxlength="100" />
+                    <ValidationMessage For="() => _form.Account" />
+                </div>
+                <p class="small text-muted">Card numbers are never asked for. Use your bank account or IBAN, InstaPay or a wallet number.</p>
+                <div class="cb-toolbar mt-2">
+                    <button class="cb-button" type="submit" disabled="@_busy">Save</button>
+                    @if (View.Withdrawal is not null)
+                    { <button class="cb-button is-secondary" type="button" @onclick="() => _editing = false">Cancel</button> }
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EarningsView View { get; set; } = default!;
+    [Parameter] public string Description { get; set; } =
+        "Money from your groups whose payout is open. ClassBridge sends it to your withdrawal method.";
+
+    [Parameter, EditorRequired] public Func<SaveWithdrawalRequest, Task<AdminActionResult>> Save { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<Task<AdminActionResult>> Request { get; set; } = default!;
+
+    // Loads the page's figures again after a change.
+    [Parameter] public EventCallback Reload { get; set; }
+
+    [Parameter] public string? Notice { get; set; }
+    [Parameter] public EventCallback<string?> NoticeChanged { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private SaveWithdrawalRequest _form = new();
+    private bool _editing, _busy;
+    private string? _error;
+
+    // The saved account is masked, so it is typed again to change it.
+    private async Task EditMethod()
+    {
+        await NoticeChanged.InvokeAsync(null);
+        _form = new SaveWithdrawalRequest
+        {
+            Method = View.Withdrawal!.Method,
+            HolderName = View.Withdrawal.HolderName,
+            BankName = View.Withdrawal.BankName
+        };
+        _editing = true;
+    }
+
+    private Task SaveMethodAsync() => ActAsync(async () =>
+    {
+        if (_form.Method == WithdrawalMethods.Wallet && !WalletProviders.All.Contains(_form.BankName ?? ""))
+            _form.BankName = WalletProviders.All[0];
+        var result = await Save(_form);
+        _form = new();
+        _editing = false;
+        return result;
+    });
+
+    private Task RequestAsync() => ActAsync(() => Request());
+
+    private async Task ActAsync(Func<Task<AdminActionResult>> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        await NoticeChanged.InvokeAsync(null);
+        try
+        {
+            var result = await action();
+            await NoticeChanged.InvokeAsync(result.Message);
+            await Reload.InvokeAsync();
+        }
+        catch (AdminOperationException exception) { _error = exception.Message; }
+        catch (OrganizationOperationException exception) { _error = exception.Message; }
+        catch (Exception) { _error = "The request could not be completed. Please try again."; }
+        finally { _busy = false; }
+    }
+
+    private static string Egp(decimal value) => value.ToString("N2", CultureInfo.InvariantCulture) + " EGP";
+}

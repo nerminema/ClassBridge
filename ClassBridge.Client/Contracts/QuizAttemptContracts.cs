@@ -30,6 +30,19 @@ public sealed class AttemptListItem
     public decimal? Percent { get; set; }
 
     public bool? Passed { get; set; }
+
+    // The leave record of the attempt.
+    public int LeaveCount { get; set; }
+
+    public int AwaySeconds { get; set; }
+
+    public bool Flagged { get; set; }
+
+    // Open camera quizzes: whether this attempt is recorded, and how much
+    // of it has reached the server.
+    public bool CameraRequired { get; set; }
+
+    public int RecordedSeconds { get; set; }
 }
 
 public sealed class StudentAttemptsRow

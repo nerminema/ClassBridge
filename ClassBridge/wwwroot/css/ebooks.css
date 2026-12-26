@@ -86,6 +86,19 @@
 @media (max-width:600px){.eb-flip-btn{width:2rem;height:2rem}.eb-stage{gap:.25rem}}
 .eb-sheet .eb-page{box-shadow:none;border-radius:0}
 
+/* Wide screens: the page takes the width, with the title, marks and buttons
+   beside it. They and the page arrows stay in view while the page scrolls. */
+@media(min-width:1200px){
+.eb-student{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto 1fr;column-gap:24px;align-items:start}
+.eb-reader{grid-column:1;grid-row:1/-1;min-width:0}
+.eb-info,.eb-after{grid-column:2;min-width:0}
+.eb-after{position:sticky;top:130px;max-height:calc(100dvh - 150px);overflow-y:auto}
+.is-spot .cb-spot-body .eb-after{top:0}
+.eb-after .eb-foot{margin-block:0}
+.eb-stage{align-items:flex-start}
+.eb-flip-btn{position:sticky;top:40vh}
+}
+
 .eb-sf{position:absolute;box-sizing:border-box}
 .eb-in{display:block;width:100%;height:100%;box-sizing:border-box;border:0;border-bottom:2px solid rgba(15,140,130,.85);border-radius:3px;background:rgba(254,243,170,.55);color:#111;font:inherit;font-size:max(1.9cqw,11px);line-height:1.25;padding:0 .3em;margin:0}
 textarea.eb-in{resize:none;padding:.3em .4em;line-height:1.4;border:2px solid rgba(37,99,235,.7);border-radius:4px}

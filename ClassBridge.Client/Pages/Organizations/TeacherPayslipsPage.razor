@@ -1,0 +1,71 @@
+@page "/teacher/payslips"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+@using ClassBridge.Client.Components.Money
+@using ClassBridge.Client.Components.Organizations
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@inherits OrganizationPageBase
+@attribute [Authorize(Roles = "Teacher")]
+@inject IOrganizationMoneyGateway Finance
+
+<PageTitle>Payslips - ClassBridge</PageTitle>
+<PortalPageHeader Title="Payslips" Section="Earnings"
+                  Description="What your organization says it owes you. It pays you outside ClassBridge." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+
+@if (_view is null)
+{
+    if (ErrorMessage is null) { <p role="status">Loading payslips…</p> }
+}
+else
+{
+    <p class="fw-semibold mb-3" data-no-tr>@_view.OrganizationName</p>
+
+    <PortalPanel Title="Your payslips">
+        @if (_view.Payslips.Count == 0)
+        {
+            <PortalEmptyState Icon="report" Title="No payslips yet" Description="Your organization's payslips appear here." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Your payslips</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Sent</th>
+                            <th scope="col">Days</th>
+                            <th scope="col">Amount</th>
+                            <th scope="col">Details</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _view.Payslips)
+                        {
+                            <tr @key="p.Id">
+                                <td>@DateTimeText(p.SentAtUtc)</td>
+                                <td>@($"{Date(p.PeriodFrom)} – {Date(p.PeriodTo)}")</td>
+                                <td><strong>@Money(p.AmountEgp)</strong></td>
+                                <td><PayslipWorking Item="p" /></td>
+                                <td>
+                                    @if (p.CancelledAtUtc is not null) { <PortalStatusBadge Text="Cancelled" Tone="neutral" /> }
+                                    else if (p.PaidAtUtc is not null) { <PortalStatusBadge Text="Paid" Tone="success" /> }
+                                    else { <PortalStatusBadge Text="Not paid yet" Tone="warning" /> }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </PortalPanel>
+}
+
+@code {
+    private TeacherPayslips? _view;
+
+    protected override Task LoadAsync() => RunAsync(async () => _view = await Finance.GetMyPayslipsAsync());
+}

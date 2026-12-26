@@ -568,6 +568,10 @@ public sealed class GroupEarnings
     public decimal HeldEgp { get; set; }
 
     public int PaymentCount { get; set; }
+
+    // An organization's teacher: the organization receives the money, so
+    // only what their students paid is shown.
+    public bool ForOrganization { get; set; }
 }
 
 public sealed class GroupMemberItem
@@ -733,9 +737,16 @@ public sealed class ClassroomAnnouncement
 {
     public int Id { get; set; }
 
+    // Unique in the feed: teachers' and organizations' announcements are
+    // numbered separately.
+    public string Key { get; set; } = string.Empty;
+
     public string Title { get; set; } = string.Empty;
 
     public string Body { get; set; } = string.Empty;
+
+    // Set for an announcement of the teacher's organization.
+    public string? Organization { get; set; }
 
     // False when it was sent to all groups rather than this one.
     public bool IsForThisGroup { get; set; }

@@ -20,7 +20,7 @@
                aria-current="@(isActive ? "page" : null)"
                data-enhance-nav="@(items[0].FullPageLoad ? "false" : null)">
                 <span>@(menu.Key == "Workspace" ? "Workspace" : items[0].Label)</span>
-                @if (items[0].Route == "/teacher/earnings")
+                @if (items[0].Route is "/teacher/earnings" or "/teacher/payslips")
                 {
                     <PortalIcon Name="coin" Size="16" />
                 }
@@ -54,11 +54,16 @@
 @code {
     [Parameter] public ClaimsPrincipal User { get; set; } = new(new ClaimsIdentity());
 
+    // The entries to show, when the caller has narrowed them (organization accounts).
+    [Parameter] public IReadOnlyList<PortalNavigationItem>? Items { get; set; }
+
+    private IEnumerable<PortalNavigationItem> Mine => Items ?? PortalNavigation.ForUser(User);
+
     private PortalNavigationItem? Active =>
-        PortalNavigation.ActiveItem(User, Navigation.ToBaseRelativePath(Navigation.Uri));
+        PortalNavigation.ActiveItem(Mine, Navigation.ToBaseRelativePath(Navigation.Uri));
 
     private IEnumerable<IGrouping<string, PortalNavigationItem>> Menus =>
-        PortalNavigation.ForUser(User)
+        Mine
             .Where(item => item.Menu is not (PortalNavigation.ChatMenu or PortalNavigation.AccountMenu))
             .GroupBy(item => item.Menu);
 

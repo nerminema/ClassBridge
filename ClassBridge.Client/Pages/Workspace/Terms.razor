@@ -15,8 +15,10 @@
 <StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
 @if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
 
+@* On a wide screen: the form beside the list. *@
+<div class="cb-two">
 <PortalPanel Title="@(_editingId is null ? "Add a term" : "Edit term")">
-    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="row g-2 align-items-end" style="max-width: 52rem">
+    <EditForm Model="_form" OnValidSubmit="SaveAsync" class="row g-2 align-items-end">
         <DataAnnotationsValidator />
         <div class="col-12 col-md-5">
             <label class="form-label" for="term-name">Name</label>
@@ -91,6 +93,7 @@
         }
     </ChildContent>
 </PortalPanel>
+</div>
 
 @code {
     private List<TermItem>? _terms;

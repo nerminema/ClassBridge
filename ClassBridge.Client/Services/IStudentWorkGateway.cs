@@ -32,4 +32,7 @@ public interface IStudentWorkGateway
     Task<StudentAttemptSummary> SubmitAttemptAsync(
         int attemptId,
         SaveAttemptAnswersRequest request);
+
+    // The student left the running quiz, or came back to it.
+    Task<QuizAwayState> ReportAwayAsync(int attemptId, QuizAwayReport report);
 }

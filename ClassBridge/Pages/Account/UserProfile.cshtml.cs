@@ -1,4 +1,6 @@
+using ClassBridge.Client.Contracts;
 using ClassBridge.Data;
+using ClassBridge.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -64,7 +66,8 @@ public class UserProfileModel : PageModel
             : target.FullName.Trim()[..1].ToUpperInvariant();
 
         var roles = await _userManager.GetRolesAsync(target);
-        AccountType = string.Join(", ", roles);
+        AccountType = string.Join(", ", roles.Select(r =>
+            r == AppRoles.OrganizationManager ? "Organization manager" : r));
 
         // Parent line for a student with a confirmed link.
         if (target.ParentLinkStatus == ParentLinks.Confirmed
@@ -123,6 +126,12 @@ public class UserProfileModel : PageModel
             return true;
         }
 
+        // An organization's owner and People managers see its members.
+        if (User.IsInRole(AppRoles.Organization) || User.IsInRole(AppRoles.OrganizationManager))
+        {
+            return await ManagesAsync(target.Id);
+        }
+
         // Teachers and assistants can see people in their own workspaces.
         var roles = await _userManager.GetRolesAsync(viewer);
         var isStaff = roles.Contains(AppRoles.Teacher)
@@ -154,6 +163,20 @@ public class UserProfileModel : PageModel
         }
 
         return false;
+    }
+
+    private async Task<bool> ManagesAsync(string memberUserId)
+    {
+        try
+        {
+            var scope = await OrganizationAccess.ResolveAsync(_context, User, OrganizationPermission.People);
+            return await _context.OrganizationMembers.AnyAsync(m =>
+                m.OrganizationId == scope.OrganizationId && m.UserId == memberUserId);
+        }
+        catch (OrganizationOperationException)
+        {
+            return false;
+        }
     }
 
     private Task<bool> SharesWorkspaceAsync(string firstUserId, string secondUserId) =>

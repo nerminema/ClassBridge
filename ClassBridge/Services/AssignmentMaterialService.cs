@@ -151,7 +151,7 @@ public sealed class AssignmentMaterialService
         if (count >= AssignmentMaterialLimits.MaxFiles)
         {
             throw new ValidationException(
-                $"An assignment can have at most {AssignmentMaterialLimits.MaxFiles} files.");
+                $"Homework can have at most {AssignmentMaterialLimits.MaxFiles} files.");
         }
 
         var storedFileName = $"{Guid.NewGuid():N}{extension}";

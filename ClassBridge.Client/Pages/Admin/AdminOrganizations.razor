@@ -1,0 +1,122 @@
+@page "/admin/organizations"
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Components.Portal
+@using ClassBridge.Client.Components.Admin
+@using ClassBridge.Client.Components.Students
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@inherits AdminPageBase
+@inject IJSRuntime JS
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Organizations - ClassBridge admin</PageTitle>
+<PortalPageHeader Title="Organizations" Section="Platform admin"
+                  Description="Centres that manage several teachers. Switching one off signs its staff out and stops new joins and payments; students keep what they already paid for." />
+<StudentRequestError Message="@ErrorMessage" Status="@ErrorStatus" />
+@if (!string.IsNullOrWhiteSpace(Notice))
+{ <div class="alert alert-success" role="status">@Notice</div> }
+
+<PortalPanel Title="All organizations" Description="Search by organization, or the owner's name or email.">
+    <form class="cb-toolbar flex-wrap mb-3" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+        <label class="visually-hidden" for="organization-search">Search</label>
+        <input id="organization-search" class="form-control" type="search" maxlength="100" style="max-width: 18rem"
+               placeholder="Organization or owner" @bind="_search" disabled="@Busy" />
+        <button class="cb-button" type="submit" disabled="@Busy">Filter</button>
+    </form>
+
+    @if (_organizations is not null)
+    {
+        @if (_organizations.Count == 0)
+        {
+            <PortalEmptyState Icon="groups" Title="No organizations found"
+                              Description="Organizations appear here when a centre signs up." />
+        }
+        else
+        {
+            <div class="cb-table-wrap">
+                <table class="cb-table">
+                    <caption class="visually-hidden">Organizations</caption>
+                    <thead><tr><th scope="col">Organization</th><th scope="col">Owner</th><th scope="col">Places</th>
+                        <th scope="col">Teachers</th><th scope="col">Groups</th><th scope="col">Students</th>
+                        <th scope="col">Collected</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var o in _organizations)
+                        {
+                            <tr @key="o.Id">
+                                @* A cell with several lines keeps them in one box, so a
+                                   phone stacks them beside the column's label. *@
+                                <td>
+                                    <div>
+                                        <strong data-no-tr>@o.Name</strong>
+                                        <div><small class="text-muted" data-no-tr>@o.Address</small></div>
+                                        <div><small class="text-muted" data-no-tr dir="ltr">@string.Join(" · ", o.Phones)</small></div>
+                                        <div><small class="text-muted">Created @Date(o.CreatedAtUtc)</small></div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div>
+                                        <a href="@($"/admin/users/{o.OwnerUserId}")" data-no-tr>@o.OwnerName</a>
+                                        <div><small class="text-muted" data-no-tr>@o.OwnerEmail</small></div>
+                                    </div>
+                                </td>
+                                <td>@o.PlacesCount</td>
+                                <td>
+                                    <div>
+                                        @o.Teachers
+                                        <div><small class="text-muted">Assistants: @o.Assistants</small></div>
+                                        <div><small class="text-muted">Managers: @o.Managers</small></div>
+                                    </div>
+                                </td>
+                                <td>@o.Groups</td>
+                                <td>@o.ActiveStudents</td>
+                                <td>@Egp(o.CollectedEgp)</td>
+                                <td>
+                                    @if (o.IsActive) { <PortalStatusBadge Text="Active" Tone="success" /> }
+                                    else { <PortalStatusBadge Text="Switched off" Tone="danger" /> }
+                                </td>
+                                <td>
+                                    @if (o.IsActive)
+                                    {
+                                        <button class="cb-button is-danger" type="button" disabled="@Busy"
+                                                @onclick="() => SwitchOffAsync(o)">Switch off</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="cb-button is-secondary" type="button" disabled="@Busy"
+                                                @onclick="() => SetAsync(o, true)">Switch on</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</PortalPanel>
+
+@code {
+    private List<AdminOrganizationItem>? _organizations;
+    private string _search = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        Notice = null;
+        await RunAsync(async () => _organizations = await Gateway.GetOrganizationsAsync(_search));
+    }
+
+    private async Task SwitchOffAsync(AdminOrganizationItem organization)
+    {
+        if (await JS.InvokeAsync<bool>("CB.confirm", $"Switch off {organization.Name}? Its staff lose access at once."))
+        {
+            await SetAsync(organization, false);
+        }
+    }
+
+    private Task SetAsync(AdminOrganizationItem organization, bool active) =>
+        ActAsync(() => Gateway.SetOrganizationActiveAsync(organization.Id, active),
+            async () => await RunAsync(async () => _organizations = await Gateway.GetOrganizationsAsync(_search)));
+}

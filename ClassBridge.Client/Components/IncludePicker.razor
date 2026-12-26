@@ -1,0 +1,190 @@
+@using ClassBridge.Client.Contracts
+
+@* The include words of an answer, picked from its model answer: drag a word
+   into the box or tap it, and drop another word onto it to make a phrase.
+   The dragged word is a span: not every browser drags a button. *@
+
+<div class="cb-inc @(_dragged is null ? null : "is-dragging")" @ondragenter="() => _over = null">
+    @if (_words.Count == 0)
+    {
+        <p class="cb-inc-hint">Write the answer above first. Its words then show here, ready to drag.</p>
+    }
+    else
+    {
+        <p class="cb-inc-hint" role="status">
+            @(_armed is null
+                ? "Drag words into the box, or tap them. For a phrase, drop another word onto an include (or tap the include, then the word)."
+                : "Now tap another word to stretch this include into a phrase.")
+        </p>
+
+        <div class="cb-inc-bank" data-no-tr>
+            @foreach (var line in _words.Select((word, index) => (word, index)).GroupBy(item => item.word.Line))
+            {
+                <div class="cb-inc-line" dir="auto">
+                    @foreach (var (word, index) in line)
+                    {
+                        <span @ondragstart="() => _dragged = index" @ondragend="EndDrag">
+                            <span class="cb-inc-word @(_used.Contains(index) ? "is-used" : null)"
+                                  role="button" tabindex="0" draggable="true"
+                                  ondragstart="event.dataTransfer.setData('application/x-cb-word', '')"
+                                  onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }"
+                                  @onclick="() => TapAsync(index)">@word.Text</span>
+                        </span>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    @if (_words.Count > 0 || Terms.Count > 0)
+    {
+        <div class="cb-inc-box @(_over == Box ? "is-over" : null)" ondragover="event.preventDefault()"
+             @ondragenter="() => _over = Box" @ondragenter:stopPropagation
+             @ondrop="DropOnBoxAsync" @ondrop:preventDefault>
+            @for (var i = 0; i < Terms.Count; i++)
+            {
+                var index = i;
+                var (text, exact) = AnswerWords.Unquote(Terms[index]);
+
+                <div class="cb-inc-row @(_armed == index ? "is-armed" : null) @(_over == index ? "is-over" : null)"
+                     @ondragenter="() => _over = index" @ondragenter:stopPropagation
+                     @ondrop="() => DropOnIncludeAsync(index)" @ondrop:stopPropagation @ondrop:preventDefault>
+                    <button type="button" class="cb-inc-term" aria-pressed="@(_armed == index ? "true" : "false")"
+                            title="Tap, then tap a word, to make a phrase"
+                            @onclick="() => _armed = _armed == index ? null : index">
+                        <span dir="auto" data-no-tr>@text</span>
+                    </button>
+                    <button type="button" class="cb-inc-exact" aria-pressed="@(exact ? "true" : "false")"
+                            title="Must be spelled exactly" @onclick="() => ToggleExactAsync(index)">Exact</button>
+                    <button type="button" class="cb-inc-remove" aria-label="Remove include" title="Remove"
+                            @onclick="() => RemoveAsync(index)">×</button>
+                </div>
+            }
+
+            @if (_words.Count > 0)
+            {
+                <span class="cb-inc-drop">Drop words here</span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    // The model answer, or the accepted answers, that the words come from.
+    [Parameter]
+    public string? Answer { get; set; }
+
+    // The include words as they are saved: a term in quotes must be exact.
+    [Parameter, EditorRequired]
+    public List<string> Terms { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<List<string>> TermsChanged { get; set; }
+
+    private const int Box = -1;
+
+    private List<AnswerWords.Word> _words = [];
+    private HashSet<int> _used = [];
+    private int? _dragged;  // the word being dragged
+    private int? _over;     // what it is over: an include's place, or Box
+    private int? _armed;    // the include waiting for a word to stretch to
+
+    protected override void OnParametersSet()
+    {
+        _words = AnswerWords.Of(Answer);
+        _used = AnswerWords.Used(_words, Terms);
+
+        if (_armed >= Terms.Count)
+        {
+            _armed = null;
+        }
+    }
+
+    private int IndexOf(string text) => Terms.FindIndex(term =>
+        AnswerWords.Unquote(term).Text.Equals(text, StringComparison.OrdinalIgnoreCase));
+
+    // A word tapped: stretches the chosen include, or adds or takes back the word.
+    private Task TapAsync(int word)
+    {
+        if (_armed is { } include)
+        {
+            _armed = null;
+            return StretchAsync(include, word);
+        }
+
+        var same = IndexOf(_words[word].Text);
+        return same >= 0 ? RemoveAsync(same) : AddAsync(word);
+    }
+
+    private Task DropOnBoxAsync()
+    {
+        var word = _dragged;
+        EndDrag();
+        return word < _words.Count ? AddAsync(word.Value) : Task.CompletedTask;
+    }
+
+    private Task DropOnIncludeAsync(int include)
+    {
+        var word = _dragged;
+        EndDrag();
+        _armed = null;
+        return word < _words.Count ? StretchAsync(include, word.Value) : Task.CompletedTask;
+    }
+
+    private void EndDrag()
+    {
+        _dragged = null;
+        _over = null;
+    }
+
+    private Task AddAsync(int word) => IndexOf(_words[word].Text) >= 0
+        ? Task.CompletedTask
+        : TermsChanged.InvokeAsync([.. Terms, _words[word].Text]);
+
+    private Task RemoveAsync(int include)
+    {
+        _armed = null;
+        var terms = Terms.ToList();
+        terms.RemoveAt(include);
+        return TermsChanged.InvokeAsync(terms);
+    }
+
+    // Grows an include into the phrase of the answer that also has the word.
+    private Task StretchAsync(int include, int word)
+    {
+        if (include >= Terms.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        var (text, exact) = AnswerWords.Unquote(Terms[include]);
+
+        // Not in that line of the answer: the word is added on its own.
+        if (AnswerWords.Stretch(Answer!, _words, text, word) is not { } phrase)
+        {
+            return AddAsync(word);
+        }
+
+        var terms = Terms.ToList();
+        var same = IndexOf(phrase);
+
+        if (same >= 0 && same != include)
+        {
+            terms.RemoveAt(include);
+        }
+        else
+        {
+            terms[include] = AnswerWords.Quote(phrase, exact);
+        }
+
+        return TermsChanged.InvokeAsync(terms);
+    }
+
+    private Task ToggleExactAsync(int include)
+    {
+        var (text, exact) = AnswerWords.Unquote(Terms[include]);
+        var terms = Terms.ToList();
+        terms[include] = AnswerWords.Quote(text, !exact);
+        return TermsChanged.InvokeAsync(terms);
+    }
+}

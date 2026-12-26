@@ -45,7 +45,46 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
     {
         await using var db = await contextFactory.CreateDbContextAsync();
         int workspaceId = await GetWorkspaceIdAsync(db, user);
+        return await WithFlagsAsync(db, await FindAsync(db, workspaceId, id));
+    }
+
+    // The profile flag stays until the teacher removes it. The flagged
+    // attempts keep their record.
+    public async Task<StudentDetailsResponse> RemoveFlagAsync(ClaimsPrincipal user, int id)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync();
+        int workspaceId = await GetWorkspaceIdAsync(db, user);
+        var student = await FindAsync(db, workspaceId, id);
+        int removed = await db.Students.Where(s => s.WorkspaceId == workspaceId &&
+                s.Id == id && s.FlaggedAtUtc != null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.FlaggedAtUtc, (DateTime?)null));
+        if (removed > 0)
+        {
+            WorkspaceAudit.Add(db, workspaceId, user, "student.unflag", "Student",
+                id.ToString(CultureInfo.InvariantCulture), student.FullName, "Quiz flag removed");
+            await db.SaveChangesAsync();
+        }
         return ToDetails(await FindAsync(db, workspaceId, id));
+    }
+
+    // The attempts behind the standing flag, newest first.
+    private static async Task<StudentDetailsResponse> WithFlagsAsync(
+        ApplicationDbContext db, Student student)
+    {
+        var details = ToDetails(student);
+        if (student.FlaggedAtUtc is not { } since) return details;
+        details.Flags = await db.QuizAttempts.AsNoTracking()
+            .Where(t => t.StudentId == student.Id && t.WorkspaceId == student.WorkspaceId &&
+                        t.FlaggedAtUtc >= since)
+            .OrderByDescending(t => t.FlaggedAtUtc)
+            .Select(t => new StudentFlagItem
+            {
+                AttemptId = t.Id, QuizTitle = t.Quiz.Title,
+                FlaggedAtUtc = t.FlaggedAtUtc!.Value,
+                LeaveCount = t.LeaveCount, AwaySeconds = t.AwaySeconds
+            }).ToListAsync();
+        foreach (var flag in details.Flags) flag.FlaggedAtUtc = Utc(flag.FlaggedAtUtc);
+        return details;
     }
 
     public async Task<StudentDetailsResponse> CreateStudentAsync(ClaimsPrincipal user,
@@ -161,8 +200,20 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
                     JoinedAtUtc = m.JoinedAtUtc, LeftAtUtc = m.LeftAtUtc, PaidUntilUtc = m.PaidUntilUtc
                 }).ToListAsync();
 
-            var payments = await db.GroupPayments.AsNoTracking()
-                .Where(p => p.StudentUserId == userId && p.Group.WorkspaceId == workspaceId)
+            // An organization's teacher sees payments only when allowed to,
+            // and not those made while another teacher had the group.
+            var teacherId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+            var money = db.GroupPayments.AsNoTracking()
+                .Where(p => p.StudentUserId == userId && p.Group.WorkspaceId == workspaceId);
+
+            if (await OrganizationAccess.MemberAsync(db, teacherId) is not null)
+            {
+                money = await OrganizationAccess.MaySeeOwnEarningsAsync(db, teacherId)
+                    ? money.Where(p => p.TeacherUserId == null || p.TeacherUserId == teacherId)
+                    : money.Where(p => false);
+            }
+
+            var payments = await money
                 .OrderByDescending(p => p.CreatedAtUtc).Take(200)
                 .Select(p => new
                 {
@@ -303,6 +354,7 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
         Id = s.Id, StudentCode = s.StudentCode, FullName = s.FullName,
         Email = s.Email, PhoneNumber = s.PhoneNumber, DateOfBirth = s.DateOfBirth,
         IsArchived = s.IsArchived, HasLoginAccount = !string.IsNullOrWhiteSpace(s.UserId), UserId = s.UserId,
+        Flagged = s.FlaggedAtUtc is not null,
         CreatedAtUtc = DateTime.SpecifyKind(s.CreatedAtUtc, DateTimeKind.Utc),
         UpdatedAtUtc = s.UpdatedAtUtc.HasValue
             ? DateTime.SpecifyKind(s.UpdatedAtUtc.Value, DateTimeKind.Utc) : null

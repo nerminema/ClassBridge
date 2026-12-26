@@ -67,7 +67,7 @@ public static class PerformanceCalc
         }
 
         Add(parts, "Quizzes", quizzes, "quizzes marked or missed");
-        Add(parts, "Homework", homework, "assignments marked or missed");
+        Add(parts, "Homework", homework, "homework marked or missed");
         Add(parts, "Exercises", exercises, "exercises marked");
 
         return new PerformanceSummary

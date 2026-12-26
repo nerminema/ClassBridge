@@ -1,0 +1,73 @@
+@using ClassBridge.Client.Contracts
+@using ClassBridge.Client.Services
+
+@* An organization's request for a new price, shown to the group's teacher. *@
+
+@inject IGroupPriceRequestGateway PriceRequests
+@inject IJSRuntime JS
+
+<div class="card card-body mb-4 border-warning">
+    <h2 class="h5">Price request</h2>
+
+    <p class="mb-1">
+        @* dir="auto" keeps an English name from turning the Arabic line left to right. *@
+        <span data-no-tr dir="auto">@Request.OrganizationName</span> <span>asks to change this group's price from</span>
+        <strong>@BillingCycle.PriceText(Request.BillingInterval, Request.OldFeeEgp)</strong>
+        <span>to</span> <strong>@BillingCycle.PriceText(Request.BillingInterval, Request.RequestedFeeEgp)</strong>.
+    </p>
+    @if (!string.IsNullOrWhiteSpace(Request.Note))
+    {
+        <p class="mb-1 text-muted" data-no-tr>@Request.Note</p>
+    }
+    <p class="small text-muted">What students have already paid for stays as it is. The new price applies from their next payment.</p>
+
+    @if (_error is not null) { <div class="alert alert-danger" role="alert">@_error</div> }
+
+    <label class="form-label" for="pr-answer">Your answer (optional)</label>
+    <input id="pr-answer" class="form-control mb-3" maxlength="500" @bind="_note" disabled="@_busy" />
+
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="() => AnswerAsync(true)">Accept new price</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@_busy" @onclick="() => AnswerAsync(false)">Reject</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PriceRequestItem Request { get; set; } = default!;
+
+    // Runs after an answer, with what to tell the teacher.
+    [Parameter] public EventCallback<string> OnAnswered { get; set; }
+
+    private string? _note;
+    private bool _busy;
+    private string? _error;
+
+    private async Task AnswerAsync(bool accept)
+    {
+        if (accept && !await JS.InvokeAsync<bool>("CB.confirm",
+                $"Change the price to {BillingCycle.PriceText(Request.BillingInterval, Request.RequestedFeeEgp)}?"))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await PriceRequests.AnswerAsync(Request.Id, accept, _note);
+            await OnAnswered.InvokeAsync(accept ? "The new price is saved." : "Price request rejected.");
+        }
+        catch (OrganizationOperationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "The request could not be completed. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
