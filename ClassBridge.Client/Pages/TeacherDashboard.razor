@@ -51,6 +51,71 @@
     }
 
     <div class="cb-dash-main">
+    @if (!AssessmentsOnly && data is not null &&
+         data.Unmarked.Count + data.ToGrade.Count + data.Ending.Count + data.Exams.Count + data.Unpublished > 0)
+    {
+        <section class="cb-panel">
+            <div class="cb-panel-title"><h2>Needs you</h2></div>
+            @foreach (var t in data.Exams.Take(TodoShown))
+            {
+                <a class="cb-row" href="@($"/attempts/{t.First}/review")" @key="@($"q{t.Id}")">
+                    <span class="cb-activity-icon"><PortalIcon Name="homework" /></span>
+                    <span class="grow"><b dir="auto">@t.Title</b>
+                        <small><span>Quiz answers to mark:</span> <bdi>@t.Count</bdi></small></span>
+                    <span class="btn btn-sm btn-outline-secondary">Mark now</span>
+                </a>
+            }
+            @if (data.Exams.Count > TodoShown)
+            {
+                <a href="/quizzes"><span>More quizzes to mark:</span> <bdi>@(data.Exams.Count - TodoShown)</bdi></a>
+            }
+            @if (data.Unpublished > 0)
+            {
+                <a class="cb-row" href="/teacher/grade-publication">
+                    <span class="cb-activity-icon"><PortalIcon Name="announcement" /></span>
+                    <span class="grow"><b>Grades students cannot see</b>
+                        <small><span>Homework grades waiting to be shown:</span> <bdi>@data.Unpublished</bdi></small></span>
+                    <span class="btn btn-sm btn-outline-secondary">Show them</span>
+                </a>
+            }
+            @foreach (var t in data.Unmarked.Take(TodoShown))
+            {
+                <a class="cb-row" href="@($"/attendance/{t.Id}")" @key="@($"a{t.Id}")">
+                    <span class="cb-activity-icon"><PortalIcon Name="attendance" /></span>
+                    <span class="grow"><b dir="auto">@t.Title</b>
+                        <small><span>Attendance not taken</span> · <bdi>@t.Group</bdi> <bdi>@WorkspaceTime.Format(t.WhenUtc)</bdi></small></span>
+                    <span class="btn btn-sm btn-outline-secondary">Take attendance</span>
+                </a>
+            }
+            @if (data.Unmarked.Count > TodoShown)
+            {
+                <a href="/attendance"><span>More sessions without attendance:</span> <bdi>@(data.Unmarked.Count - TodoShown)</bdi></a>
+            }
+            @foreach (var t in data.ToGrade.Take(TodoShown))
+            {
+                <a class="cb-row" href="@($"/assignments/{t.Id}/submissions/{t.First}")" @key="@($"h{t.Id}")">
+                    <span class="cb-activity-icon"><PortalIcon Name="homework" /></span>
+                    <span class="grow"><b dir="auto">@t.Title</b>
+                        <small><span>Submissions to mark:</span> <bdi>@t.Count</bdi></small></span>
+                    <span class="btn btn-sm btn-outline-secondary">Mark now</span>
+                </a>
+            }
+            @if (data.ToGrade.Count > TodoShown)
+            {
+                <a href="/assignments"><span>More homework to mark:</span> <bdi>@(data.ToGrade.Count - TodoShown)</bdi></a>
+            }
+            @foreach (var t in data.Ending.Take(TodoShown))
+            {
+                <a class="cb-row" href="@($"/groups/{t.Id}")" @key="@($"g{t.Id}")">
+                    <span class="cb-activity-icon"><PortalIcon Name="students" /></span>
+                    <span class="grow"><b dir="auto">@t.Title</b>
+                        <small><span>Subscriptions ending within 7 days:</span> <bdi>@t.Count</bdi></small></span>
+                    <span class="btn btn-sm btn-outline-secondary">Open group</span>
+                </a>
+            }
+        </section>
+    }
+
     @if (!AssessmentsOnly)
     {
         <div class="cb-today" style="--n:3" role="group" aria-label="Workspace overview">
@@ -146,6 +211,7 @@
     private bool AssessmentsOnly => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').EndsWith("/teacher/assessments", StringComparison.OrdinalIgnoreCase);
     private string Title => AssessmentsOnly ? "Assessments" : "Teacher dashboard";
     private int Limit => AssessmentsOnly ? 10 : 3;
+    private const int TodoShown = 3;
     private bool loading, failed;
     private TeacherOverview? data;
     private SessionItem? next => data?.NextSession;

@@ -79,7 +79,7 @@ else
                     @foreach (var row in Shown)
                     {
                         <tr @key="row.StudentId">
-                            <td>
+                            <td class="cb-wrap">
                                 @row.Name
                                 @if (!string.IsNullOrEmpty(row.Code))
                                 {
@@ -88,6 +88,14 @@ else
                                 @if (row.Method != AttendanceMethod.Staff && row.Status == row.Original)
                                 {
                                     <span class="badge bg-info-subtle text-info-emphasis">@(row.Method == AttendanceMethod.VideoQr ? "Watched video" : "Scanned")</span>
+                                }
+                                @if (row.Original == AttendanceStatus.Absent && row.Status == row.Original &&
+                                     register.Level >= AttendanceAccess.Mark)
+                                {
+                                    <a class="btn btn-sm btn-outline-success d-block mt-1" target="_blank" rel="noopener"
+                                       href="@AbsenceNotice(row)">
+                                        Tell the parent on WhatsApp
+                                    </a>
                                 }
                             </td>
                             <td>
@@ -151,7 +159,14 @@ else
         public AttendanceStatus? Original { get; set; }
         public AttendanceMethod Method { get; set; }
         public string? Note { get; set; }
+        public string? ParentPhone { get; set; }
     }
+
+    private string AbsenceNotice(Row row) => WhatsApp.Link(
+        $"السلام عليكم، تم تسجيل غياب {row.Name} عن حصة «{register!.Title}» يوم " +
+        WorkspaceTime.ToLocal(register.StartsAtUtc, register.ZoneId)
+            .ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) + ".",
+        row.ParentPhone);
 
     private AttendanceRegister? register;
     private List<Row> rows = [];
@@ -213,7 +228,8 @@ else
             Status = s.Status,
             Original = s.Status,
             Method = s.Method,
-            Note = s.Note
+            Note = s.Note,
+            ParentPhone = s.ParentPhone
         }).ToList();
     }
 

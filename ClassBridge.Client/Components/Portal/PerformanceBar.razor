@@ -33,6 +33,27 @@
                     </li>
                 }
             </ul>
+            @* Says why this differs from the grade averages on other pages. *@
+            <small class="text-muted">The average of these parts. Missed work counts as zero.</small>
+        }
+
+        @if (!Compact && Summary.PreviousPercent is { } before)
+        {
+            var change = (int)Math.Round(value) - (int)Math.Round(before);
+            <p class="cb-perf-trend @(change < 0 ? "is-down" : change > 0 ? "is-up" : null)">
+                @(change > 0 ? $"Up {change} points since last month"
+                    : change < 0 ? $"Down {-change} points since last month"
+                    : "Same as last month")
+            </p>
+        }
+
+        @* The weakest part is where the figure can rise most. *@
+        @if (!Compact && NextStepLink is not null &&
+             Summary.Parts.MinBy(p => p.Percent) is { Percent: < 85 } weakest)
+        {
+            <p class="cb-perf-next">
+                <a href="@NextStepLink(weakest.Name)">@NextStep(weakest.Name)</a>
+            </p>
         }
     }
     else
@@ -49,4 +70,18 @@
 
     // A smaller bar without the part list, for cards.
     [Parameter] public bool Compact { get; set; }
+
+    // Where the suggested next step leads, by part name; no suggestion without it.
+    [Parameter] public Func<string, string>? NextStepLink { get; set; }
+
+    // What the quiz suggestion says; it has to match the page NextStepLink opens.
+    [Parameter] public string QuizStep { get; set; } = "Next step: check the quiz results";
+
+    private string NextStep(string part) => part switch
+    {
+        "Attendance" => "Next step: attend the coming sessions",
+        "Homework" => "Next step: hand in the next homework on time",
+        "Quizzes" => QuizStep,
+        _ => "Next step: practise with the exercises"
+    };
 }

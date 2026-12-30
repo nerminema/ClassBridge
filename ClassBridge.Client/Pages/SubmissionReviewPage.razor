@@ -4,6 +4,7 @@
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 
 @attribute [Authorize(Roles = "Teacher,Assistant")]
@@ -78,10 +79,19 @@ else
     {
         <h2 class="h5">Student's answer</h2>
 
-        <div class="border rounded p-3 mb-3"
-             style="white-space: pre-wrap;">
-            @(string.IsNullOrWhiteSpace(_details.ResponseText) ? "(no written answer)" : _details.ResponseText)
-        </div>
+        @if (_details.EbookAttemptId is { } attemptId)
+        {
+            <p>
+                <a class="btn btn-outline-primary" href="@($"/ebooks/attempts/{attemptId}/mark")">View the answers on the pages</a>
+            </p>
+        }
+        else
+        {
+            <div class="border rounded p-3 mb-3"
+                 style="white-space: pre-wrap;">
+                @(string.IsNullOrWhiteSpace(_details.ResponseText) ? "(no written answer)" : _details.ResponseText)
+            </div>
+        }
 
         @if (_details.Files.Count > 0)
         {
@@ -136,7 +146,14 @@ else
             @if (_saved)
             {
                 <div class="alert alert-success" role="status">
-                    The grade was saved.
+                    @(_details.PublishedAtUtc is null ? "The grade was saved." : "The grade was saved and the student can see it.")
+                </div>
+            }
+
+            @if (_details.PublishedAtUtc is null && _details.Score is not null)
+            {
+                <div class="alert alert-warning" role="status">
+                    The student cannot see this grade yet.
                 </div>
             }
 
@@ -163,12 +180,34 @@ else
                 <ValidationMessage For="() => _form.Feedback" />
             </div>
 
-            <div class="d-flex gap-2">
-                <button type="submit"
-                        class="btn btn-primary"
-                        disabled="@_saving">
-                    @(_saving ? "Saving..." : "Save grade")
-                </button>
+            <div class="d-flex flex-wrap gap-2">
+                <AuthorizeView Roles="Teacher" Context="account">
+                    <Authorized>
+                        @if (_details.PublishedAtUtc is null)
+                        {
+                            <button type="submit" class="btn btn-primary" disabled="@_saving"
+                                    @onclick="() => _form.Publish = true">
+                                @(_saving ? "Saving..." : "Save and show the student")
+                            </button>
+                            <button type="submit" class="btn btn-outline-secondary" disabled="@_saving"
+                                    @onclick="() => _form.Publish = false">
+                                Save without showing
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="submit" class="btn btn-primary" disabled="@_saving">
+                                @(_saving ? "Saving..." : "Save grade")
+                            </button>
+                        }
+                    </Authorized>
+                    <NotAuthorized>
+                        <button type="submit" class="btn btn-primary" disabled="@_saving">
+                            @(_saving ? "Saving..." : "Save grade")
+                        </button>
+                        <span class="form-text w-100">The teacher shows the grade to the student.</span>
+                    </NotAuthorized>
+                </AuthorizeView>
 
                 <a href="assignments/@AssignmentId/submissions"
                    class="btn btn-outline-secondary">

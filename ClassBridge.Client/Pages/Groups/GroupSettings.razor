@@ -140,6 +140,12 @@ else
                 <dt class="col-7">ClassBridge fee</dt>
                 <dd class="col-5 text-end">− @_earnings.PlatformFeesEgp.ToString("N2") EGP</dd>
 
+                @if (_earnings.CashEgp > 0)
+                {
+                    <dt class="col-7">Paid to you in cash</dt>
+                    <dd class="col-5 text-end">− @_earnings.CashEgp.ToString("N2") EGP</dd>
+                }
+
                 @if (_earnings.PaidOutEgp > 0)
                 {
                     <dt class="col-7">Already paid out to you</dt>

@@ -32,8 +32,8 @@ else
     int qzAssigned = _data.Groups.Sum(g => g.QuizzesAssigned), qzDone = _data.Groups.Sum(g => g.QuizzesTaken);
 
     <div class="cb-metric-grid">
-        <PortalMetricCard Label="Overall average" Value="@StudentWorkText.Percent(Avg(grades))"
-                          Footnote="@($"{grades.Count} published grade(s)")" />
+        <PortalMetricCard Label="Grade average" Value="@StudentWorkText.Percent(Avg(grades))"
+                          Footnote="Published marks only, not attendance or missed work" />
         <PortalMetricCard Label="Homework average" Value="@StudentWorkText.Percent(Avg(hw))"
                           Footnote="@($"{hwDone} of {hwAssigned} handed in")" />
         <PortalMetricCard Label="Quiz average" Value="@StudentWorkText.Percent(Avg(qz))"
@@ -63,12 +63,12 @@ else
                         @Meter(g.OverallPercent ?? 0, $"{g.GroupName} overall average")
                     </div>
                     <div>
-                        <div class="cb-progress-label"><span>Homework handed in</span><strong>@g.HomeworkSubmitted / @g.HomeworkAssigned</strong></div>
+                        <div class="cb-progress-label"><span>Homework handed in</span><strong><bdi dir="ltr">@g.HomeworkSubmitted / @g.HomeworkAssigned</bdi></strong></div>
                         @Meter(Ratio(g.HomeworkSubmitted, g.HomeworkAssigned), $"{g.GroupName} homework handed in")
                         <small class="text-muted">Average @StudentWorkText.Percent(g.HomeworkAveragePercent)@(g.HomeworkOpen > 0 ? $" · {g.HomeworkOpen} to do" : "")@(g.HomeworkMissed > 0 ? $" · {g.HomeworkMissed} missed" : "")</small>
                     </div>
                     <div>
-                        <div class="cb-progress-label"><span>Quizzes taken</span><strong>@g.QuizzesTaken / @g.QuizzesAssigned</strong></div>
+                        <div class="cb-progress-label"><span>Quizzes taken</span><strong><bdi dir="ltr">@g.QuizzesTaken / @g.QuizzesAssigned</bdi></strong></div>
                         @Meter(Ratio(g.QuizzesTaken, g.QuizzesAssigned), $"{g.GroupName} quizzes taken")
                         <small class="text-muted">Average @StudentWorkText.Percent(g.QuizAveragePercent)@(g.QuizzesOpen > 0 ? $" · {g.QuizzesOpen} open" : "")@(g.QuizzesMissed > 0 ? $" · {g.QuizzesMissed} missed" : "")</small>
                     </div>

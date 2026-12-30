@@ -89,7 +89,15 @@
             <div class="ea-withdraw-card">
                 <button class="cb-button" type="button" @onclick="OpenWithdraw">Withdraw</button>
                 <small>@($"{Egp(_view.AvailableEgp)} available")</small>
+                @if (_view.AvailableEgp <= 0)
+                {
+                    <small>@(_view.OnHoldEgp > 0 ? $"{Egp(_view.OnHoldEgp)} is on hold until a group reaches its student goal."
+                        : _view.PaidOutEgp > 0 ? "Everything earned so far has been paid out."
+                        : "Nothing has been paid by students yet.")</small>
+                }
                 @if (_view.RequestedEgp is { } pending) { <small>@($"{Egp(pending)} requested")</small> }
+                @if (_view.TotalCashEgp > 0) { <small>@($"{Egp(_view.TotalCashEgp)} of this was paid to you in cash")</small> }
+                @if (_view.CashFeeOwedEgp > 0) { <small>@($"{Egp(_view.CashFeeOwedEgp)} in fees on cash will come out of your next online payments")</small> }
             </div>
         }
     </div>
@@ -132,7 +140,7 @@
                                 <td>@WorkspaceTime.ToLocal(payment.PaidAtUtc, _zone).ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)</td>
                                 <td data-no-tr>@payment.StudentName</td>
                                 <td data-no-tr>@payment.GroupName</td>
-                                <td>@payment.Kind</td>
+                                <td>@payment.Kind@if (payment.RecordedByName is { } by) {<small class="d-block text-muted" data-no-tr>@by</small>}</td>
                                 <td>@Egp(payment.GrossEgp)</td>
                                 <td><strong>@Egp(payment.NetEgp)</strong></td>
                             </tr>

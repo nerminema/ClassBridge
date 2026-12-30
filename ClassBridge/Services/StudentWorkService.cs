@@ -485,7 +485,7 @@ public sealed class StudentWorkService
 
         if (submission?.GradedAtUtc is not null)
         {
-            return "This homework was already graded, so it can no " +
+            return "Your teacher is marking this, so it can no " +
                    "longer be changed.";
         }
 

@@ -126,7 +126,7 @@ public sealed class OrganizationMoneyService(
         }
         else
         {
-            (view.AvailableEgp, view.OnHoldEgp, view.PaidOutEgp) =
+            (view.AvailableEgp, view.OnHoldEgp, view.PaidOutEgp, _) =
                 await EarningsService.BalancesAsync(db, workspaceIds);
             view.CanWithdraw = false;
         }

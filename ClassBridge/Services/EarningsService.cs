@@ -57,7 +57,8 @@ public sealed partial class EarningsService(
 
     // Per group of these workspaces: what is waiting to be paid out, and
     // whether payout is open.
-    internal static async Task<(decimal Available, decimal OnHold, decimal PaidOut)> BalancesAsync(
+    // FeeOwed: fees on cash payments that online money has not covered yet.
+    internal static async Task<(decimal Available, decimal OnHold, decimal PaidOut, decimal FeeOwed)> BalancesAsync(
         ApplicationDbContext db, IReadOnlyCollection<int> workspaceIds)
     {
         var groups = await db.Groups.AsNoTracking().Where(g => workspaceIds.Contains(g.WorkspaceId))
@@ -67,20 +68,24 @@ public sealed partial class EarningsService(
         var earned = await db.GroupPayments.AsNoTracking()
             .Where(p => p.Status == GroupPaymentStatus.Paid && ids.Contains(p.GroupId))
             .GroupBy(p => p.GroupId)
-            .Select(g => new { GroupId = g.Key, Net = g.Sum(p => p.AmountEgp - p.PlatformFeeEgp) })
+            // Cash is already in the teacher's hand; its fee is still owed.
+            .Select(g => new { GroupId = g.Key, Net = g.Sum(p => (p.CashRecordedByUserId == null ? p.AmountEgp : 0m) - p.PlatformFeeEgp) })
             .ToDictionaryAsync(x => x.GroupId, x => x.Net);
         var sent = await db.GroupPayouts.AsNoTracking().Where(p => ids.Contains(p.GroupId))
             .GroupBy(p => p.GroupId)
             .Select(g => new { GroupId = g.Key, Amount = g.Sum(p => p.AmountEgp) })
             .ToDictionaryAsync(x => x.GroupId, x => x.Amount);
 
-        decimal available = 0, onHold = 0;
+        decimal available = 0, onHold = 0, owed = 0;
         foreach (var group in groups)
         {
-            var due = Math.Max(0m, earned.GetValueOrDefault(group.Id) - sent.GetValueOrDefault(group.Id));
-            if (group.Unlocked) available += due; else onHold += due;
+            var due = earned.GetValueOrDefault(group.Id) - sent.GetValueOrDefault(group.Id);
+            if (due < 0) owed -= due;
+            else if (group.Unlocked) available += due;
+            else onHold += due;
         }
-        return (available, onHold, sent.Values.Sum());
+        // Fees owed in one group come out of the others.
+        return (Math.Max(0m, available - owed), onHold, sent.Values.Sum(), Math.Max(0m, owed - available));
     }
 
     public async Task<AdminActionResult> SaveWithdrawalAsync(SaveWithdrawalRequest request) =>
@@ -161,7 +166,7 @@ public sealed partial class EarningsService(
         if (row.RequestedEgp is not null)
             throw new AdminOperationException(409, "A withdrawal is already waiting to be sent.");
 
-        var (available, _, _) = await BalancesAsync(db, await workspaceIds(db));
+        var (available, _, _, _) = await BalancesAsync(db, await workspaceIds(db));
         if (available < WithdrawalRules.MinimumEgp)
             throw new AdminOperationException(400, $"You can withdraw once {WithdrawalRules.MinimumEgp:N2} EGP is available.");
 
@@ -180,7 +185,8 @@ public sealed partial class EarningsService(
     internal async Task FillWithdrawalAsync(
         ApplicationDbContext db, EarningsView view, string payeeUserId, IReadOnlyCollection<int> workspaceIds)
     {
-        var (available, onHold, paidOut) = await BalancesAsync(db, workspaceIds);
+        var (available, onHold, paidOut, feeOwed) = await BalancesAsync(db, workspaceIds);
+        view.CashFeeOwedEgp = feeOwed;
         var withdrawal = await db.TeacherWithdrawals.AsNoTracking().SingleOrDefaultAsync(w => w.UserId == payeeUserId);
         view.AvailableEgp = available;
         view.OnHoldEgp = onHold;
@@ -309,7 +315,11 @@ public sealed partial class EarningsService(
 
         var totals = await ranged
             .GroupBy(_ => 1)
-            .Select(g => new { Count = g.Count(), Gross = g.Sum(p => p.AmountEgp), Fee = g.Sum(p => p.PlatformFeeEgp) })
+            .Select(g => new
+            {
+                Count = g.Count(), Gross = g.Sum(p => p.AmountEgp), Fee = g.Sum(p => p.PlatformFeeEgp),
+                Cash = g.Sum(p => p.CashRecordedByUserId == null ? 0m : p.AmountEgp)
+            })
             .FirstOrDefaultAsync();
 
         var rows = await ranged
@@ -319,9 +329,15 @@ public sealed partial class EarningsService(
             {
                 p.Id, At = p.PaidAtUtc ?? p.CreatedAtUtc, Student = p.StudentUser.FullName,
                 p.GroupId, GroupName = p.Group.Name, p.Kind, p.AmountEgp, p.PlatformFeeEgp,
-                TeacherUserId = p.TeacherUserId ?? p.Group.OwnerUserId
+                TeacherUserId = p.TeacherUserId ?? p.Group.OwnerUserId,
+                p.CashRecordedByUserId
             })
             .ToListAsync();
+
+        var recorderIds = rows.Where(r => r.CashRecordedByUserId != null)
+            .Select(r => r.CashRecordedByUserId!).Distinct().ToList();
+        var recorders = await db.Users.AsNoTracking().Where(u => recorderIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName);
 
         var view = new EarningsView
         {
@@ -329,6 +345,7 @@ public sealed partial class EarningsService(
             PaymentCount = totals?.Count ?? 0,
             TotalGrossEgp = totals?.Gross ?? 0,
             TotalFeeEgp = totals?.Fee ?? 0,
+            TotalCashEgp = totals?.Cash ?? 0,
             PaymentsTruncated = (totals?.Count ?? 0) > rows.Count,
             Payments = rows.Select(r => new EarningsPayment
             {
@@ -337,7 +354,8 @@ public sealed partial class EarningsService(
                 StudentName = string.IsNullOrWhiteSpace(r.Student) ? "Student" : r.Student,
                 GroupId = r.GroupId,
                 GroupName = r.GroupName,
-                Kind = r.Kind.ToString(),
+                Kind = r.CashRecordedByUserId is null ? r.Kind.ToString() : "Cash",
+                RecordedByName = r.CashRecordedByUserId is null ? null : recorders.GetValueOrDefault(r.CashRecordedByUserId),
                 GrossEgp = r.AmountEgp,
                 PlatformFeeEgp = r.PlatformFeeEgp,
                 NetEgp = r.AmountEgp - r.PlatformFeeEgp,

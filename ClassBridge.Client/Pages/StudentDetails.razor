@@ -139,6 +139,12 @@ else if (_student is not null)
                 }
                 else
                 {
+                    @if (ResultsNotice() is { } notice)
+                    {
+                        <a class="cb-button is-secondary mb-3" target="_blank" rel="noopener" href="@notice">
+                            Send results to the parent on WhatsApp
+                        </a>
+                    }
                     <div class="cb-table-wrap">
                         <table class="cb-table">
                             <caption class="visually-hidden">Homework and quiz results</caption>
@@ -157,7 +163,7 @@ else if (_student is not null)
                                         <td class="text-nowrap">
                                             @if (g.Score is { } score)
                                             {
-                                                <span>@score.ToString("0.##") / @g.MaxScore.ToString("0.##")</span>
+                                                <span><bdi dir="ltr">@score.ToString("0.##") / @g.MaxScore.ToString("0.##")</bdi></span>
                                                 <small class="text-muted"> (@g.Percent%)</small>
                                                 @if (g.Passed is { } passed)
                                                 { <span class="badge @(passed ? "bg-success" : "bg-danger") ms-1">@(passed ? "Pass" : "Fail")</span> }
@@ -231,6 +237,25 @@ else if (_student is not null)
 
     private StudentHistoryResponse? _history;
     private string? _historyError;
+
+    // The five latest marks the student can already see; nothing unpublished
+    // leaves the site.
+    private string? ResultsNotice()
+    {
+        var lines = _history!.Grades
+            .Where(g => g.IsPublished && g.Score is not null)
+            .OrderByDescending(g => g.DateUtc)
+            .Take(5)
+            .Select(g => $"• {g.Title}: {g.Score!.Value.ToString("0.##", CultureInfo.InvariantCulture)} من " +
+                         g.MaxScore.ToString("0.##", CultureInfo.InvariantCulture))
+            .ToList();
+
+        return lines.Count == 0
+            ? null
+            : ClassBridge.Client.Services.WhatsApp.Link(
+                $"السلام عليكم، هذه آخر درجات {_student!.FullName}:\n" + string.Join("\n", lines),
+                _student.ParentPhone);
+    }
 
     private static string ShortDate(DateTime utc) =>
         ClassBridge.Client.Services.WorkspaceTime.ToLocal(utc).ToString("dd MMM yyyy", CultureInfo.InvariantCulture);

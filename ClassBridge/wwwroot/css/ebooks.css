@@ -84,6 +84,19 @@
 .eb-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.6rem;margin:1rem 0 2rem}
 @media (prefers-reduced-motion:reduce){.eb-leaving{display:none}.eb-under.is-revealing{animation:none}}
 @media (max-width:600px){.eb-flip-btn{width:2rem;height:2rem}.eb-stage{gap:.25rem}}
+/* On a phone a whole page shrinks its answer spaces to a few pixels, so the
+   student's page is shown large and dragged sideways, with the arrows below. */
+.eb-zoom{display:none}
+@media (max-width:700px){
+.eb-student .eb-zoom{display:block;margin:-.5rem auto 1rem}
+.eb-student .eb-stage{flex-wrap:wrap;justify-content:center;gap:.5rem 2rem}
+.eb-student .eb-flip{order:-1;flex:1 0 100%}
+.eb-student .eb-flip:not(.is-fit){overflow-x:auto}
+.eb-student .eb-flip:not(.is-fit) .eb-sheet{width:720px}
+.eb-student .eb-flip-btn{width:2.75rem;height:2.75rem}
+.eb-student .eb-choice{position:relative}
+.eb-student .eb-choice::after{content:"";position:absolute;inset:-6px}
+}
 .eb-sheet .eb-page{box-shadow:none;border-radius:0}
 
 /* Wide screens: the page takes the width, with the title, marks and buttons

@@ -1,6 +1,7 @@
 ﻿@page "/conversations"
 @page "/conversations/{Id:int}"
 @page "/conversations/staff/{StaffId:int}"
+@page "/conversations/to/{ToUserId}"
 
 @using System.ComponentModel.DataAnnotations
 @using System.Globalization
@@ -58,7 +59,7 @@
                         <span class="wa-avatar @(row.IsGroup ? "is-group" : RoleAvatar.ColorClass(row.Role))" aria-hidden="true">@if (row.IsGroup) {<PortalIcon Name="groups" Size="22" />} else {<RoleAvatar Role="@row.Role" Size="24" />}</span>
                         <span class="wa-item-body">
                             <span class="wa-item-top">
-                                <b dir="auto" data-no-tr>@row.Name@if (row.IsGroup) {<span class="wa-pin" title="Pinned" aria-label="Pinned">&#128204;</span>}</b>
+                                <b dir="auto" data-no-tr>@row.Name@if (row.IsGroup || row.Pinned) {<span class="wa-pin" title="Pinned" aria-label="Pinned">&#128204;</span>}</b>
                                 @if (row.HasMessages) { <time class="@(row.Unread > 0 ? "is-new" : "")">@ListTime(row.AtUtc)</time> }
                             </span>
                             <span class="wa-item-bottom">
@@ -172,6 +173,13 @@
 @code {
     [Parameter] public int? Id { get; set; }
     [Parameter] public int? StaffId { get; set; }
+    // A teacher or assistant a student has not written to yet.
+    [Parameter] public string? ToUserId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = default!;
+
+    // The student's own teachers and assistants, always at the top of the list.
+    private List<FamilyStaffMember> _myStaff = [];
+    private bool _isStudent;
 
     // What is open on the right: a normal conversation or the staff group.
     private sealed class OpenChat
@@ -186,7 +194,7 @@
     }
 
     private sealed record Row(string Key, string Href, string Name, string Subtitle, string Preview,
-        DateTime AtUtc, int Unread, bool IsGroup, bool HasMessages, bool IsCommunity = false, string Role = "");
+        DateTime AtUtc, int Unread, bool IsGroup, bool HasMessages, bool IsCommunity = false, string Role = "", bool Pinned = false);
 
     private sealed record Day(string Label, List<ConversationMessageItem> Messages);
 
@@ -204,16 +212,21 @@
     private Timer? _timer;
     private bool _disposed;
 
-    private bool HasChat => Id is not null || StaffId is not null;
-    private string? CurrentKey => StaffId is not null ? "s" + StaffId : Id is not null ? "c" + Id : null;
+    private bool HasChat => Id is not null || StaffId is not null || ToUserId is not null;
+    private string? CurrentKey => StaffId is not null ? "s" + StaffId : Id is not null ? "c" + Id : ToUserId is not null ? "t" + ToUserId : null;
 
     private List<Row> Rows => _staff
         .Select(s => new Row("s" + s.Id, $"/conversations/staff/{s.Id}", s.Name,
             $"{s.MemberCount} members", s.LastMessagePreview, s.LastMessageAtUtc, s.UnreadCount, true, s.HasMessages, s.IsCommunity))
         .Concat(_items.Select(c => new Row("c" + c.Id, $"/conversations/{c.Id}", c.OtherName, c.OtherRole,
-            c.LastMessagePreview, c.LastMessageAtUtc, c.UnreadCount, false, true, false, c.OtherRole)))
+            c.LastMessagePreview, c.LastMessageAtUtc, c.UnreadCount, false, true, false, c.OtherRole,
+            _myStaff.Any(p => p.ConversationId == c.Id))))
+        .Concat(_myStaff.Where(p => p.ConversationId is null).Select(p => new Row("t" + p.UserId,
+            $"/conversations/to/{p.UserId}", p.Name, p.Role, "", default, 0, false, false, false, p.Role, true)))
         .Where(r => string.IsNullOrWhiteSpace(_search) || r.Name.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase))
-        .OrderByDescending(r => r.IsCommunity).ThenByDescending(r => r.IsGroup).ThenByDescending(r => r.HasMessages).ThenByDescending(r => r.AtUtc)
+        .OrderByDescending(r => r.IsCommunity).ThenByDescending(r => r.IsGroup).ThenByDescending(r => r.Pinned)
+        .ThenByDescending(r => r.Pinned && r.Role == "Teacher")
+        .ThenByDescending(r => r.HasMessages).ThenByDescending(r => r.AtUtc)
         .ToList();
 
     private IEnumerable<Day> Days
@@ -235,6 +248,7 @@
     protected override async Task OnInitializedAsync()
     {
         _self = DotNetObjectReference.Create(this);
+        _isStudent = (await Auth).User.IsInRole("Student");
         await LoadListAsync();
         _timer = new Timer(_ => _ = PollAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
@@ -287,6 +301,12 @@
         {
             _items = (await ConversationGateway.GetConversationsAsync()).Items;
             _staff = await StaffGateway.GetChatsAsync();
+            // Not on every poll: who teaches a student rarely changes.
+            if (_isStudent && (!quiet || _myStaff.Count == 0 || CurrentKey?[0] == 't'))
+            {
+                _myStaff = (await ConversationGateway.GetFamilyStaffAsync())
+                    .SelectMany(g => g.Staff).DistinctBy(p => p.UserId).ToList();
+            }
             _listError = null;
         }
         catch (UnauthorizedAccessException) { _listError = "You do not have access to messages."; }
@@ -317,6 +337,18 @@
                     Key = "c" + id, Title = details.OtherName, Subtitle = details.OtherRole, Role = details.OtherRole,
                     Messages = details.Messages
                 };
+            }
+
+            else if (ToUserId is { } to)
+            {
+                var person = _myStaff.FirstOrDefault(p => p.UserId == to)
+                    ?? throw new UnauthorizedAccessException();
+                if (person.ConversationId is { } existing)
+                {
+                    Navigation.NavigateTo($"/conversations/{existing}", replace: true);
+                    return;
+                }
+                _chat = new OpenChat { Key = "t" + to, Title = person.Name, Subtitle = person.Role, Role = person.Role };
             }
 
             if (_chat is not null && _chat.Messages.Count != previous) _scrollNext = true;
@@ -364,6 +396,17 @@
         _sendError = null;
         try
         {
+            // The first message opens the conversation.
+            if (ToUserId is { } to)
+            {
+                var opened = await ConversationGateway.MessageStaffAsync(
+                    new StartConversationRequest { RecipientUserId = to, Message = text });
+                _text = "";
+                await LoadListAsync();
+                Navigation.NavigateTo($"/conversations/{opened.Id}", replace: true);
+                return;
+            }
+
             var request = new SendMessageRequest { Body = text };
             var message = StaffId is int staffId
                 ? await StaffGateway.SendAsync(staffId, request)

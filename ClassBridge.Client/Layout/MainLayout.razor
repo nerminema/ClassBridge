@@ -18,6 +18,14 @@
 
     <header class="cb-header">
         <div class="cb-topbar">
+            <AuthorizeView>
+                <Authorized Context="menuUser">
+                    <NavMenu Drawer="true" User="@menuUser.User" Items="@MenuFor(menuUser.User)"
+                             OnAssistant="@(ShowAssistant ? EventCallback.Factory.Create(this, ToggleAssistantAsync) : default)"
+                             AssistantOff="_assistantOff" />
+                </Authorized>
+            </AuthorizeView>
+
             @* The landing page is a server page, so it loads in full (target="_top"). *@
             <a href="/" target="_top" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
 
@@ -113,36 +121,14 @@
         <AuthorizeView Roles="Student">
             <ClassBridge.Client.Components.Groups.SubscriptionAlerts />
         </AuthorizeView>
-        @* A menu section fills the window, the rest of its menu beside it as a
-           side rail (teacher and student). The wrappers stay on every page so
-           moving around never rebuilds @Body. *@
+        @* js/cb-ui.js plays the page transition on these wrappers (teacher and
+           student). They stay on every page so moving around never rebuilds @Body. *@
         <div class="cb-frame @(spot is null ? null : "is-spot")" data-view="@(spotEnabled ? spot?.Route ?? "" : null)">
             <section class="cb-spot-main" data-flip="@spot?.Route">
-                @if (spot is not null)
-                {
-                    <div class="cb-spot-head" @key="@("head")">
-                        <span class="brandmark" aria-hidden="true"></span>
-                        <b>@spot.Label</b>
-                        <small>@spot.Menu</small>
-                    </div>
-                }
-                <div class="cb-spot-body" @key="@("body")">
+                <div class="cb-spot-body">
                     @Body
                 </div>
             </section>
-            @if (spot is not null && others.Count > 0)
-            {
-                <nav class="cb-spot-side" aria-label="Other sections">
-                    @foreach (var other in others)
-                    {
-                        <a class="cb-spot-tile" href="@other.Route" data-flip="@other.Route" @key="other.Route"
-                           data-enhance-nav="@(other.FullPageLoad ? "false" : null)">
-                            <PortalIcon Name="@other.Icon" Size="22" />
-                            <span>@other.Label</span>
-                        </a>
-                    }
-                </nav>
-            }
         </div>
     </main>
     <footer class="cb-page-footer">ClassBridge <span>Teaching and progress, connected.</span></footer>
@@ -228,13 +214,10 @@
         }
     }
 
-    // The teacher and the student have several separate pages per menu
-    // (Assessments, My learning, ...), so one fills the window with its
-    // siblings as a side rail. The parent's "dashboard" pages are really one
-    // component with its own tabs, and nobody else's menus need this.
+    // The open menu entry of a teacher or student, for the page transition.
+    // The parent's pages are one component that plays its own.
     private bool spotEnabled;
     private PortalNavigationItem? spot;
-    private List<PortalNavigationItem> others = [];
 
     // The signed-in account's place in an organization; None for everyone
     // else. Null only until it is first loaded.
@@ -337,15 +320,13 @@
         spotEnabled = user is not null &&
             (user.IsInRole("Teacher") || user.IsInRole("Student"));
         spot = null;
-        others = [];
         if (!spotEnabled) return;
         var mine = MenuFor(user!);
         var open = PortalNavigation.ActiveItem(mine, Navigation.ToBaseRelativePath(Navigation.Uri));
         if (open is null || open.Menu is PortalNavigation.ChatMenu or PortalNavigation.AccountMenu) return;
-        others = mine.Where(i => i.Menu == open.Menu && i != open).ToList();
-        // Workspace and Earnings have no siblings but get the same framed page and
-        // motion, so moving between any two teacher tabs slides the same way.
-        if (others.Count > 0 || open.Route is "/teacher/earnings" or "/teacher/payslips" or "/teacher/dashboard") spot = open;
+        // Workspace and Earnings have no other entries in their menu but move the
+        // same way, so any two teacher tabs do.
+        if (mine.Count(i => i.Menu == open.Menu) > 1 || open.Route is "/teacher/earnings" or "/teacher/payslips" or "/teacher/dashboard") spot = open;
     }
 
     private static string DisplayNameFor(ClaimsPrincipal user) =>

@@ -31,12 +31,12 @@ else
                           Warning="@all.Any(h => h.Status is StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue)" />
         <PortalMetricCard Label="Waiting for a grade" Value="@all.Count(h => h.Status == StudentWorkStatus.Submitted).ToString()" />
         <PortalMetricCard Label="Graded" Value="@all.Count(h => h.Status == StudentWorkStatus.Graded).ToString()"
-                          Footnote="@($"Average {StudentWorkText.Percent(Average(all))}")" />
+                          Footnote="@($"Average {StudentWorkText.Percent(Average(all))}, missed work counts as zero")" />
         <PortalMetricCard Label="Missed" Value="@all.Count(h => h.Status == StudentWorkStatus.Missed).ToString()"
                           Warning="@all.Any(h => h.Status == StudentWorkStatus.Missed)" />
     </div>
 
-    <PortalPanel Title="Homework">
+    <PortalPanel Title="Homework" HideTitle="true">
         <div class="cb-toolbar flex-wrap mb-3">
             @foreach (var (key, label) in Tabs)
             {
@@ -60,7 +60,8 @@ else
 
         @if (rows.Count == 0)
         {
-            <PortalEmptyState Icon="homework" Title="Nothing here" Description="@(_tab == "todo" ? "You're all caught up." : "No homework matches this filter.")" />
+            var missed = all.Count(h => h.Status == StudentWorkStatus.Missed);
+            <PortalEmptyState Icon="homework" Title="Nothing here" Description="@(_tab != "todo" ? "No homework matches this filter." : missed > 0 ? $"{missed} missed" : "You're all caught up.")" />
         }
         else
         {
@@ -110,7 +111,7 @@ else
                                     }
                                     else
                                     {
-                                        <span class="text-muted">— / @h.MaxScore.ToString("0.##")</span>
+                                        <span class="text-muted"><bdi dir="ltr">— / @h.MaxScore.ToString("0.##")</bdi></span>
                                     }
                                 </td>
                             </tr>
@@ -138,6 +139,11 @@ else
         try
         {
             _data = await Work.GetProgressAsync();
+            // With nothing left to do, open on what was missed rather than an empty list.
+            if (!_data.Homework.Any(IsToDo) && _data.Homework.Any(h => h.Status == StudentWorkStatus.Missed))
+            {
+                _tab = "missed";
+            }
         }
         catch (Exception)
         {
@@ -157,9 +163,14 @@ else
         _ => true
     };
 
+    // The same sum as the dashboard's homework figure: missed work is a zero.
     private static decimal? Average(List<StudentHomeworkListItem> items)
     {
-        var graded = items.Where(h => h.Score is not null && h.MaxScore > 0).ToList();
-        return graded.Count == 0 ? null : Math.Round(graded.Average(h => h.Score!.Value / h.MaxScore * 100), 1);
+        var marks = items
+            .Where(h => h.Status == StudentWorkStatus.Graded && h.Score is not null && h.MaxScore > 0)
+            .Select(h => h.Score!.Value * 100m / h.MaxScore)
+            .Concat(items.Where(h => h.Status == StudentWorkStatus.Missed).Select(_ => 0m))
+            .ToList();
+        return marks.Count == 0 ? null : Math.Round(marks.Average(), 1);
     }
 }

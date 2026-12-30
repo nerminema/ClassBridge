@@ -205,7 +205,7 @@ else
                                 @if (row.BestScore is { } best && row.BestPercent is { } percent)
                                 {
                                     <span>
-                                        @best.ToString("0.##") / @(row.Attempts.Where(a => a.Score == best).Select(a => a.MaxScore).FirstOrDefault().ToString("0.##"))
+                                        <bdi dir="ltr">@best.ToString("0.##") / @(row.Attempts.Where(a => a.Score == best).Select(a => a.MaxScore).FirstOrDefault().ToString("0.##"))</bdi>
                                         (@percent.ToString("0.#")%)
                                     </span>
                                 }
@@ -271,7 +271,7 @@ else
                                                     <td>@(attempt.SubmittedAtUtc is { } submittedAt ? WorkspaceTime.ToLocal(submittedAt).ToString("yyyy-MM-dd HH:mm") : "-")</td>
                                                     <td>
                                                         @(attempt.Score is { } s
-                                                            ? $"{s:0.##} / {attempt.MaxScore:0.##} ({attempt.Percent:0.#}%)"
+                                                            ? $"\u2066{s:0.##} / {attempt.MaxScore:0.##}\u2069 ({attempt.Percent:0.#}%)"
                                                             : "-")
                                                     </td>
                                                     <td>
@@ -397,7 +397,7 @@ else
     }
 
     private static string ScoreText(decimal? score, decimal max) =>
-        score is { } value ? $"{value:0.##} / {max:0.##}" : "Awaiting marking";
+        score is { } value ? $"\u2066{value:0.##} / {max:0.##}\u2069" : "Awaiting marking";
 
     private void Toggle(int studentId)
     {

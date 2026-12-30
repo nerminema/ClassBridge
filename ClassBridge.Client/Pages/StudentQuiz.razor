@@ -141,7 +141,7 @@ else
                             else if (attempt.ResultPublished)
                             {
                                 <div class="fw-semibold">
-                                    @(attempt.Score is { } score ? score.ToString("0.##") : "-") / @attempt.MaxScore.ToString("0.##")
+                                    <bdi dir="ltr">@(attempt.Score is { } score ? score.ToString("0.##") : "-") / @attempt.MaxScore.ToString("0.##")</bdi>
                                 </div>
 
                                 @if (attempt.Passed is { } passed)

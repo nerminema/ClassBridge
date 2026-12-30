@@ -106,18 +106,19 @@
             else
             {
                 @Notices
-                <PerformanceBar Summary="data.Performance" Title="@($"Overall performance · {child.Name}")" />
-                <div class="cb-today" style="--n:4">
+                @Alerts(sessions, missed)
+                <PerformanceBar Summary="data.Performance" Title="@($"Overall performance · {child.Name}")"
+                                NextStepLink="@(part => part == "Attendance" ? "/parent/attendance" : part == "Homework" ? "/parent/homework" : part == "Quizzes" ? "/parent/quizzes" : "/parent/exercises")" />
+                <div class="cb-today" style="--n:3">
                     <a class="cb-tcard" href="/parent/attendance"><small><PortalIcon Name="attendance" />Attendance</small><span class="big"><PopNum Value="@StudentWorkText.Percent(Rate(sessions))" /></span></a>
                     <a class="cb-tcard" href="/parent/homework"><small><PortalIcon Name="homework" />Homework to do</small><span class="big"><PopNum Value="@pending.ToString()" /></span></a>
                     <a class="cb-tcard" href="/parent/quizzes"><small><PortalIcon Name="quiz" />Open quizzes</small><span class="big"><PopNum Value="@available.ToString()" /></span></a>
-                    <a class="cb-tcard" href="/parent/reports"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@StudentWorkText.Percent(average)" /></span></a>
                 </div>
-                @Alerts(sessions, missed)
                 <div class="grid">
                     <section class="cb-panel wide" data-flip="payments">
                         <h2>Payments</h2>
-                        <small>@Money(child.Payments.TotalPaidEgp) paid so far<LocalPrice Egp="child.Payments.TotalPaidEgp" />@(child.Payments.DueNowEgp > 0 ? $" · {Money(child.Payments.DueNowEgp)} due now" : " · No subscription overdue")<LocalPrice Egp="child.Payments.DueNowEgp" /></small>
+                        <p class="mb-0 fw-semibold">@(child.Payments.DueNowEgp > 0 ? $"{Money(child.Payments.DueNowEgp)} due now" : "No subscription overdue")<LocalPrice Egp="child.Payments.DueNowEgp" /></p>
+                        <small>@Money(child.Payments.TotalPaidEgp) paid so far<LocalPrice Egp="child.Payments.TotalPaidEgp" /></small>
                         @* What can be paid now first; with nothing due, the latest payments made. *@
                         @{
                             var payable = child.Payments.Subscriptions.Where(s => s.CanPay).Take(Preview).ToList();
@@ -169,7 +170,7 @@
         }
         else
         {
-            // One section fills the screen; the rest wait as small squares beside it.
+            // One section on its own; the top menu leads to the others.
             var area = Areas.First(a => a.Path == view);
             <div class="spot-bar">
                 @ChildPicker(child)
@@ -187,7 +188,7 @@
                         <h2>@area.Text</h2>
                         <b>@figures[view].Long<LocalPrice Egp="figures[view].Egp" /></b>
                     </div>
-                    <div class="spot-body" tabindex="0" role="region" aria-label="@area.Text">
+                    <div class="spot-body">
                         @if (!inGroup)
                         {
                             @NoGroup(child)
@@ -232,23 +233,13 @@
                                         <section class="cb-panel wide"><h2>Published results</h2>@ResultList(marks, int.MaxValue)</section>
                                         <section class="cb-panel"><h2>Homework</h2>@HomeworkList(homework, int.MaxValue)</section>
                                         <section class="cb-panel"><h2>Quizzes</h2>@QuizList(quizzes, int.MaxValue)</section>
-                                        <section class="cb-panel wide"><h2>Attendance</h2>@AttendanceList(sessions, int.MaxValue)</section>
+                                        <section class="cb-panel wide"><h2><span>Attendance</span> · @StudentWorkText.Percent(Rate(sessions))</h2>@AttendanceList(sessions, int.MaxValue)</section>
                                     </div>
                                     break;
                             }
                         }
                     </div>
                 </section>
-                <nav class="spot-side" aria-label="Other sections">
-                    @foreach (var other in Areas.Where(a => a.Path != view))
-                    {
-                        <a class="spot-tile focus-@other.Path" href="/parent/@other.Path" data-flip="@other.Path">
-                            <span class="focus-icon"><PortalIcon Name="@other.Icon" Size="18" /></span>
-                            <span class="focus-name">@other.Text</span>
-                            <span class="focus-figure">@figures[other.Path].Short</span>
-                        </a>
-                    }
-                </nav>
             </div>
         }
     }
@@ -328,24 +319,26 @@
             : Math.Round(100m * counted.Count(s => s.Status != AttendanceStatus.Absent) / counted.Count, 1);
     }
 
-    // The key number of each section: in full for its heading, short for its square.
+    // The key number of each section, shown beside its heading.
     // Egp is set where that number is money, to show it in the parent's own currency.
-    private Dictionary<string, (string Long, string Short, decimal Egp)> Figures(FamilyChild child)
+    private Dictionary<string, (string Long, decimal Egp)> Figures(FamilyChild child)
     {
         var rate = StudentWorkText.Percent(Rate(child.Sessions));
         var due = child.Payments.DueNowEgp;
         var shared = published.Count(p => p.ProfileId == child.ProfileId);
-        var homework = $"{child.Progress.Homework.Count(h => h.SubmittedAtUtc != null)} / {child.Progress.Homework.Count}";
-        var quizzes = $"{child.Progress.Quizzes.Count(q => q.AttemptsUsed > 0)} / {child.Progress.Quizzes.Count}";
-        var exercises = $"{child.Progress.Exercises.Count(x => x.Status == StudentExerciseStatus.Done)} / {child.Progress.Exercises.Count}";
+        // Isolated left-to-right, or Arabic pages show "1 / 3" as "3 / 1".
+        static string Of(int done, int total) => $"\u2066{done} / {total}\u2069";
+        var homework = Of(child.Progress.Homework.Count(h => h.SubmittedAtUtc != null), child.Progress.Homework.Count);
+        var quizzes = Of(child.Progress.Quizzes.Count(q => q.AttemptsUsed > 0), child.Progress.Quizzes.Count);
+        var exercises = Of(child.Progress.Exercises.Count(x => x.Status == StudentExerciseStatus.Done), child.Progress.Exercises.Count);
         return new()
         {
-            ["attendance"] = (rate, rate, 0),
-            ["payments"] = due > 0 ? ($"{Money(due)} due now", Money(due), due) : ("No subscription overdue", "Paid up", 0),
-            ["reports"] = ($"{shared} from teachers", shared.ToString(CultureInfo.InvariantCulture), 0),
-            ["homework"] = (homework, homework, 0),
-            ["quizzes"] = (quizzes, quizzes, 0),
-            ["exercises"] = (exercises, exercises, 0)
+            ["attendance"] = (rate, 0),
+            ["payments"] = due > 0 ? ($"{Money(due)} due now", due) : ("No subscription overdue", 0),
+            ["reports"] = ($"{shared} from teachers", 0),
+            ["homework"] = (homework, 0),
+            ["quizzes"] = (quizzes, 0),
+            ["exercises"] = (exercises, 0)
         };
     }
 
@@ -565,7 +558,8 @@
         await Load();
     }
 
-    private RenderFragment PayButton(string key, decimal amount, string covers, EventCallback confirm) =>
+    // early: still paid up, so renewing is offered quietly and does not look like a debt.
+    private RenderFragment PayButton(string key, decimal amount, string covers, EventCallback confirm, bool early = false) =>
         @<div class="pay">
             @if (confirming == key)
             {
@@ -575,7 +569,7 @@
             }
             else
             {
-                <button type="button" class="btn btn-primary" disabled="@paying" @onclick="() => Ask(key)">Pay @Money(amount)<LocalPrice Egp="amount" /></button>
+                <button type="button" class="btn @(early ? "btn-outline-secondary" : "btn-primary")" disabled="@paying" @onclick="() => Ask(key)">@(early ? "Renew early ·" : "Pay") @Money(amount)<LocalPrice Egp="amount" /></button>
             }
         </div>;
 
@@ -585,7 +579,8 @@
             @if (s.CanPay)
             {
                 @PayButton($"{child.ProfileId}/group/{s.GroupId}", s.AmountEgp, CoversText(s),
-                    EventCallback.Factory.Create(this, () => Pay(() => Family.PayChildGroupAsync(child.ProfileId, s.GroupId), $"{child.Name} · {s.GroupName}")))
+                    EventCallback.Factory.Create(this, () => Pay(() => Family.PayChildGroupAsync(child.ProfileId, s.GroupId), $"{child.Name} · {s.GroupName}")),
+                    early: s.PaidUntilUtc is not null && !s.IsLapsed)
             }
             else if (!s.IsLapsed && !BillingCycle.IsForever(s.PaidUntilUtc))
             {
@@ -610,9 +605,9 @@
     private RenderFragment PaymentsView(FamilyChild child) =>
         @<div class="grid">
             <section class="cb-panel wide totals">
-                <div><strong><LocalPrice Egp="child.Payments.TotalPaidEgp">@Money(child.Payments.TotalPaidEgp)</LocalPrice></strong>Paid so far</div>
                 <div><strong><LocalPrice Egp="child.Payments.DueNowEgp">@Money(child.Payments.DueNowEgp)</LocalPrice></strong>Subscriptions due now</div>
                 <div><strong>@child.Payments.Lessons.Count</strong>Paid lessons not bought</div>
+                <div><strong><LocalPrice Egp="child.Payments.TotalPaidEgp">@Money(child.Payments.TotalPaidEgp)</LocalPrice></strong>Paid so far</div>
             </section>
             <section class="cb-panel">
                 <h2>Group subscriptions</h2>

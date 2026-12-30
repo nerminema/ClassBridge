@@ -96,7 +96,7 @@ else
                             </td>
                             <td>
                                 @(item.Score is { } score
-                                    ? $"{score:0.##} / {_result.MaxScore:0.##}"
+                                    ? ClassBridge.Client.Components.Students.StudentWorkText.Score(score, _result.MaxScore)
                                     : "-")
                             </td>
                         </tr>

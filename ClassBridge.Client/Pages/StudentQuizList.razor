@@ -37,7 +37,7 @@ else
                           Warning="@all.Any(q => q.Status == StudentWorkStatus.Missed)" />
     </div>
 
-    <PortalPanel Title="Quizzes">
+    <PortalPanel Title="Quizzes" HideTitle="true">
         <div class="cb-toolbar flex-wrap mb-3">
             @foreach (var (key, label) in Tabs)
             {

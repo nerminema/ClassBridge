@@ -75,6 +75,10 @@ public class AttendanceStudentRow
     public AttendanceMethod Method { get; set; }
 
     public string? Note { get; set; }
+
+    // Sent only for a saved absence, to staff who may mark, for the
+    // WhatsApp notice.
+    public string? ParentPhone { get; set; }
 }
 
 public class AttendanceRegister

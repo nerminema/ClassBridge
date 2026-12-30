@@ -73,7 +73,7 @@ else
         <div class="alert alert-success" role="status">
             <h2 class="h5">Your grade</h2>
             <p class="mb-1">
-                @(_homework.Score is { } score ? score.ToString("0.##") : "-") / @_homework.MaxScore.ToString("0.##")
+                <bdi dir="ltr">@(_homework.Score is { } score ? score.ToString("0.##") : "-") / @_homework.MaxScore.ToString("0.##")</bdi>
             </p>
 
             @if (!string.IsNullOrWhiteSpace(_homework.Feedback))

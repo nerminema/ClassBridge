@@ -39,8 +39,8 @@
 
         <div class="cb-today" style="--n:4">
             <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />Attendance</small><span class="big">@StudentWorkText.Percent(rate)</span></a>
-            <a class="cb-tcard" href="/student/homework"><small><PortalIcon Name="homework" />Homework submitted</small><span class="big">@homework.Count(h => h.SubmittedAtUtc != null) / @homework.Count</span></a>
-            <a class="cb-tcard" href="/student/quizzes"><small><PortalIcon Name="quiz" />Quizzes attempted</small><span class="big">@quizzes.Count(q => q.AttemptsUsed > 0) / @quizzes.Count</span></a>
+            <a class="cb-tcard" href="/student/homework"><small><PortalIcon Name="homework" />Homework submitted</small><span class="big"><bdi dir="ltr">@homework.Count(h => h.SubmittedAtUtc != null) / @homework.Count</bdi></span></a>
+            <a class="cb-tcard" href="/student/quizzes"><small><PortalIcon Name="quiz" />Quizzes attempted</small><span class="big"><bdi dir="ltr">@quizzes.Count(q => q.AttemptsUsed > 0) / @quizzes.Count</bdi></span></a>
             <a class="cb-tcard" href="/student/performance"><small><PortalIcon Name="grades" />Grade average</small><span class="big">@StudentWorkText.Percent(average)</span></a>
         </div>
 

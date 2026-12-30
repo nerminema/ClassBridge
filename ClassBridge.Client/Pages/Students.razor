@@ -74,9 +74,12 @@
                                         { <a href="@($"/conversations/new?to={student.UserId}")" aria-label="@($"Message {student.FullName}")" title="Send message" class="cb-icon-link"><PortalIcon Name="message" Size="18" /></a> }
                                         @if (!student.IsArchived)
                                         {
-                                            <button type="button" class="cb-button is-warn" disabled="@Busy"
-                                                    aria-label="@($"Give {student.FullName} a warning")"
-                                                    @onclick="() => OpenWarning(student)">Warn</button>
+                                            <details class="st-more">
+                                                <summary aria-label="@($"More actions for {student.FullName}")" title="More">⋯</summary>
+                                                <button type="button" class="cb-button is-secondary" disabled="@Busy"
+                                                        aria-label="@($"Give {student.FullName} a warning")"
+                                                        @onclick="() => OpenWarning(student)">Warn</button>
+                                            </details>
                                         }
                                     </div>
                                 </td>

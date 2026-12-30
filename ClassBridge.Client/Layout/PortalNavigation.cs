@@ -87,8 +87,9 @@ public static class PortalNavigation
         // Assistants share these with the teacher for the groups they assist.
         new("Assessments", "Homework", "homework", "/assignments", Staff),
         new("Assessments", "Quizzes", "quiz", "/quizzes", Staff, ["/attempts"]),
-        new("Assessments", "Attendance", "attendance", "/attendance", Staff),
-        new("Assessments", "Attendance summary", "report", "/attendance/summary", Staff),
+
+        new("Attendance", "Attendance", "attendance", "/attendance", Staff),
+        new("Attendance", "Attendance summary", "report", "/attendance/summary", Staff),
 
         new("Lessons and materials", "Learning materials", "materials", "/lessons", Staff),
         new("Lessons and materials", "Schedule sessions", "calendar", "/sessions", Teacher),
@@ -107,6 +108,9 @@ public static class PortalNavigation
         new("My learning", "Reports", "report", "/student/reports", Student),
 
         new("Follow-up", "Attendance", "attendance", "/parent/attendance", Parent),
+        new("Follow-up", "Homework", "homework", "/parent/homework", Parent),
+        new("Follow-up", "Quizzes", "quiz", "/parent/quizzes", Parent),
+        new("Follow-up", "Exercises", "homework", "/parent/exercises", Parent),
         new("Follow-up", "Payments", "payments", "/parent/payments", Parent),
         new("Follow-up", "Reports", "report", "/parent/reports", Parent, ["/family/reports"]),
 

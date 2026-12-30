@@ -132,6 +132,8 @@ public static class GroupBilling
                 payment.GroupId == groupId &&
                 payment.StudentUserId == member.UserId &&
                 payment.Status == GroupPaymentStatus.Paid &&
+                // Cash never opens payouts: it brought ClassBridge no money.
+                payment.CashRecordedByUserId == null &&
                 (payment.PeriodEndUtc > nowUtc ||
                  payment.Kind == GroupPaymentKind.Lesson)));
     }

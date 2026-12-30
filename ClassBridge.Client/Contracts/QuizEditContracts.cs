@@ -61,10 +61,17 @@ public sealed class SaveQuizRequest : IValidatableObject
     [StringLength(4000, ErrorMessage = "Description cannot exceed 4000 characters.")]
     public string Description { get; set; } = string.Empty;
 
+    // Open from now: a teacher who publishes today expects students to see it today.
+    public DateTime AvailableFromUtc { get; set; } = ThisMinute();
     // Midnight in Cairo, so the form shows 00:00 (UTC midnight shows as 02:00).
-    public DateTime AvailableFromUtc { get; set; } = CairoMidnight(daysAhead: 1);
 
     public DateTime AvailableUntilUtc { get; set; } = CairoMidnight(daysAhead: 8);
+
+    private static DateTime ThisMinute()
+    {
+        var now = DateTime.UtcNow;
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute));
+    }
 
     private static DateTime CairoMidnight(int daysAhead) =>
         WorkspaceTime.ToUtc(

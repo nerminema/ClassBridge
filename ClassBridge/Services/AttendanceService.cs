@@ -1122,6 +1122,12 @@ public class AttendanceService
             .Where(r => r.SessionId == session.Id)
             .ToListAsync(cancellationToken);
 
+        var parentPhones = access.Level(session.GroupId) >= AttendanceAccess.Mark
+            ? await ParentLinkRequestService.ParentPhonesAsync(context, records
+                .Where(r => r.Status == AttendanceStatus.Absent)
+                .Select(r => r.StudentId).ToList())
+            : [];
+
         return new AttendanceRegister
         {
             Level = access.Level(session.GroupId),
@@ -1145,7 +1151,8 @@ public class AttendanceService
                     StudentCode = s.StudentCode,
                     Status = record?.Status,
                     Method = record?.Method ?? AttendanceMethod.Staff,
-                    Note = record?.Note
+                    Note = record?.Note,
+                    ParentPhone = parentPhones.GetValueOrDefault(s.Id)
                 };
             }).ToList()
         };

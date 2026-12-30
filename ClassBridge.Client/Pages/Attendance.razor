@@ -1,5 +1,6 @@
 ﻿@page "/attendance"
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using System.ComponentModel.DataAnnotations
 @using ClassBridge.Client.Contracts
 @using ClassBridge.Client.Services
@@ -56,7 +57,12 @@
 }
 else if (sessions.Count == 0)
 {
-    <div class="alert alert-info">No sessions found for this period.</div>
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>No sessions found for this period.</span>
+        <AuthorizeView Roles="Teacher">
+            <a class="btn btn-primary" href="@(groupId is null or "" ? "/sessions/new" : $"/sessions/new?groupId={groupId}")">Add session</a>
+        </AuthorizeView>
+    </div>
 }
 else
 {
@@ -95,7 +101,7 @@ else
                             }
                             else
                             {
-                                <span class="badge bg-success">@session.MarkedCount / @session.StudentCount</span>
+                                <span class="badge bg-success"><bdi dir="ltr">@session.MarkedCount / @session.StudentCount</bdi></span>
                             }
                         </td>
                         <td class="text-end">

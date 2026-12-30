@@ -123,6 +123,22 @@ public sealed class ServerGroupGateway : IGroupGateway
         }
     }
 
+    public async Task RecordCashAsync(int groupId, string studentUserId, decimal amountEgp)
+    {
+        if (!await _groupService.RecordCashAsync(await GetUserAsync(), groupId, studentUserId, amountEgp))
+        {
+            throw new KeyNotFoundException("Student not found.");
+        }
+    }
+
+    public async Task RemoveCashAsync(int groupId, string studentUserId)
+    {
+        if (!await _groupService.RemoveCashAsync(await GetUserAsync(), groupId, studentUserId))
+        {
+            throw new KeyNotFoundException("No cash payment to remove.");
+        }
+    }
+
     public async Task ApplyActionAsync(
         int groupId,
         string userId,

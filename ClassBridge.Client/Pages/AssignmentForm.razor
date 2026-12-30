@@ -468,6 +468,8 @@ else
             DueLocal = WorkspaceTime.ToLocal(DateTime.UtcNow).Date
                 .AddDays(7).AddHours(23).AddMinutes(59);
             _model.GroupId = GroupIdFromQuery is > 0 ? GroupIdFromQuery : null;
+            // Ticked to start with: a forgotten tick means students never get the homework.
+            _model.IsPublished = true;
             _loading = false;
             return;
         }

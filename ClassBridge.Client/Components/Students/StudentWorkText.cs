@@ -58,6 +58,7 @@ public static class StudentWorkText
     public static string Percent(decimal? value) =>
         value is { } v ? $"{v:0.#}%" : "—";
 
+    // Kept left-to-right: in Arabic "9 / 10" would otherwise read "10 / 9".
     public static string Score(decimal score, decimal max) =>
-        $"{score:0.##} / {max:0.##}";
+        $"\u2066{score:0.##} / {max:0.##}\u2069";
 }

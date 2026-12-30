@@ -62,7 +62,7 @@ else
                         <td dir="auto">@row.StudentName (@row.StudentCode)</td>
                         <td>@row.Type</td>
                         <td dir="auto">@row.Title</td>
-                        <td>@row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")</td>
+                        <td><bdi dir="ltr">@row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")</bdi></td>
                         <td><a href="@row.Link" class="btn btn-sm btn-outline-secondary">Review</a></td>
                     </tr>
                 }

@@ -30,6 +30,10 @@ public interface IGroupGateway
 
     Task AddMemberAsync(int groupId, AddGroupMemberRequest request);
 
+    Task RecordCashAsync(int groupId, string studentUserId, decimal amountEgp);
+
+    Task RemoveCashAsync(int groupId, string studentUserId);
+
     Task ApplyActionAsync(
         int groupId,
         string userId,

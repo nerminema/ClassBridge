@@ -92,7 +92,7 @@ else
                                     <span class="badge bg-danger ms-1">Late</span>
                                 }
                             </td>
-                            <td>@(row.Score?.ToString("0.##") ?? "-") / @row.MaxScore.ToString("0.##")</td>
+                            <td><bdi dir="ltr">@(row.Score?.ToString("0.##") ?? "-") / @row.MaxScore.ToString("0.##")</bdi></td>
                             <td>
                                 <span class="badge @(row.IsGraded ? "bg-success" : "bg-warning text-dark")">
                                     @(row.IsGraded ? "Graded" : "Pending")

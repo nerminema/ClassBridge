@@ -16,17 +16,17 @@
 <h1>Notification Center</h1>
 
 <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
-    <div>
-        <label for="notification-filter" class="form-label">Show</label>
-
-        <select id="notification-filter"
-                class="form-select"
-                value="@_filter"
-                @onchange="OnFilterChangedAsync"
-                disabled="@_loading">
-            <option value="@NotificationFilter.All">All</option>
-            <option value="@NotificationFilter.Unread">Unread only</option>
-        </select>
+    <div class="d-flex gap-2" role="group" aria-label="Show">
+        <button type="button" class="cb-button @(_filter == NotificationFilter.NeedsAction ? "" : "is-secondary")"
+                aria-pressed="@(_filter == NotificationFilter.NeedsAction ? "true" : "false")" disabled="@_loading"
+                @onclick="() => ShowAsync(NotificationFilter.NeedsAction)">
+            <span>Needs action</span> (@(_result?.ActionCount ?? 0))
+        </button>
+        <button type="button" class="cb-button @(_filter == NotificationFilter.Updates ? "" : "is-secondary")"
+                aria-pressed="@(_filter == NotificationFilter.Updates ? "true" : "false")" disabled="@_loading"
+                @onclick="() => ShowAsync(NotificationFilter.Updates)">
+            Updates
+        </button>
     </div>
 
     <div class="ms-md-auto d-flex gap-2">
@@ -68,18 +68,12 @@ else if (_error is not null)
 }
 else if (_result is not null)
 {
-    <p>
-        Unread: <strong>@_result.UnreadCount</strong>
-        &middot;
-        Showing: <strong>@_result.TotalCount</strong>
-    </p>
-
     @if (_result.Items.Count == 0)
     {
         <div class="alert alert-info">
-            @(_filter == NotificationFilter.Unread
-                ? "You have no unread notifications."
-                : "You have no notifications yet.")
+            @(_filter == NotificationFilter.NeedsAction
+                ? "Nothing needs your action."
+                : "You have no updates yet.")
         </div>
     }
     else
@@ -135,13 +129,16 @@ else if (_result is not null)
                                 </button>
                             }
 
-                            <button type="button"
-                                    class="btn btn-sm btn-outline-danger"
-                                    disabled="@_busy"
-                                    aria-label="Delete notification"
-                                    @onclick="() => DeleteAsync(item)">
-                                Delete
-                            </button>
+                            <details class="st-more">
+                                <summary aria-label="More actions" title="More actions">&#8943;</summary>
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger"
+                                        disabled="@_busy"
+                                        aria-label="Delete notification"
+                                        @onclick="() => DeleteAsync(item)">
+                                    Delete
+                                </button>
+                            </details>
                         </div>
                     </div>
                 </div>
@@ -169,7 +166,7 @@ else if (_result is not null)
 }
 
 @code {
-    private NotificationFilter _filter = NotificationFilter.All;
+    private NotificationFilter _filter = NotificationFilter.NeedsAction;
     private int _page = 1;
 
     private bool _loading = true;
@@ -189,6 +186,12 @@ else if (_result is not null)
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
+
+        // With nothing to do, open on what is new instead of an empty list.
+        if (_result is { ActionCount: 0 })
+        {
+            await ShowAsync(NotificationFilter.Updates);
+        }
     }
 
     private async Task LoadAsync(bool showLoading = true)
@@ -230,14 +233,9 @@ else if (_result is not null)
         }
     }
 
-    private async Task OnFilterChangedAsync(ChangeEventArgs e)
+    private async Task ShowAsync(NotificationFilter filter)
     {
-        _filter = Enum.TryParse<NotificationFilter>(
-            e.Value?.ToString(),
-            out var filter)
-            ? filter
-            : NotificationFilter.All;
-
+        _filter = filter;
         _page = 1;
         _actionError = null;
         await LoadAsync();

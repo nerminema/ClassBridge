@@ -15,6 +15,7 @@ public sealed class ServerTeacherOverviewGateway(
     QuizService quizzes,
     SessionService sessions,
     QuizQuestionService questions,
+    AttendanceService attendance,
     AuthenticationStateProvider authentication) : ITeacherOverviewGateway
 {
     public async Task<TeacherOverview> GetAsync(List<int> groupIds, int limit)
@@ -98,6 +99,51 @@ public sealed class ServerTeacherOverviewGateway(
         {
             result.GradePercent = Math.Round(scores.Average(s => s.Score * 100 / s.Max), 1);
         }
+
+        // Video lessons are left out: students mark those themselves.
+        result.Unmarked = (await attendance.GetSessionsAsync(user, now.AddDays(-30), now, null))
+            .Where(s => !s.IsCancelled && !s.IsLessonAttendance && s.MarkedCount == 0 && s.StudentCount > 0 &&
+                        (all || chosen.Contains(s.GroupId ?? 0)))
+            .Select(s => new TeacherTodo(s.SessionId, s.Title, s.GroupName, s.StartsAtUtc, s.StudentCount))
+            .ToList();
+
+        var waiting = await context.HomeworkSubmissions
+            .Where(s => s.Assignment.WorkspaceId == workspaceId && s.Score == null &&
+                        (all || (s.Assignment.GroupId != null && chosen.Contains(s.Assignment.GroupId.Value))))
+            .GroupBy(s => new { s.AssignmentId, s.Assignment.Title, s.Assignment.DueAtUtc })
+            .Select(g => new { g.Key.AssignmentId, g.Key.Title, g.Key.DueAtUtc, Count = g.Count(), First = g.Min(s => s.StudentId) })
+            .ToListAsync();
+        result.ToGrade = waiting.OrderBy(w => w.DueAtUtc)
+            .Select(w => new TeacherTodo(w.AssignmentId, w.Title, null, w.DueAtUtc, w.Count, w.First))
+            .ToList();
+
+        var exams = await context.QuizAttempts
+            .Where(a => a.WorkspaceId == workspaceId && a.Status == AttemptStatus.AwaitingMarking &&
+                        (all || (a.Quiz.GroupId != null && chosen.Contains(a.Quiz.GroupId.Value))))
+            .GroupBy(a => new { a.QuizId, a.Quiz.Title, a.Quiz.AvailableUntilUtc })
+            .Select(g => new { g.Key.QuizId, g.Key.Title, g.Key.AvailableUntilUtc, Count = g.Count(), First = g.Min(a => a.Id) })
+            .ToListAsync();
+        result.Exams = exams.OrderBy(e => e.AvailableUntilUtc)
+            .Select(e => new TeacherTodo(e.QuizId, e.Title, null, e.AvailableUntilUtc, e.Count, e.First))
+            .ToList();
+
+        result.Unpublished = await context.HomeworkSubmissions
+            .CountAsync(s => s.Assignment.WorkspaceId == workspaceId && s.Score != null &&
+                             s.PublishedAtUtc == null &&
+                             (all || (s.Assignment.GroupId != null && chosen.Contains(s.Assignment.GroupId.Value))));
+
+        var soon = now.AddDays(7);
+        var ending = await context.GroupMembers
+            .Where(m => m.Group.WorkspaceId == workspaceId && !m.Group.IsArchived &&
+                        m.Role == GroupRole.Student && m.Status == GroupMemberStatus.Active &&
+                        m.PaidUntilUtc > now && m.PaidUntilUtc <= soon &&
+                        (all || chosen.Contains(m.GroupId)))
+            .Select(m => new { m.GroupId, m.Group.Name, Until = m.PaidUntilUtc!.Value })
+            .ToListAsync();
+        result.Ending = ending.GroupBy(m => new { m.GroupId, m.Name })
+            .Select(g => new TeacherTodo(g.Key.GroupId, g.Key.Name, null, g.Min(m => m.Until), g.Count()))
+            .OrderBy(t => t.WhenUtc)
+            .ToList();
 
         return result;
     }

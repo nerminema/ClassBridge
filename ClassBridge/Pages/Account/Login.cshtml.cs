@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 namespace ClassBridge.Pages.Account;
 
@@ -52,9 +53,12 @@ public class LoginModel : PageModel
             return Page();
         }
 
-        var email = Input.Email.Trim();
+        var identifier = Input.Identifier.Trim();
+        var byPhone = !identifier.Contains('@');
 
-        var user = await _userManager.FindByEmailAsync(email);
+        var user = byPhone
+            ? await FindByPhoneAsync(identifier)
+            : await _userManager.FindByEmailAsync(identifier);
 
         if (user is { IsDisabled: true })
         {
@@ -93,13 +97,53 @@ public class LoginModel : PageModel
             }
         }
 
+        // The same words whether the number is unknown, shared or the password
+        // is wrong, so this page never says which numbers have accounts.
         ModelState.AddModelError(
             string.Empty,
-            "Unable to sign in. Check your details or try again later.");
+            byPhone
+                ? "Unable to sign in with this number. Check it and your password, or use your email address."
+                : "Unable to sign in. Check your details or try again later.");
 
         ClearPassword();
 
         return Page();
+    }
+
+    // A phone number signs in only when exactly one account has it. Numbers are
+    // not verified or unique, so a shared one has to use the email address.
+    private async Task<ApplicationUser?> FindByPhoneAsync(string phone)
+    {
+        var key = PhoneKey(phone);
+
+        if (key.Length < 8)
+        {
+            return null;
+        }
+
+        var candidates = await _db.Users
+            .Where(u => u.PhoneNumber != null
+                && u.PhoneNumber
+                    .Replace(" ", "")
+                    .Replace("-", "")
+                    .Replace("(", "")
+                    .Replace(")", "")
+                    .Replace("+", "")
+                    .EndsWith(key))
+            .ToListAsync();
+
+        var matches = candidates.Where(u => PhoneKey(u.PhoneNumber) == key).ToList();
+
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
+    // The last ten digits, so 010…, +2010… and Arabic keyboard digits all match.
+    private static string PhoneKey(string? phone)
+    {
+        var digits = string.Concat(
+            (phone ?? string.Empty).Where(char.IsDigit).Select(c => (int)char.GetNumericValue(c)));
+
+        return digits.Length > 10 ? digits[^10..] : digits;
     }
 
     private string GetDestination(ClaimsPrincipal principal)
@@ -156,10 +200,10 @@ public class LoginModel : PageModel
 
     public sealed class LoginInput
     {
-        [Required(ErrorMessage = "Enter your email address.")]
-        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
-        [Display(Name = "Email address")]
-        public string Email { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Enter your email or phone number.")]
+        [StringLength(256)]
+        [Display(Name = "Email or phone number")]
+        public string Identifier { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your password.")]
         [DataType(DataType.Password)]

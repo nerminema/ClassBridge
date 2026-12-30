@@ -326,15 +326,12 @@ button.is-busy:not(.is-secondary):not(.btn-outline-primary):not(.btn-outline-sec
 .cb-tab::after{content:"";position:absolute;inset-inline:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--teal);transform:scaleX(0);transition:transform var(--dur-ui) var(--ease-out)}
 .cb-tab>svg:not(:only-child){transform:none;order:-1;color:#d97706}
 .cb-tab.active{color:var(--ink)}
-.cb-frame.is-spot:not(:has(.cb-spot-side)){grid-template-columns:minmax(0,1fr)}
 .cb-tab.active::after{transform:scaleX(1)}
 .cb-tab:active{transform:scale(.97)}
 @media (hover:hover){.cb-tab:hover{color:var(--ink)}}
-/* A tab's name and its arrow are two targets; the list still opens under the name. */
-.cb-tabpair{display:flex;position:relative}
-.cb-tabs .cb-tabpair>.cb-tab{padding-inline-end:4px}
-.cb-tabs .cb-tabpair .cb-drop{position:static}
-.cb-tabs .cb-tab-more{padding-inline:6px 14px}
+/* A tab with a list: its name and arrow are one button. */
+.cb-tabs .cb-tab-menu>svg{order:0;color:inherit;transform:rotate(90deg)}
+.cb-tabs .cb-drop[open]>.cb-tab-menu>svg{transform:rotate(-90deg)}
 .cb-drop{position:relative}
 .cb-drop>summary{list-style:none;cursor:pointer}
 .cb-drop>summary::-webkit-details-marker{display:none}
@@ -466,6 +463,14 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-perf-parts li{display:flex;gap:6px}
 .cb-perf-parts b{color:var(--ink);font-weight:600}
 .cb-perf.is-compact{padding:10px 12px;margin:8px 0;border-radius:var(--r-md);position:relative;z-index:1}
+.cb-perf-trend{margin:10px 0 0;font-size:14px;color:var(--text-muted)}
+.cb-perf-trend.is-up{color:var(--teal)}
+.cb-perf-trend.is-down{color:var(--danger)}
+.cb-perf-next{margin:6px 0 0;font-size:14px;font-weight:600}
+/* What people type keeps its own direction on Arabic pages; a line of only numbers reads left to right. */
+textarea:not(:placeholder-shown),input[type=text]:not(:placeholder-shown),input:not([type]):not(:placeholder-shown),
+[style*="pre-wrap"],[style*="pre-line"],.wa-text,.cb-announce p,.report .note{unicode-bidi:plaintext}
+.cb-sticky p a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .cb-perf.is-compact .cb-perf-head{margin-bottom:6px}
 .cb-perf.is-compact .cb-perf-head h2{font-size:14px}
 .cb-perf.is-compact .cb-perf-rating{font-size:13px}
@@ -479,6 +484,12 @@ html.vt-theme::view-transition-new(root){z-index:2}
 .cb-button.is-warn{background:#c62828;border-color:#c62828;color:#fff}
 @media (hover:hover){.cb-button.is-warn:hover{background:#a81f1f;border-color:#a81f1f}}
 .cb-button.is-warn:disabled{opacity:.55}
+/* Rarely used row actions, tucked behind a three-dot button. */
+.st-more{display:flex;align-items:center;gap:6px}
+.st-more>summary{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--teal-strong);font-weight:700;cursor:pointer;list-style:none}
+.st-more>summary::-webkit-details-marker{display:none}
+.st-more>summary:hover,.st-more>summary:focus-visible{background:var(--teal-soft)}
+.st-more[open]>button{display:inline-block}
 .wn-back{position:fixed;inset:0;z-index:1050;display:grid;place-items:center;padding:16px;background:rgba(11,31,29,.5)}
 .wn-box{width:min(460px,100%);padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
 .wn-toast{position:fixed;inset-inline-end:16px;bottom:16px;z-index:1060;margin:0}
@@ -551,65 +562,26 @@ html.vt-theme::view-transition-new(root){z-index:2}
 /* The referrer's dashboard is one screen. */
 .cb-content:has(.rf){padding-block:16px}
 .cb-content:has(.rf)~.cb-page-footer{display:none}
-/* The teacher's sections: the open one is framed in green (off-white when dark),
-   the others wait beside it as gray squares. Elsewhere the wrappers vanish. */
+/* The wrappers the page transition plays on; elsewhere they vanish. */
 :root{--spot:var(--teal);--on-spot:#fff;--mute:#DDE1E4;--on-mute:#343A40}
 :root.theme-dark{--spot:#F4F1EA;--on-spot:#121212;--mute:#353535;--on-mute:#E6E6E6}
 .theme-dark .cb-tcard.is-highlight small{color:#D4D4D4}.cb-frame:not(.is-spot),.cb-frame:not(.is-spot)>.cb-spot-main,.cb-frame:not(.is-spot)>.cb-spot-main>.cb-spot-body{display:contents}
-.cb-frame.is-spot{display:grid;grid-template-columns:minmax(0,1fr) 136px;gap:16px;height:calc(100dvh - var(--spot-off,150px));min-height:460px}
-.is-spot>.cb-spot-main{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+.is-spot>.cb-spot-main{position:relative;z-index:1;min-width:0}
 /* A window opened inside the frame must cover the sticky header (z-index 30) and the assistant button (900). */
 .is-spot>.cb-spot-main:has(.ea-modal,.wn-back){z-index:1060}
-/* The report pages sit in the same frame, width and padding as the app's own pages. */
-.report-frame .report{max-width:none;margin:0;padding:20px 8px}
-/* Only the top edge of the frame: a faint bar with the logo's mark. */
-.cb-spot-head{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 14px;border-radius:var(--r-lg);background:color-mix(in srgb,var(--spot) 14%,transparent);color:var(--ink)}
-.cb-spot-head .brandmark{flex:none;width:28px;height:28px}
-.cb-spot-head b{font:700 18px/24px var(--display)}
-.cb-spot-head small{margin-inline-start:auto;font-size:13px}
-/* Positioned, so hidden labels inside scroll with it instead of making the window taller. */
-/* 12px sides: a Bootstrap row reaches that far out, and less made a sideways scrollbar. */
-.is-spot .cb-spot-body{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 12px}
-.cb-content .is-spot .cb-spot-body .sticky-top{top:0}
-/* The Back button above a frame takes 56px of the window's height. */
-.cb-back~.cb-frame.is-spot{--spot-off:206px}
-.cb-content:has(>.cb-back) .family.is-spot>.spot{height:calc(100dvh - 271px)}
+/* The report pages have the same width as the app's own pages. */
+.report-content .report{max-width:none;margin:0;padding:20px 8px}
 /* The parent's sections are plain white cards with the site's teal, not a colour each. Dark mode is neutral already. */
-:root:not(.theme-dark) .family.is-spot :is(.spot-main,.spot-tile){--accent:var(--teal);--tint:var(--surface);--accent-ink:var(--teal)}
-:root:not(.theme-dark) .family.is-spot .spot-main{border:1px solid var(--line);background:var(--bg)}
-:root:not(.theme-dark) .family.is-spot .spot-tile{background:var(--surface)}
+:root:not(.theme-dark) .family.is-spot .spot-main{--accent:var(--teal);--tint:var(--surface);--accent-ink:var(--teal);border:1px solid var(--line);background:var(--bg)}
 :root:not(.theme-dark) .family.is-spot .spot-main :is(h2,.focus-head b){color:var(--ink)}
-@media(hover:hover){:root:not(.theme-dark) .family.is-spot .spot-tile:hover{border-color:var(--teal)}}
 /* The children's names wrap on a phone instead of pushing the parent's page wider than the screen. */
 .family{grid-template-columns:minmax(0,1fr)}
 @media(max-width:620px){.family :is(.banner,.spot-bar) .cb-seg{flex-wrap:wrap}}
 /* Arrows follow the reading direction. */
 [dir=rtl] .wa-back{transform:none}
 [dir=rtl] .wa-send>svg:not(.wa-sending){transform:scaleX(-1)}
-/* A framed chat fills its frame, so the message box is always in view. */
-@media(min-width:861px){.is-spot .cb-spot-body>.wa{height:100%;min-height:0}}
-/* On a phone an open chat has its own header and needs the room. */
-@media(max-width:860px){.cb-frame.is-spot:has(.wa.has-chat) :is(.cb-spot-side,.cb-spot-head){display:none}}
-.cb-spot-side{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,136px);align-content:start;gap:12px;min-height:0}
-.cb-spot-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:0;overflow:hidden;padding:8px;border-radius:var(--r-md);background:var(--mute);color:var(--on-mute);font-weight:600;font-size:13px;line-height:17px;text-align:center;text-decoration:none;transition:background-color var(--dur-ui) var(--ease-out),color var(--dur-ui) var(--ease-out)}
-.cb-spot-tile:focus-visible,.cb-spot-tile:active{background:var(--spot);color:var(--on-spot)}
-@media(hover:hover){.cb-spot-tile:hover,.cb-tabs.is-teacher .cb-nav-link:hover{background:var(--spot);color:var(--on-spot)}.theme-dark .cb-spot-tile:hover,.theme-dark .cb-tabs.is-teacher .cb-nav-link:hover{background:#FBBF24;color:#121212}}
-@media(max-width:860px){.cb-frame.is-spot{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px;min-height:540px}
-.is-spot>.cb-spot-side{order:-1;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-auto-rows:84px;gap:8px}
-.cb-spot-tile{gap:4px;padding:4px;font-size:11px;line-height:14px}
-.cb-spot-tile span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
-.is-spot .cb-spot-body{padding:12px 2px}
-/* On a phone the page itself scrolls; the framed section does not get its own scrollbar. */
-.cb-frame.is-spot{height:auto;min-height:0}
-.is-spot .cb-spot-body{overflow:visible}}
-@media print{.cb-frame.is-spot,.is-spot>.cb-spot-main,.is-spot .cb-spot-body{display:block;height:auto;min-height:0;overflow:visible;margin:0;padding:0;background:none}.cb-spot-head,.cb-spot-side{display:none!important}}
-/* Theater mode: cb-video.js adds is-theater to the frame once a lesson video
-   is on screen, so the side rail (other pages in this menu) drops below the
-   player instead of squeezing it into a narrow column. Comes after the
-   860px breakpoint above so it wins the cascade at any width. */
-.cb-frame.is-spot.is-theater{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;height:auto;min-height:0}
-.is-theater>.cb-spot-side{order:0;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-auto-rows:84px;gap:8px}
-.is-theater .cb-spot-body{overflow:visible;padding-block:20px 8px}
+@media(hover:hover){.cb-tabs.is-teacher .cb-nav-link:hover{background:var(--spot);color:var(--on-spot)}.theme-dark .cb-tabs.is-teacher .cb-nav-link:hover{background:#FBBF24;color:#121212}}
+@media print{.report-content .report{padding:0}}
 /* The native full-screen button on a plain <video> would leave any overlay
    (the student's watermark) behind, so a custom button makes the whole
    player box full screen instead; shared by both lesson video players. */
@@ -722,7 +694,11 @@ html[dir=rtl] .cb-content :is(p,h1,h2,h3,h4,li,td,th,small,dt,dd,legend,.form-te
 .cb-note{padding:14px 16px;margin-bottom:16px;border-radius:var(--r-md);background:var(--tint);border:1px solid var(--line);font-size:15px;line-height:24px}
 .cb-note.is-warning{background:var(--amber-soft);border-color:transparent;color:var(--amber-ink)}
 /* The exam rule on each quiz question, between the question and its answers. */
-.cb-exam-note{display:grid;gap:2px;clear:both;margin:0 0 12px;padding:8px 12px;border-radius:var(--r-md);background:var(--amber-soft);color:var(--amber-ink);font-size:13px;line-height:19px}
+.cb-exam-note{display:grid;clear:both;margin:0 0 12px;padding-inline-start:10px;border-inline-start:3px solid var(--amber-ink);color:var(--muted);font-size:12px;line-height:18px}
+/* While a quiz is being taken, the ways out of it are put away: leaving counts against the student. */
+.cb-shell:has([data-exam]) :is(.cb-tabs,.cb-drawer,.cb-search,.cb-topbar-right .cb-drop,.cb-back,.cb-page-footer,.support-link,.cb-content>.alert),
+body:has([data-exam]) :is(.cb-ai-fab,.cb-ai-panel){display:none!important}
+.cb-shell:has([data-exam]) .cb-brand{pointer-events:none}
 /* Shown when a student comes back after leaving a quiz. */
 .cb-exam-alert{position:fixed;inset:0;z-index:1080;display:grid;place-items:center;padding:16px;background:rgba(11,31,29,.6)}
 .cb-exam-alert>div{width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:1px solid var(--line);border-top:4px solid var(--amber-ink);border-radius:var(--r-lg);background:var(--surface);color:var(--text);box-shadow:var(--shadow-pop)}
@@ -900,7 +876,7 @@ html.theme-dark .cb-account-bar:has(.lang) .lockup{background-image:url(/img/bra
 .cb-stage-logo .cb-busy-mark{position:static}
 .cb-stage-logo svg{display:block;width:96px;height:96px;overflow:visible}
 .cb-stage-logo :is(.cbl-arch,.cbl-pier,.cbl-dot){animation-duration:1.3s}
-.cb-arriving :is(.cb-spot-head,.cb-spot-body>*){opacity:0!important;pointer-events:none}
+.cb-arriving .cb-spot-body>*{opacity:0!important;pointer-events:none}
 
 /* Wide screens: the side column takes a share of the extra room. */
 @media (min-width:1500px){.cb-cols:not(.is-even){grid-template-columns:minmax(0,1fr) minmax(340px,28%)}}
@@ -959,17 +935,60 @@ html.theme-dark .cb-account-bar:has(.lang) .lockup{background-image:url(/img/bra
 @media (max-width:640px){.cb-topbar .support-link{display:none}.cb-support-item{display:flex}}
 @media (max-width:380px){.cb-topbar .motion-btn{display:none}}
 @media (max-width:359px){.cb-topbar,.cb-topbar-right{gap:0}.cb-topbar .theme-btn{display:none}}
-/* Small phones: the tabs wrap onto as many rows as they need, so every one is fully visible.
-   The bar scrolls away with the page and the menus open right under it. */
+/* Small phones: the top bar scrolls away with the page and its menus open right under it. */
 @media (max-width:640px){
 .cb-header{position:relative}
-.cb-tabs{flex-wrap:wrap;overflow:visible;gap:0 2px;min-height:0;padding-block:2px}
-.cb-tab{min-height:44px;padding:0 9px;font-size:14px}
-.cb-tab::after{inset-inline:9px}
-.cb-tabs .cb-tabpair>.cb-tab{padding-inline-end:2px}
-.cb-tabs .cb-tab-more{padding-inline:4px 9px}
-.cb-tabs .cb-pop,.cb-topbar .cb-pop{top:var(--cb-pop-top,118px);max-height:calc(100dvh - var(--cb-pop-top,118px) - 12px)}
+.cb-topbar .cb-pop{top:var(--cb-pop-top,66px);max-height:calc(100dvh - var(--cb-pop-top,66px) - 12px)}
 .cb-content .sticky-top{top:0}}
+/* Dates read day first (cb-ui.js). While a field is being typed in with a mouse
+   and keyboard, the browser's own parts come back. */
+input[data-day]{position:relative}
+input[data-day]::before{content:attr(data-day);position:absolute;top:0;bottom:0;inset-inline-start:12px;display:flex;align-items:center;white-space:pre;direction:ltr;pointer-events:none}
+input[data-day]::-webkit-datetime-edit{opacity:0}
+@media (hover:hover) and (pointer:fine){input[data-day]:focus::before{content:none}input[data-day]:focus::-webkit-datetime-edit{opacity:1}}
+/* Phones: a side menu replaces the row of tabs. */
+.cb-drawer{display:none}
+@media (max-width:767.98px){
+.cb-header .cb-tabs{display:none}
+.cb-topbar .cb-drawer{display:block;position:static}
+.cb-drawer>summary{list-style:none}
+.cb-drawer>summary::-webkit-details-marker{display:none}
+.cb-header:has(.cb-drawer[open]){z-index:1050}
+body:has(.cb-drawer[open]){overflow:hidden}
+.cb-drawer-shade{position:fixed;inset:0;z-index:1;background:rgba(11,31,29,.5);animation:cb-fade .2s var(--ease-out)}
+.cb-drawer-panel{--cb-from:-100%;position:fixed;z-index:2;inset-block:0;inset-inline-start:0;display:flex;flex-direction:column;width:min(300px,84vw);background:var(--surface);box-shadow:var(--shadow-pop);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);animation:cb-drawer .26s var(--ease-out)}
+[dir=rtl] .cb-drawer-panel{--cb-from:100%}
+.cb-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:64px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
+.cb-drawer-links{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px}
+.cb-drawer-group+.cb-drawer-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.cb-drawer-title{margin:4px 12px;color:var(--text-muted);font-weight:700;font-size:13px}
+.cb-drawer .cb-nav-link{min-height:48px;white-space:normal}
+.cb-drawer-ai.is-off,.cb-drawer-ai.is-off svg{color:var(--danger)}
+.cb-drawer-foot{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+.cb-topbar .cb-drawer-foot .lang{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+/* grid, so each button's two icons stay stacked in the middle. */
+.cb-topbar .cb-drawer-foot :is(.theme-btn,.motion-btn){display:grid;place-items:center;padding:0;width:44px;height:44px}
+/* The menu button stays in reach on long pages. */
+.cb-header:has(.cb-drawer){position:sticky;top:0}
+/* One calm row: menu and logo at one end; search, messages, bell and picture at the other. */
+.cb-header:has(.cb-drawer) .cb-brand{display:flex}
+.cb-header:has(.cb-drawer) .cb-topbar{gap:4px}
+.cb-header:has(.cb-drawer) .cb-search:not(:focus-within){flex:0 0 44px;margin-inline-start:auto}
+.cb-header:has(.cb-drawer) .cb-search:not(:focus-within) label{justify-content:center;padding-inline:0;gap:0;border-color:transparent;background:none}
+.cb-header:has(.cb-drawer) .cb-search:not(:focus-within) input{width:0;min-width:0;padding:0}
+.cb-header:has(.cb-drawer) .cb-search:not(:focus-within)+.cb-topbar-right{margin-inline-start:0}
+.cb-header:has(.cb-drawer) .cb-search:focus-within{position:absolute;inset-inline:12px;z-index:3}
+/* The language and theme buttons live in the side menu, so the top bar stays clear. */
+.cb-header:has(.cb-drawer) .cb-topbar-right>:is(.lang,.theme-btn,.motion-btn){display:none}
+.cb-shell .cb-content .sticky-top{top:calc(65px + env(safe-area-inset-top))}
+/* The assistant opens from the side menu. */
+body:has(.cb-drawer) .cb-ai-fab{display:none}
+body:has(.cb-drawer) .cb-ai-panel{inset-block-end:calc(8px + env(safe-area-inset-bottom));height:calc(100dvh - 90px)}
+}
+@keyframes cb-drawer{from{transform:translateX(var(--cb-from))}}
+@media (prefers-reduced-motion:reduce){.cb-drawer-panel,.cb-drawer-shade{animation:none}}
+:root.no-motion :is(.cb-drawer-panel,.cb-drawer-shade){animation:none}
+@media print{.cb-drawer{display:none!important}}
 /* Phones: tables become one card per row, labelled by cb-mobile.js. */
 @media (max-width:600px){
 table.cb-stack{display:block;border:0;background:none}
@@ -981,6 +1000,8 @@ table.cb-stack{display:block;border:0;background:none}
 .cb-stack td[colspan]{display:block;text-align:center}
 .cb-stack td:empty{display:none}
 .cb-stack td{white-space:normal!important}
+.cb-stack td.cb-wrap{flex-wrap:wrap}
+.cb-stack td.cb-wrap>a{flex:1 0 100%}
 .cb-stack td .cb-toolbar{justify-content:flex-end}
 :is(.table-responsive,.cb-table-wrap):has(>.cb-stack){overflow:visible}
 .cb-content pre{overflow-x:auto}

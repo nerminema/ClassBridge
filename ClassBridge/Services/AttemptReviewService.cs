@@ -118,7 +118,8 @@ public sealed class AttemptReviewService
             attempt.GradedAtUtc = now;
 
             // The student sees the result as soon as the teacher finishes marking it.
-            if (attempt.Quiz.Marking == QuizMarking.Teacher)
+            // "Publish at close" keeps its promise until the quiz has closed.
+            if (attempt.Quiz.Marking != QuizMarking.AutoAtClose || attempt.Quiz.AvailableUntilUtc <= now)
             {
                 attempt.PublishedAtUtc ??= now;
             }

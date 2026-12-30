@@ -13,10 +13,16 @@
     var spot = User.IsInRole("Teacher")
         ? PortalNavigation.ForUser(User).FirstOrDefault(i => i.FullPageLoad && i.Menu == "Grades" && Context.Request.Path.Equals(i.Route, StringComparison.OrdinalIgnoreCase))
         : null;
+    // The profile and report pages keep the app's main menu. The profile panel
+    // inside the app has its own close button, so it keeps the small bar.
+    var inFrame = string.Equals(Context.Request.Headers["Sec-Fetch-Dest"], "iframe", StringComparison.OrdinalIgnoreCase);
+    var path = Context.Request.Path;
+    var menu = !inFrame && User.Identity?.IsAuthenticated == true &&
+        (path.StartsWithSegments("/account/profile") || path.StartsWithSegments("/account/users") ||
+         path.StartsWithSegments("/reports") || path.StartsWithSegments("/family") || path.StartsWithSegments("/settings"));
     var arabic = Context.Request.Cookies["cb-lang"] != "en";
     var dark = Context.Request.Cookies["cb-theme"] == "dark";
     var still = Context.Request.Cookies["cb-motion"] == "off";
-    var embedded = string.Equals(Context.Request.Headers["Sec-Fetch-Dest"], "iframe", StringComparison.OrdinalIgnoreCase);
     var css = ViewData["Css"] as string;
     const string bootstrap = "/lib/bootstrap/dist/css/bootstrap";
 }
@@ -42,18 +48,18 @@
     }
 </head>
 <body data-translate>
-    @if (spot == null)
+    @if (!menu)
     {
     <header class="cb-account-bar">
         <a href="/" aria-label="ClassBridge" target="_top"><span class="lockup"></span></a>
         @* Inside the profile panel the buttons are not wanted: the panel has its own close button. *@
-        @if (!embedded)
+        @if (!inFrame)
         {
             <partial name="/Pages/Shared/_ThemeAndLanguage.cshtml" />
         }
     </header>
     }
-    @if (spot != null)
+    else
     {
         @* The same header as the app's own pages (MainLayout.razor), drawn on the server. *@
         // An organization's teacher has payslips where others have earnings.
@@ -71,6 +77,7 @@
         catch (Exception) { /* the page still opens when the count cannot be loaded */ }
         <header class="cb-header">
             <div class="cb-topbar">
+                <component type="typeof(NavMenu)" render-mode="Static" param-User="User" param-Items="mine" param-Drawer="true" />
                 <a href="/" class="cb-brand" aria-label="ClassBridge home"><span class="lockup"></span><span class="brandmark"></span></a>
                 <div class="cb-search" role="search">
                     <label>
@@ -129,30 +136,31 @@
             </div>
             <component type="typeof(NavMenu)" render-mode="Static" param-User="User" param-Items="mine" />
         </header>
+    }
+    @if (menu)
+    {
         <div class="cb-content report-content">
-        <button type="button" class="cb-back" data-cb-back data-home="/teacher/dashboard" aria-label="Go back" title="Go back">
+        <button type="button" class="cb-back" data-cb-back data-home="@PortalNavigation.DashboardFor(User)" aria-label="Go back" title="Go back">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></svg>
             <span>Back</span>
         </button>
-        <div class="cb-frame is-spot report-frame" data-view="@spot.Route">
-            <section class="cb-spot-main" data-flip="@spot.Route">
-                <div class="cb-spot-head">
-                    <span class="brandmark" aria-hidden="true"></span>
-                    <b>@spot.Label</b>
-                    <small>@spot.Menu</small>
-                </div>
-                <div class="cb-spot-body"><main class="report">@RenderBody()</main></div>
-            </section>
-            <nav class="cb-spot-side" aria-label="Other sections">
-                @foreach (var other in PortalNavigation.ForUser(User).Where(i => i.Menu == spot.Menu && i != spot))
-                {
-                    <a class="cb-spot-tile" href="@other.Route" data-flip="@other.Route" data-enhance-nav="false">
-                        <component type="typeof(PortalIcon)" render-mode="Static" param-Name="@(other.Icon)" param-Size="22" />
-                        <span>@other.Label</span>
-                    </a>
-                }
-            </nav>
-        </div>
+        @if (css == null)
+        {
+            <main class="cb-account-main"><div class="cb-account-card">@RenderBody()</div></main>
+        }
+        else if (spot == null)
+        {
+            <main class="report">@RenderBody()</main>
+        }
+        else
+        {
+            @* The teacher's report pages play the same transition as the app's own. *@
+            <div class="cb-frame is-spot" data-view="@spot.Route">
+                <section class="cb-spot-main" data-flip="@spot.Route">
+                    <div class="cb-spot-body"><main class="report">@RenderBody()</main></div>
+                </section>
+            </div>
+        }
         </div>
     }
     else if (css != null)

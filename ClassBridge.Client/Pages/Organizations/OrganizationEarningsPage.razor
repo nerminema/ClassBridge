@@ -78,6 +78,12 @@ else
             <div class="ea-withdraw-card">
                 <button class="cb-button" type="button" @onclick="OpenWithdraw">Withdraw</button>
                 <small>@($"{Money(money.AvailableEgp)} available")</small>
+                @if (money.AvailableEgp <= 0)
+                {
+                    <small>@(money.OnHoldEgp > 0 ? $"{Money(money.OnHoldEgp)} is on hold until a group reaches its student goal."
+                        : money.PaidOutEgp > 0 ? "Everything earned so far has been paid out."
+                        : "Nothing has been paid by students yet.")</small>
+                }
                 @if (money.RequestedEgp is { } pending) { <small>@($"{Money(pending)} requested")</small> }
             </div>
         }

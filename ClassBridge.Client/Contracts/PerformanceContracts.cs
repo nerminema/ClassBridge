@@ -14,6 +14,10 @@ public sealed class PerformanceSummary
 {
     public decimal? Percent { get; set; }
     public List<PerformancePart> Parts { get; set; } = [];
+
+    // The same figure from what was due before this month; null when there
+    // is nothing to compare with.
+    public decimal? PreviousPercent { get; set; }
 }
 
 public static class PerformanceRating

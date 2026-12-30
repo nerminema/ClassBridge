@@ -373,7 +373,7 @@ else
                                     <td data-no-tr>@row.StudentName</td>
                                     <td data-no-tr>@row.AttemptNumber</td>
                                     <td>@(row.Status == "AwaitingMarking" ? "Needs marking" : row.Status == "Graded" ? "Marked" : row.Status)</td>
-                                    <td data-no-tr>@(row.MaxScore > 0 ? $"{row.Score:0.##} / {row.MaxScore:0.##}" : "-")</td>
+                                    <td data-no-tr><bdi dir="ltr">@(row.MaxScore > 0 ? $"{row.Score:0.##} / {row.MaxScore:0.##}" : "-")</bdi></td>
                                     <td class="text-nowrap">
                                         <a href="/ebooks/attempts/@row.AttemptId/mark" class="btn btn-sm btn-outline-primary">Open</a>
                                         @if (row.Status != "InProgress")

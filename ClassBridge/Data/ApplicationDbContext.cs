@@ -528,6 +528,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(payment => payment.TeacherUserId)
                 .HasMaxLength(450);
 
+            entity.Property(payment => payment.CashRecordedByUserId)
+                .HasMaxLength(450);
+
             entity.Property(payment => payment.ReferralShareEgp)
                 .HasPrecision(18, 2);
 

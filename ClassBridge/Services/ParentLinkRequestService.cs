@@ -39,6 +39,33 @@ public sealed class ParentLinkRequestService(
         return others.Count == 1 ? others[0] : null;
     }
 
+    // The number to reach each student's parent: the confirmed parent account's,
+    // otherwise the one the student gave. Keyed by student profile id.
+    public static async Task<Dictionary<int, string>> ParentPhonesAsync(
+        ApplicationDbContext db, IReadOnlyCollection<int> studentIds)
+    {
+        if (studentIds.Count == 0) return [];
+
+        var rows = await (
+            from student in db.Students
+            join account in db.Users on student.UserId equals account.Id
+            where studentIds.Contains(student.Id)
+            select new
+            {
+                student.Id,
+                Given = account.ParentPhoneNumber,
+                Linked = db.Users
+                    .Where(p => p.Id == account.ParentUserId &&
+                                account.ParentLinkStatus == ParentLinks.Confirmed)
+                    .Select(p => p.PhoneNumber)
+                    .FirstOrDefault()
+            }).ToListAsync();
+
+        return rows.Select(r => new { r.Id, Phone = r.Linked ?? r.Given })
+            .Where(r => !string.IsNullOrWhiteSpace(r.Phone))
+            .ToDictionary(r => r.Id, r => r.Phone!);
+    }
+
     // Call after a link has become Pending. Never fails the sign-up or save
     // that made the request: the request itself is already stored.
     public async Task NotifyAsync(string accountId, string studentName)

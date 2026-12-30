@@ -19,7 +19,13 @@ public enum NotificationType
 public enum NotificationFilter
 {
     All = 0,
-    Unread = 1
+    Unread = 1,
+
+    // Unread notifications that ask the reader to do something.
+    NeedsAction = 2,
+
+    // Everything else.
+    Updates = 3
 }
 
 public class NotificationItem
@@ -44,6 +50,9 @@ public class NotificationListResponse
 
     // All unread notifications of the user, not only this page.
     public int UnreadCount { get; set; }
+
+    // All of the user's notifications under "Needs action", not only this page.
+    public int ActionCount { get; set; }
 
     public int Page { get; set; }
     public int PageSize { get; set; }

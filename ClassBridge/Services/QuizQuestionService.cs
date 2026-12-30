@@ -386,6 +386,12 @@ public sealed class QuizQuestionService
             return [];
         }
 
+        var takers = (await finished
+                .Select(attempt => new { attempt.QuizId, attempt.StudentId })
+                .Distinct()
+                .ToListAsync())
+            .ToLookup(entry => entry.QuizId, entry => entry.StudentId);
+
         // Wrong means less than half of the points.
         var answers = await finished
             .SelectMany(attempt => attempt.Answers)
@@ -457,7 +463,8 @@ public sealed class QuizQuestionService
                         .Distinct()
                         .Count(),
                     WrongCount = wrong,
-                    AnswerCount = marked
+                    AnswerCount = marked,
+                    StudentCount = group.SelectMany(question => takers[question.QuizId]).Distinct().Count()
                 };
             })
             .Where(question => question.WrongCount > 0)

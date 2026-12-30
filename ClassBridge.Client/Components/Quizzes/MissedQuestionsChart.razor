@@ -7,9 +7,23 @@
         <p>Share of students who answered wrong, all quizzes. Unanswered counts as wrong.</p>
     </figcaption>
 
-    @if (_rows.Count == 0)
+    @if (_rows.Count == 0 && _few.Count == 0)
     {
         <p>No wrong answers yet. They appear here once students finish a quiz.</p>
+    }
+    else if (_rows.Count == 0)
+    {
+        @* A share of two or three students says very little. *@
+        <p>Percentages appear once at least five students have answered.</p>
+        <ul class="few">
+            @foreach (var item in _few.Take(5))
+            {
+                <li>
+                    <a href="@($"/quizzes/{item.QuizId}/attempts")" dir="auto">@item.Text</a>
+                    <small>@($"{item.WrongCount} of {item.AnswerCount} wrong")</small>
+                </li>
+            }
+        </ul>
     }
     else
     {
@@ -95,6 +109,9 @@
     public IReadOnlyList<MissedQuestion> Questions { get; set; } = [];
 
     private List<Row> _rows = [];
+    private List<MissedQuestion> _few = [];   // answered by too few students for a percentage
+
+    private const int FewestStudents = 5;
 
     // The top of the graph: the highest share, rounded up to a clean step.
     private int _yMax = 100;
@@ -102,8 +119,9 @@
     protected override void OnParametersSet()
     {
         // Most missed first: the higher the share, the higher the circle.
+        _few = Questions.Where(question => question.AnswerCount > 0 && question.StudentCount < FewestStudents).ToList();
         _rows = Questions
-            .Where(question => question.AnswerCount > 0)
+            .Where(question => question.AnswerCount > 0 && question.StudentCount >= FewestStudents)
             .Select(question => new Row(question, 100.0 * question.WrongCount / question.AnswerCount))
             .OrderByDescending(row => row.Exact)
             .ThenByDescending(row => row.Question.WrongCount)

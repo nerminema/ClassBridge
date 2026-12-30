@@ -45,7 +45,10 @@ public sealed class StudentService(IDbContextFactory<ApplicationDbContext> conte
     {
         await using var db = await contextFactory.CreateDbContextAsync();
         int workspaceId = await GetWorkspaceIdAsync(db, user);
-        return await WithFlagsAsync(db, await FindAsync(db, workspaceId, id));
+        var details = await WithFlagsAsync(db, await FindAsync(db, workspaceId, id));
+        details.ParentPhone = (await ParentLinkRequestService.ParentPhonesAsync(db, [id]))
+            .GetValueOrDefault(id);
+        return details;
     }
 
     // The profile flag stays until the teacher removes it. The flagged

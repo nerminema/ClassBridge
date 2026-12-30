@@ -848,7 +848,185 @@ public sealed class GroupService
             }
         }
 
+        if (isStaff && (viewer.Role == GroupRole.Teacher || viewer.ManageStudents))
+        {
+            await FillCashAsync(context, groupId, rows);
+        }
+
         return rows;
+    }
+
+    private static async Task FillCashAsync(ApplicationDbContext context, int groupId, List<GroupMemberItem> rows)
+    {
+        var group = await context.Groups.AsNoTracking().Include(item => item.Workspace)
+            .FirstAsync(item => item.Id == groupId);
+
+        var cash = (await context.GroupPayments.AsNoTracking()
+                .Where(p => p.GroupId == groupId && p.Status == GroupPaymentStatus.Paid && p.CashRecordedByUserId != null)
+                .OrderBy(p => p.Id)
+                .Select(p => new { p.StudentUserId, p.AmountEgp })
+                .ToListAsync())
+            .GroupBy(p => p.StudentUserId)
+            .ToDictionary(g => g.Key, g => g.Last().AmountEgp);
+
+        var now = DateTime.UtcNow;
+
+        foreach (var row in rows.Where(r => r.Role == GroupRole.Student && r.Status == GroupMemberStatus.Active))
+        {
+            row.LastCashEgp = cash.TryGetValue(row.UserId, out var amount) ? amount : null;
+            row.CanRecordCash = TakesCash(group);
+            row.CashCoversUntilUtc = CashPeriod(group, row.PaidUntilUtc, now).End;
+        }
+    }
+
+    // An organization collects its own money, so its groups record no cash.
+    private static bool TakesCash(Group group) =>
+        !group.IsArchived && group.SuspendedAtUtc is null && group.Workspace.OrganizationId is null;
+
+    // The time one more payment covers, the same as an online renewal.
+    private static (DateTime Start, DateTime End) CashPeriod(Group group, DateTime? paidUntilUtc, DateTime nowUtc)
+    {
+        var start = paidUntilUtc is { } until && until > nowUtc
+            ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
+            : nowUtc;
+
+        return (start, BillingCycle.IsForever(start) ? start : GroupBilling.PeriodEndAfter(group, start));
+    }
+
+    // Staff who manage the students note that one of them paid in cash. The
+    // student is covered as if they had paid online, and the platform fee on
+    // the amount is taken from the teacher's online money.
+    public async Task<bool> RecordCashAsync(
+        ClaimsPrincipal user,
+        int groupId,
+        string studentUserId,
+        decimal amountEgp)
+    {
+        var userId = GetUserId(user);
+        amountEgp = Math.Round(amountEgp, 2);
+
+        if (amountEgp <= 0 || amountEgp > CashRules.MaxAmountEgp)
+        {
+            throw new ValidationException("Enter the amount the student paid.");
+        }
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var viewer = await FindViewerAsync(context, groupId, userId);
+
+        if (viewer is null)
+        {
+            return false;
+        }
+
+        if ((viewer.Role == GroupRole.Assistant && !viewer.ManageStudents) || !GroupAccess.IsStaff(viewer.Role))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var group = await context.Groups.Include(item => item.Workspace)
+            .FirstAsync(item => item.Id == groupId);
+
+        if (!TakesCash(group))
+        {
+            throw new ValidationException("This group does not record cash payments.");
+        }
+
+        var member = await context.GroupMembers.FirstOrDefaultAsync(m =>
+            m.GroupId == groupId && m.UserId == studentUserId &&
+            m.Role == GroupRole.Student && m.Status == GroupMemberStatus.Active);
+
+        if (member is null)
+        {
+            return false;
+        }
+
+        var now = DateTime.UtcNow;
+        var recently = now.AddMinutes(-2);
+
+        // A double tap on a slow phone must not count the money twice.
+        if (await context.GroupPayments.AnyAsync(p =>
+                p.GroupId == groupId && p.StudentUserId == studentUserId &&
+                p.CashRecordedByUserId != null && p.Status == GroupPaymentStatus.Paid &&
+                p.CreatedAtUtc > recently))
+        {
+            throw new ValidationException("A cash payment for this student was just recorded.");
+        }
+
+        var period = CashPeriod(group, member.PaidUntilUtc, now);
+        var percent = await PlatformFees.PercentForAsync(context, group.WorkspaceId);
+
+        context.GroupPayments.Add(new GroupPayment
+        {
+            GroupId = groupId,
+            StudentUserId = studentUserId,
+            PaidByUserId = studentUserId,
+            CashRecordedByUserId = userId,
+            Kind = GroupPaymentKind.Renewal,
+            Status = GroupPaymentStatus.Paid,
+            AmountEgp = amountEgp,
+            PlatformFeeEgp = PlatformFees.FeeFor(amountEgp, percent),
+            PeriodStartUtc = period.Start,
+            PeriodEndUtc = period.End,
+            CreatedAtUtc = now,
+            PaidAtUtc = now
+        });
+
+        member.PaidUntilUtc = period.End;
+        await context.SaveChangesAsync();
+        return true;
+    }
+
+    // The teacher takes back the newest cash entry of a student: the fee goes
+    // away and the time it gave is removed.
+    public async Task<bool> RemoveCashAsync(
+        ClaimsPrincipal user,
+        int groupId,
+        string studentUserId)
+    {
+        var userId = GetUserId(user);
+
+        await using var context =
+            await _contextFactory.CreateDbContextAsync();
+
+        var viewer = await FindViewerAsync(context, groupId, userId);
+
+        if (viewer is null)
+        {
+            return false;
+        }
+
+        if (viewer.Role != GroupRole.Teacher)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var payment = await context.GroupPayments
+            .Where(p => p.GroupId == groupId && p.StudentUserId == studentUserId &&
+                        p.CashRecordedByUserId != null && p.Status == GroupPaymentStatus.Paid)
+            .OrderByDescending(p => p.Id)
+            .FirstOrDefaultAsync();
+
+        if (payment is null)
+        {
+            return false;
+        }
+
+        payment.Status = GroupPaymentStatus.Failed;
+        payment.FailureReason = "Cash entry removed by the teacher.";
+
+        var member = await context.GroupMembers.FirstOrDefaultAsync(m =>
+            m.GroupId == groupId && m.UserId == studentUserId);
+
+        // Only when nothing was paid on top of it since.
+        if (member is not null && member.PaidUntilUtc == payment.PeriodEndUtc)
+        {
+            member.PaidUntilUtc = payment.PeriodStartUtc;
+        }
+
+        await context.SaveChangesAsync();
+        return true;
     }
 
     // Workspace students with a login who are not in the group yet.
@@ -1423,8 +1601,8 @@ public sealed class GroupService
             return row.Item;
         }).ToList();
 
-        // From the start of today, so a session in progress still shows.
-        var from = DateTime.UtcNow.Date;
+        // A session in progress still shows; one that has ended is not "upcoming".
+        var from = DateTime.UtcNow;
 
         var sessions = await context.ClassSessions
             .AsNoTracking()

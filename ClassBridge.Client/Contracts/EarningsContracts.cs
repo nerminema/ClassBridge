@@ -16,8 +16,11 @@ public sealed class EarningsPayment
     public int GroupId { get; set; }
     public string GroupName { get; set; } = string.Empty;
 
-    // "Join", "Renewal" or "Lesson".
+    // "Join", "Renewal", "Lesson" or "Cash".
     public string Kind { get; set; } = string.Empty;
+
+    // Cash payments only: who noted it down.
+    public string? RecordedByName { get; set; }
     public decimal GrossEgp { get; set; }
     public decimal PlatformFeeEgp { get; set; }
     public decimal NetEgp { get; set; }
@@ -49,6 +52,11 @@ public sealed class EarningsView
     public bool PaymentsTruncated { get; set; }
     public decimal TotalGrossEgp { get; set; }
     public decimal TotalFeeEgp { get; set; }
+
+    // Part of the total the teacher was paid in cash, and the fees on cash
+    // that online payments have not covered yet.
+    public decimal TotalCashEgp { get; set; }
+    public decimal CashFeeOwedEgp { get; set; }
 
     // What the teacher keeps: payments minus the platform fee.
     public decimal TotalNetEgp { get; set; }

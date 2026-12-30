@@ -128,7 +128,7 @@
   /* ---------- sign in: the email tells the account type ---------- */
   if (form.hasAttribute('data-signin')) {
     const sideBridge = $('.auth-side');
-    const email = $('input[type=email]', form);
+    const email = $('input[autocomplete=username]', form); // an email or a phone number
     let last = '', timer = 0;
     const light = value => {
       if (!sideBridge) return;

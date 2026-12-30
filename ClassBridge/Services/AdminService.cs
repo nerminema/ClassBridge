@@ -802,7 +802,8 @@ public sealed class AdminService(
             Id = p.Id, CreatedAtUtc = p.CreatedAtUtc, PaidAtUtc = p.PaidAtUtc,
             GroupId = p.GroupId, GroupName = p.Group.Name,
             StudentUserId = p.StudentUserId, StudentName = p.StudentUser.FullName, StudentEmail = p.StudentUser.Email,
-            Kind = p.Kind == GroupPaymentKind.Join ? "Join"
+            Kind = p.CashRecordedByUserId != null ? "Cash"
+                 : p.Kind == GroupPaymentKind.Join ? "Join"
                  : p.Kind == GroupPaymentKind.Lesson ? "Lesson: " + (p.Lesson != null ? p.Lesson.Title : "deleted")
                  : "Renewal",
             Status = p.Status == GroupPaymentStatus.Paid ? "Paid" : p.Status == GroupPaymentStatus.Failed ? "Failed" : "Pending",
@@ -905,8 +906,11 @@ public sealed class AdminService(
             throw Error(400, "This group's earnings are still on hold: not enough students have paid yet.");
 
         var balance = await PlatformFees.BalanceAsync(db, group.Id);
-        if (request.AmountEgp > balance.Due)
-            throw Error(400, $"Only {balance.Due:N2} EGP is due to this teacher.");
+        // Fees owed on cash in the teacher's other groups come out first.
+        var (free, _, _, _) = await EarningsService.BalancesAsync(db, [group.WorkspaceId]);
+        var due = Math.Min(balance.Due, free);
+        if (request.AmountEgp > due)
+            throw Error(400, $"Only {due:N2} EGP is due to this teacher.");
 
         db.GroupPayouts.Add(new GroupPayout
         {
@@ -941,7 +945,8 @@ public sealed class AdminService(
         var paid = await db.GroupPayments.AsNoTracking()
             .Where(p => p.Status == GroupPaymentStatus.Paid)
             .GroupBy(p => p.GroupId)
-            .Select(g => new { GroupId = g.Key, Collected = g.Sum(p => p.AmountEgp), Fees = g.Sum(p => p.PlatformFeeEgp) })
+            // Collected is what reached ClassBridge, so cash is left out of it.
+            .Select(g => new { GroupId = g.Key, Collected = g.Sum(p => p.CashRecordedByUserId == null ? p.AmountEgp : 0m), Fees = g.Sum(p => p.PlatformFeeEgp) })
             .ToListAsync();
         var paidOut = await db.GroupPayouts.AsNoTracking()
             .GroupBy(p => p.GroupId)

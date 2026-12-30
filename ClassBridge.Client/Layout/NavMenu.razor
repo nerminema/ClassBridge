@@ -6,9 +6,10 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 
-@* The row of tabs. A tab with several pages opens the first one, and its arrow drops
-   the list down over the current page. The drop-downs are plain <details>;
-   js/cb-ui.js closes them. *@
+@* The row of tabs. A tab with several pages drops their list down over the current
+   page. The drop-downs are plain <details>; js/cb-ui.js closes them. *@
+@if (!Drawer)
+{
 <nav class="cb-tabs @(User.IsInRole("Teacher") ? "is-teacher" : null)" aria-label="Main navigation" data-cb-nav>
     @foreach (var menu in Menus)
     {
@@ -28,34 +29,89 @@
         }
         else
         {
-            @* The name opens the menu's first page; the arrow lists the others. *@
-            <div class="cb-tabpair" @key="(menu.Key, Navigation.Uri)">
-                <a class="cb-tab @(isActive ? "active" : null)" href="@items[0].Route"
-                   aria-current="@(ReferenceEquals(items[0], Active) ? "page" : null)"
-                   data-enhance-nav="@(items[0].FullPageLoad ? "false" : null)">
+            <details class="cb-drop" name="cb-menu" @key="(menu.Key, Navigation.Uri)">
+                <summary class="cb-tab cb-tab-menu @(isActive ? "active" : null)">
                     <span>@menu.Key</span>
-                </a>
-                <details class="cb-drop" name="cb-menu">
-                    <summary class="cb-tab cb-tab-more" aria-label="More pages" title="More pages">
-                        <PortalIcon Name="chevron" Size="14" />
-                    </summary>
-                    <div class="cb-pop">
-                        @foreach (var item in items)
+                    <PortalIcon Name="chevron" Size="14" />
+                </summary>
+                <div class="cb-pop">
+                    @foreach (var item in items)
+                    {
+                        <NavLinkItem Item="item" Active="@ReferenceEquals(item, Active)" />
+                    }
+                </div>
+            </details>
+        }
+    }
+</nav>
+}
+else if (Menus.SelectMany(menu => menu).Count() > 1)
+{
+    @* Phones have this instead of the row of tabs: a menu button that opens a panel
+       from the side. Tapping outside it, or a page, closes it. *@
+    <details class="cb-drop cb-drawer" name="cb-menu" @key="(Navigation.Uri, _assistantOpened)">
+        <summary class="cb-icon-button" aria-label="Menu" title="Menu">
+            <PortalIcon Name="menu" Size="22" />
+        </summary>
+        <div class="cb-drawer-shade" data-cb-close></div>
+        <div class="cb-drawer-panel">
+            <div class="cb-drawer-head">
+                <span class="lockup" role="img" aria-label="ClassBridge"></span>
+                <button type="button" class="cb-icon-button" aria-label="Close" data-cb-close>
+                    <PortalIcon Name="close" Size="20" />
+                </button>
+            </div>
+            <nav class="cb-drawer-links" aria-label="Main navigation">
+                @foreach (var menu in Menus)
+                {
+                    <div class="cb-drawer-group" @key="menu.Key">
+                        @if (menu.Count() > 1)
+                        {
+                            <p class="cb-drawer-title">@menu.Key</p>
+                        }
+                        @foreach (var item in menu)
                         {
                             <NavLinkItem Item="item" Active="@ReferenceEquals(item, Active)" />
                         }
                     </div>
-                </details>
+                }
+                @if (OnAssistant.HasDelegate)
+                {
+                    <div class="cb-drawer-group">
+                        <button type="button" class="cb-nav-link cb-drawer-ai @(AssistantOff ? "is-off" : null)"
+                                @onclick="OpenAssistantAsync">
+                            <PortalIcon Name="robot" Size="19" /><span>AI assistant</span>
+                        </button>
+                    </div>
+                }
+            </nav>
+            <div class="cb-drawer-foot">
+                <ThemeAndLanguage />
             </div>
-        }
-    }
-</nav>
+        </div>
+    </details>
+}
 
 @code {
     [Parameter] public ClaimsPrincipal User { get; set; } = new(new ClaimsIdentity());
 
     // The entries to show, when the caller has narrowed them (organization accounts).
     [Parameter] public IReadOnlyList<PortalNavigationItem>? Items { get; set; }
+
+    // True draws the phone's side menu instead of the row of tabs.
+    [Parameter] public bool Drawer { get; set; }
+
+    // Set when the user has the AI assistant; phones open it from the side menu.
+    [Parameter] public EventCallback OnAssistant { get; set; }
+    [Parameter] public bool AssistantOff { get; set; }
+
+    private int _assistantOpened;
+
+    private async Task OpenAssistantAsync()
+    {
+        _assistantOpened++; // a new key closes the side menu
+        await OnAssistant.InvokeAsync();
+    }
 
     private IEnumerable<PortalNavigationItem> Mine => Items ?? PortalNavigation.ForUser(User);
 

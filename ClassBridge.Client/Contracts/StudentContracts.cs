@@ -58,6 +58,8 @@ public class StudentListItem
 
 public sealed class StudentDetailsResponse : StudentListItem
 {
+    public string? ParentPhone { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
 

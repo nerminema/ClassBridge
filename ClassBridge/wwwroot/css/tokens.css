@@ -83,13 +83,8 @@ background-color:#FBBF24;border-color:#FBBF24;color:#121212}
 .cb-tabs .cb-tab:hover{color:var(--on-spot)}
 .cb-tabs .cb-tab:hover::before{content:"";position:absolute;z-index:-1;inset:7px 0;border-radius:var(--r-md);background:var(--spot)}
 .cb-tabs .cb-tab:hover svg{color:var(--on-spot)}
-/* A menu is a name plus its arrow: they light up as one shape. */
-.cb-tabs .cb-tabpair{isolation:isolate;border-radius:var(--r-md)}
-.cb-tabs .cb-tabpair:hover::before{content:"";position:absolute;z-index:-1;inset:7px 0;border-radius:var(--r-md);background:var(--spot)}
-.cb-tabs .cb-tabpair .cb-tab:hover::before{content:none}
-.cb-tabs .cb-tabpair:hover .cb-tab,.cb-tabs .cb-tabpair:hover .cb-tab svg{color:var(--on-spot)}
-.theme-dark .cb-tabs .cb-tab:hover,.theme-dark .cb-tabs .cb-tabpair:hover .cb-tab,.theme-dark .cb-tabs .cb-tabpair:hover .cb-tab svg{color:#121212}
-.theme-dark .cb-tabs .cb-tab:hover::before,.theme-dark .cb-tabs .cb-tabpair:hover::before{background:#FBBF24}
+.theme-dark .cb-tabs .cb-tab:hover{color:#121212}
+.theme-dark .cb-tabs .cb-tab:hover::before{background:#FBBF24}
 .theme-dark .cb-tab:hover svg,.theme-dark .cb-nav-link:hover svg,.theme-dark .cb-search-panel a:hover svg,.theme-dark .theme-btn:hover .i-sun{color:#121212}
 .theme-dark .cb-icon-button:hover .dot{background:#121212;color:#FBBF24}
 .theme-dark .cb-account-toggle:hover{box-shadow:0 0 0 2px #FBBF24}

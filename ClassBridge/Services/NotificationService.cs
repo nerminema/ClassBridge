@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using System.Security.Claims;
 using ClassBridge.Client.Contracts;
 using ClassBridge.Configuration;
@@ -27,6 +28,32 @@ public sealed class NotificationService
         _emailSettings = emailSettings.Value;
     }
 
+    // Unread and asking for something. Decided from the type and the English
+    // title each sender writes, so it also works for older notifications: a new
+    // or renamed title that asks for something has to be listed here.
+    private static readonly Expression<Func<Notification, bool>> NeedsAction = item =>
+        !item.IsRead &&
+        (item.Type == NotificationType.Message ||
+         item.Type == NotificationType.Complaint ||
+         (item.Type == NotificationType.Homework &&
+             (item.Title.StartsWith("New homework:") || item.Title.StartsWith("Homework due soon:"))) ||
+         (item.Type == NotificationType.Quiz &&
+             (item.Title.StartsWith("New quiz:") || item.Title.StartsWith("Quiz starting soon:"))) ||
+         (item.Type == NotificationType.Payment &&
+             (item.Title.Contains("payment required") || item.Title.Contains("payment due") ||
+              item.Title.Contains("have not paid") || item.Title == "Payment failed" ||
+              item.Title == "Price change request")) ||
+         // Sent as System so that they cannot be switched off.
+         (item.Type == NotificationType.System &&
+             (item.Title == "Link request" || item.Title.Contains("payment due") ||
+              item.Title.Contains("renews soon"))) ||
+         (item.Type == NotificationType.Report && item.LinkUrl == "/reports/monthly") ||
+         (item.Type == NotificationType.StudentAlert &&
+             !item.Title.Contains(" was removed from ") && !item.Title.Contains(" was banned from ")));
+
+    private static readonly Expression<Func<Notification, bool>> Updates =
+        Expression.Lambda<Func<Notification, bool>>(Expression.Not(NeedsAction.Body), NeedsAction.Parameters);
+
     // Every signed-in user sees only their own notifications.
     public async Task<NotificationListResponse> GetNotificationsAsync(
         ClaimsPrincipal user,
@@ -49,9 +76,15 @@ public sealed class NotificationService
 
         var unreadCount = await own.CountAsync(item => !item.IsRead);
 
-        var query = filter == NotificationFilter.Unread
-            ? own.Where(item => !item.IsRead)
-            : own;
+        var actionCount = await own.CountAsync(NeedsAction);
+
+        var query = filter switch
+        {
+            NotificationFilter.Unread => own.Where(item => !item.IsRead),
+            NotificationFilter.NeedsAction => own.Where(NeedsAction),
+            NotificationFilter.Updates => own.Where(Updates),
+            _ => own
+        };
 
         var totalCount = await query.CountAsync();
 
@@ -78,6 +111,7 @@ public sealed class NotificationService
             Items = items,
             TotalCount = totalCount,
             UnreadCount = unreadCount,
+            ActionCount = actionCount,
             Page = page,
             PageSize = PageSize
         };

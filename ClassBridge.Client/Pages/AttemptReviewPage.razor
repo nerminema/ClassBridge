@@ -28,7 +28,7 @@ else
 
     <p>
         <strong>@_data.QuizTitle</strong> - @_data.StudentName (@_data.StudentCode),
-        attempt @_data.AttemptNumber - @_data.Status
+        attempt @_data.AttemptNumber - @(_data.Status == AttemptStatus.AwaitingMarking ? "Awaiting marking" : _data.Status == AttemptStatus.Graded ? "Graded" : "In progress")
     </p>
 
     @if (_data.CameraRequired)
@@ -64,7 +64,7 @@ else
     @if (_data.Score is { } score)
     {
         <div class="alert @(_data.Passed == true ? "alert-success" : "alert-danger")">
-            Score: @score.ToString("0.##") / @_data.MaxScore.ToString("0.##")
+            Score: <bdi dir="ltr">@score.ToString("0.##") / @_data.MaxScore.ToString("0.##")</bdi>
             - @(_data.Passed == true ? "Passed" : "Failed")
         </div>
     }
@@ -89,7 +89,7 @@ else
                 else
                 {
                     <p class="mb-0">
-                        Marks: @(answer.PointsAwarded?.ToString("0.##") ?? "-") / @answer.Points.ToString("0.##")
+                        Marks: <bdi dir="ltr">@(answer.PointsAwarded?.ToString("0.##") ?? "-") / @answer.Points.ToString("0.##")</bdi>
                     </p>
                     @if (!string.IsNullOrWhiteSpace(answer.Feedback))
                     {

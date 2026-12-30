@@ -100,9 +100,18 @@
     if (!key) return text;
     let value = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
     if (value === undefined && window.CB_AR_PATTERNS) {
+      // A captured piece can itself need a pattern ("joining Maths" inside a payment notice).
+      const piece = s => {
+        if (dict[s]) return dict[s];
+        for (const [re, fn] of window.CB_AR_PATTERNS) {
+          const found = s.match(re);
+          if (found) return fn(found, piece);
+        }
+        return phrases(s, dict) || s;
+      };
       for (const [re, fn] of window.CB_AR_PATTERNS) {
         const m = key.match(re);
-        if (m) { value = fn(m, s => dict[s] || phrases(s, dict) || s); break; }
+        if (m) { value = fn(m, piece); break; }
       }
     }
     if (value === undefined) value = inParts(key, dict);
@@ -428,7 +437,8 @@
   const openDrops = () => [...document.querySelectorAll('details.cb-drop[open]')];
   document.addEventListener('click', e => {
     const summary = e.target.closest('details.cb-drop > summary'), chosen = e.target.closest('.cb-drop a');
-    openDrops().forEach(d => { if (chosen || !d.contains(e.target) || (summary && summary.parentElement !== d)) d.open = false; });
+    const closer = e.target.closest('[data-cb-close]');
+    openDrops().forEach(d => { if (chosen || closer || !d.contains(e.target) || (summary && summary.parentElement !== d)) d.open = false; });
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -529,15 +539,12 @@
     // Whatever goes wrong, the page itself must appear.
     const safety = setTimeout(me.end, 6000);
 
-    const box = (a, b, tile) => {
+    const box = (a, b) => {
       const el = document.createElement('i');
-      if (tile) el.className = 'is-tile';
       const at = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       Object.assign(el.style, at(b));
       stage.append(el);
-      const motion = el.animate(a ? [at(a), at(b)] : [{ opacity: 0 }, { opacity: 1 }], { duration: MOVE_MS, easing: EASE });
-      // A tile beside the page shows itself once its box has landed.
-      if (tile) motion.onfinish = () => el.remove();
+      el.animate(a ? [at(a), at(b)] : [{ opacity: 0 }, { opacity: 1 }], { duration: MOVE_MS, easing: EASE });
     };
     const inWindow = r => ({ ...r, height: Math.max(80, Math.min(r.top + r.height, innerHeight - 16) - r.top) });
 
@@ -551,7 +558,7 @@
         if (!a || !b.width || !b.height || b.top > innerHeight) return;
         if (['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 2)) return;
         if (e === main || !main) covered = true;
-        box(inWindow(a), inWindow(b), e.matches('.cb-spot-tile'));
+        box(inWindow(a), inWindow(b));
         e.animate([{ opacity: 0 }, { opacity: 0 }], { duration: MOVE_MS });
       });
       if (!covered) box(tapped, room);
@@ -578,7 +585,7 @@
 
     function show() {
       h.classList.remove('cb-arriving');
-      content.querySelectorAll('.cb-spot-head,.cb-spot-body>*').forEach(e =>
+      content.querySelectorAll('.cb-spot-body>*').forEach(e =>
         e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' }));
       stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = me.end;
     }
@@ -589,8 +596,6 @@
     if (location.pathname === path) return;
     path = location.pathname;
     const main = document.getElementById('main-content');
-    const body = document.querySelector('.is-spot .cb-spot-body');
-    if (body) body.scrollTop = 0;
     // Pages that do not play the steps above get a short fade.
     if (!main || reduced.matches || trip) return;
     main.getAnimations().forEach(a => { if (a.id === 'cb-page') a.cancel(); });
@@ -806,6 +811,21 @@
     reset: box => { if (box) { box.style.height = 'auto'; box.focus(); } },
     scroll: el => { if (el) el.scrollTop = el.scrollHeight; }
   };
+  // Dates day first. A date field follows the device's own language, which is
+  // often month first, so Chromium browsers get the date drawn over the field
+  // (see input[data-day] in classbridge.css). The value is set by script too,
+  // which raises no event, so the fields are read again twice a second.
+  if (window.chrome) {
+    const showDays = () => document.querySelectorAll('input[type=date],input[type=datetime-local]').forEach(input => {
+      const m = input.value.match(/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d:\d\d))?/);
+      const text = m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? '  ' + m[4] : ''}`
+        : (isArabic() ? 'يوم/شهر/سنة' : 'dd/mm/yyyy') + (input.type === 'date' ? '' : '  --:--');
+      if (input.dataset.day !== text) input.dataset.day = text;
+    });
+    showDays();
+    setInterval(showDays, 500);
+    document.addEventListener('change', showDays, true);
+  }
   // Loaded at the end of <body>, so the page above is already there.
   labelThemeButtons();
   labelMotionButtons();

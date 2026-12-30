@@ -22,15 +22,15 @@
     <input type="hidden" asp-for="ReturnUrl" />
 
     <h1>Welcome back</h1>
-    <p class="muted sub">Enter your email address and password.</p>
+    <p class="muted sub">Enter your email or phone number and your password.</p>
 
     <div asp-validation-summary="ModelOnly" class="form-err" role="alert"></div>
 
     <div class="field">
-        <label asp-for="Input.Email"></label>
-        <input asp-for="Input.Email" class="input ltr" type="email" inputmode="email" autocomplete="username"
-               autocapitalize="none" spellcheck="false" placeholder="name@example.com" />
-        <span asp-validation-for="Input.Email" class="err"></span>
+        <label asp-for="Input.Identifier"></label>
+        <input asp-for="Input.Identifier" class="input ltr" type="text" inputmode="email" autocomplete="username"
+               autocapitalize="none" spellcheck="false" placeholder="name@example.com / 010…" />
+        <span asp-validation-for="Input.Identifier" class="err"></span>
     </div>
 
     <div class="field">

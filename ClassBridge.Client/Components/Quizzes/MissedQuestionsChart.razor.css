@@ -1,4 +1,7 @@
 .missed{margin:0;--h:260px;--pitch:56px}
+.few{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.few li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
+.few small{color:var(--text-muted)}
 h4{font-size:18px;line-height:28px;font-weight:600;margin:0}
 figcaption p{font-size:14px;line-height:22px;color:var(--text-muted);margin:4px 0 12px}
 ol{list-style:none;margin:0;padding:0}

@@ -39,7 +39,7 @@ html[dir=rtl] .see-more:hover::after{transform:translateX(-4px)}
 .pay{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .totals{display:flex;flex-wrap:wrap;gap:16px 48px;font-size:14px;color:var(--text-muted)}
 .totals strong{display:block;font:700 26px/36px var(--display);color:var(--ink)}
-/* Spot view: one section fills the screen, the others are shaded squares beside it. */
+/* Spot view: one section on its own. */
 .focus-attendance{--accent:var(--teal);--tint:var(--teal-soft);--accent-ink:var(--teal-soft-ink)}
 .focus-payments{--accent:var(--amber);--tint:var(--amber-soft);--accent-ink:var(--amber-ink)}
 .focus-reports{--accent:#6366F1;--tint:color-mix(in srgb,#6366F1 16%,var(--surface));--accent-ink:color-mix(in srgb,#6366F1 60%,var(--ink))}
@@ -48,28 +48,21 @@ html[dir=rtl] .see-more:hover::after{transform:translateX(-4px)}
 /* dark theme: every section in grey; the open one is framed off-white like the teacher's */
 .focus-exercises{--accent:#0D9488;--tint:color-mix(in srgb,#0D9488 14%,var(--surface));--accent-ink:color-mix(in srgb,#0D9488 60%,var(--ink))}
 :root.theme-dark .spot .focus-attendance,:root.theme-dark .spot .focus-payments,:root.theme-dark .spot .focus-reports,:root.theme-dark .spot .focus-homework,:root.theme-dark .spot .focus-quizzes,:root.theme-dark .spot .focus-exercises{--accent:#F4F1EA;--tint:#2A2A2A;--accent-ink:#F4F1EA}
-@media(hover:hover){:root.theme-dark .spot-tile:hover{border-color:#FBBF24;background:#FBBF24;color:#121212}:root.theme-dark .spot-tile:hover .focus-name{color:#121212}}
 :root.theme-dark .banner label,:root.theme-dark .banner .picker-label,:root.theme-dark .caption{color:#D4D4D4}
 .family.is-spot{gap:12px}
 .spot-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .spot-bar label{font-weight:600;font-size:14px}
 .spot-refresh{margin-inline-start:auto}
-.spot{display:grid;grid-template-columns:minmax(0,1fr) 136px;gap:16px;height:calc(100dvh - 215px);min-height:420px}
-.spot-main{position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0;padding:20px;border:2px solid var(--accent);border-radius:var(--r-lg);background:var(--tint)}
+.spot{display:grid;grid-template-columns:minmax(0,1fr)}
+.spot-main{position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;min-width:0;padding:20px;border:2px solid var(--accent);border-radius:var(--r-lg);background:var(--tint)}
 .focus-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;color:var(--accent-ink)}
 .focus-head h2{margin:0;color:inherit}
 .focus-head b{margin-inline-start:auto;font:700 24px/32px var(--display)}
 .focus-icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--surface);color:var(--accent-ink)}
-.spot-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
+.spot-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
 .spot-body>*,.spot-body .cb-panel{margin:0}
 .spot-body .note{color:var(--text)}
-.spot-side{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,136px);align-content:start;gap:12px;min-height:0}
-.spot-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:0;overflow:hidden;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:color-mix(in srgb,#000 10%,var(--surface));color:var(--text-muted);text-align:center;text-decoration:none;transition:background-color var(--dur-ui) var(--ease-out),border-color var(--dur-ui) var(--ease-out)}
-.spot-tile .focus-icon{width:32px;height:32px}
-.focus-name{font-weight:600;font-size:14px;line-height:18px;color:var(--ink)}
-.focus-figure{font-size:13px;line-height:18px}
-@media(hover:hover){.spot-tile:hover{border-color:var(--accent);background:var(--tint)}}
 @media(max-width:1050px){.grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:860px){.spot{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px;height:calc(100dvh - 215px);min-height:520px}.spot-side{order:-1;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:84px;gap:8px}.spot-tile{gap:2px;padding:4px}.spot-tile .focus-icon{width:26px;height:26px}.focus-name,.focus-figure{font-size:12px;line-height:16px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.spot-main{padding:12px}}
+@media(max-width:860px){.spot-main{padding:12px}}
 /* Wrap the tabs on a phone, so Linking requests is never scrolled out of sight. */
 @media(max-width:620px){.views{justify-self:stretch;flex-wrap:wrap}.views a{flex:1 1 auto;justify-content:center}.family{gap:16px}.grid{gap:16px}.banner{padding:16px}.banner>div{width:100%}.entry{flex-wrap:wrap}.pay{width:100%;justify-content:stretch}.pay .btn{flex:1}.pay small{width:100%}}

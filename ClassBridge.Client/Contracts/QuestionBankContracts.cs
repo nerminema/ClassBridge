@@ -86,6 +86,9 @@ public sealed class MissedQuestion
 
     public int QuizCount { get; set; }
 
+    // Different students who finished a quiz with this question.
+    public int StudentCount { get; set; }
+
     public int WrongCount { get; set; }
 
     public int AnswerCount { get; set; }

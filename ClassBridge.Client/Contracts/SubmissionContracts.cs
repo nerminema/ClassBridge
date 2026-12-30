@@ -79,10 +79,19 @@ public sealed class SubmissionDetails
     public string? TeacherFeedback { get; set; }
 
     public DateTime? GradedAtUtc { get; set; }
+
+    // When the student first saw the grade; null while it is hidden.
+    public DateTime? PublishedAtUtc { get; set; }
+
+    // The student's answers on the pages, for homework done in an ebook.
+    public int? EbookAttemptId { get; set; }
 }
 
 public sealed class GradeSubmissionRequest
 {
+    // Show the grade to the student at once. Teachers only.
+    public bool Publish { get; set; }
+
     [Range(typeof(decimal), "0", "1000",
         ErrorMessage = "Score must be between 0 and 1000.")]
     public decimal? Score { get; set; }

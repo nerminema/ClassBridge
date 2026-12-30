@@ -30,7 +30,7 @@
 @media (hover:hover){.publication:hover{border-color:var(--teal)}}
 .report .note{padding:16px 20px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);white-space:pre-wrap}
 @media (max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
-@media (max-width:600px){.metrics div{padding:12px 14px}.metrics b{font-size:22px;line-height:30px}.report form{padding:16px}.report form>.btn{flex:1}.report .actions{width:100%}.report .actions .btn{flex:1}}
+@media (max-width:600px){.metrics div{padding:12px 14px}.metrics b{font-size:22px;line-height:30px}.report form{padding:16px}.report form label{flex-basis:100%}.report form>.btn{flex:1}.report .actions{width:100%}.report .actions .btn{flex:1}}
 
 /* Paper is always light, whatever the screen uses. */
 @media print{

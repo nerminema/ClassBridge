@@ -175,25 +175,4 @@
             else if (box.requestFullscreen) box.requestFullscreen().catch(function () { });
         }
     }, true);
-
-    // Theater mode: when a lesson video is on screen, let the "spot" side
-    // rail (other pages in this menu) drop below the player instead of
-    // squeezing it into a narrow column, the way a video site gives the
-    // player the width first. Driven by a MutationObserver since Blazor
-    // navigates without full page reloads.
-    function syncTheater() {
-        var frame = document.querySelector('.cb-frame.is-spot');
-        if (!frame) return;
-        var hasVideo = !!frame.querySelector('[data-auto-ar] video');
-        frame.classList.toggle('is-theater', hasVideo);
-    }
-    var theaterQueued = false;
-    function queueSyncTheater() {
-        if (theaterQueued) return;
-        theaterQueued = true;
-        requestAnimationFrame(function () { theaterQueued = false; syncTheater(); });
-    }
-    new MutationObserver(queueSyncTheater).observe(document.body, { childList: true, subtree: true });
-    document.addEventListener('DOMContentLoaded', syncTheater);
-    syncTheater();
 })();

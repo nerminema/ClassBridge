@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using ClassBridge.Client.Contracts;
+using ClassBridge.Client.Services;
 using ClassBridge.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -371,6 +372,15 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
             })
             .ToListAsync();
 
+        // Pages already handed in as homework count as done here too; the
+        // mark stays with the homework.
+        var handedIn = await context.EbookAttempts
+            .AsNoTracking()
+            .Where(t => ebookIds.Contains(t.EbookId) && studentIds.Contains(t.StudentId) &&
+                        t.AssignmentId != null && t.SubmittedAtUtc != null)
+            .Select(t => new { t.EbookId, t.SubmittedAtUtc })
+            .ToListAsync();
+
         var exercises = new List<StudentExerciseItem>();
 
         foreach (var e in ebooks)
@@ -383,6 +393,10 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                 .OrderByDescending(t => t.Score / t.MaxScore)
                 .FirstOrDefault();
 
+            var homeworkAt = submitted.Count > 0 || mine.Any(t => t.Started)
+                ? null
+                : handedIn.Where(t => t.EbookId == e.Id).Max(t => t.SubmittedAtUtc);
+
             exercises.Add(new StudentExerciseItem
             {
                 EbookId = e.Id,
@@ -390,11 +404,13 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
                 GroupName = group.GroupName,
                 IsLocked = group.IsLocked,
                 Title = e.Title,
-                Status = submitted.Count > 0 ? StudentExerciseStatus.Done
+                Status = submitted.Count > 0 || homeworkAt is not null ? StudentExerciseStatus.Done
                     : mine.Any(t => t.Started) ? StudentExerciseStatus.InProgress
                     : StudentExerciseStatus.NotStarted,
                 TriesDone = submitted.Count,
-                DoneAtUtc = submitted.Count == 0 ? null : Utc(submitted.Max(t => t.SubmittedAtUtc ?? DateTime.UtcNow)),
+                DoneAtUtc = submitted.Count == 0
+                    ? (homeworkAt is { } at ? Utc(at) : null)
+                    : Utc(submitted.Max(t => t.SubmittedAtUtc ?? DateTime.UtcNow)),
                 Score = best?.Score,
                 MaxScore = best?.MaxScore
             });
@@ -412,40 +428,54 @@ public sealed class StudentProgressService(IDbContextFactory<ApplicationDbContex
         }
 
         // ------------------------------------------------------- performance
+        // "Last month" is everything that was due before this month began.
+        var today = WorkspaceTime.ToLocal(now);
+        var monthStart = WorkspaceTime.ToUtc(new DateTime(today.Year, today.Month, 1));
+
         var attendanceRows = await (
             from r in context.AttendanceRecords.AsNoTracking()
             join session in context.ClassSessions.AsNoTracking() on r.SessionId equals session.Id
             where studentIds.Contains(r.StudentId) && session.Status != Models.SessionStatus.Cancelled
-            group r by r.Status into g
-            select new { Status = g.Key, Count = g.Count() }).ToListAsync();
+            group r by new { r.Status, Earlier = session.StartsAtUtc < monthStart } into g
+            select new { g.Key.Status, g.Key.Earlier, Count = g.Count() }).ToListAsync();
 
-        var attended = attendanceRows
-            .Where(r => r.Status is AttendanceStatus.Present or AttendanceStatus.Late)
-            .Sum(r => r.Count);
-        var counted = attended + attendanceRows
-            .Where(r => r.Status == AttendanceStatus.Absent)
-            .Sum(r => r.Count);
+        PerformanceSummary Performance(DateTime before)
+        {
+            var past = before < DateTime.MaxValue;
+            var rows = attendanceRows.Where(r => !past || r.Earlier).ToList();
+            var attended = rows
+                .Where(r => r.Status is AttendanceStatus.Present or AttendanceStatus.Late)
+                .Sum(r => r.Count);
+            var counted = attended + rows
+                .Where(r => r.Status == AttendanceStatus.Absent)
+                .Sum(r => r.Count);
 
-        var quizMarks = quizItems
-            .Where(q => q.Status == StudentWorkStatus.Graded && q.Percent is not null)
-            .Select(q => q.Percent!.Value)
-            .Concat(quizItems.Where(q => q.Status == StudentWorkStatus.Missed).Select(_ => 0m))
-            .ToList();
+            var quizDue = quizItems.Where(q => q.AvailableUntilUtc < before).ToList();
+            var quizMarks = quizDue
+                .Where(q => q.Status == StudentWorkStatus.Graded && q.Percent is not null)
+                .Select(q => q.Percent!.Value)
+                .Concat(quizDue.Where(q => q.Status == StudentWorkStatus.Missed).Select(_ => 0m))
+                .ToList();
 
-        var homeworkMarks = homework
-            .Where(h => h.Status == StudentWorkStatus.Graded && h.Score is not null && h.MaxScore > 0)
-            .Select(h => h.Score!.Value * 100m / h.MaxScore)
-            .Concat(homework.Where(h => h.Status == StudentWorkStatus.Missed).Select(_ => 0m))
-            .ToList();
+            var homeworkDue = homework.Where(h => h.DueAtUtc < before).ToList();
+            var homeworkMarks = homeworkDue
+                .Where(h => h.Status == StudentWorkStatus.Graded && h.Score is not null && h.MaxScore > 0)
+                .Select(h => h.Score!.Value * 100m / h.MaxScore)
+                .Concat(homeworkDue.Where(h => h.Status == StudentWorkStatus.Missed).Select(_ => 0m))
+                .ToList();
 
-        var exerciseMarks = exercises
-            .Where(x => x.Score is not null && x.MaxScore > 0)
-            .Select(x => x.Score!.Value * 100m / x.MaxScore!.Value)
-            .ToList();
+            var exerciseMarks = exercises
+                .Where(x => x.Score is not null && x.MaxScore > 0 && (!past || x.DoneAtUtc < before))
+                .Select(x => x.Score!.Value * 100m / x.MaxScore!.Value)
+                .ToList();
 
-        var performance = PerformanceCalc.Build(
-            counted == 0 ? null : attended * 100m / counted,
-            quizMarks, homeworkMarks, exerciseMarks);
+            return PerformanceCalc.Build(
+                counted == 0 ? null : attended * 100m / counted,
+                quizMarks, homeworkMarks, exerciseMarks);
+        }
+
+        var performance = Performance(DateTime.MaxValue);
+        performance.PreviousPercent = Performance(monthStart).Percent;
 
         return new StudentProgressResponse
         {

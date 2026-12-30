@@ -32,25 +32,32 @@
         var next = tasks.FirstOrDefault(t => !t.Upcoming);
         var classes = data.Groups.Where(g => g.GroupId > 0).ToList();
         var shown = tasks.Where(t => filter == "All" || t.Kind == filter).ToList();
-        <div class="cb-today" style="--n:4" role="group" aria-label="Learning summary">
+        <PerformanceBar Summary="data.Performance" Title="Overall performance" NextStepLink="PartLink"
+                        QuizStep="@(allMistakes.Count > 0 ? "Next step: go over the quiz mistakes" : "Next step: do the next quiz")" />
+        <div class="cb-today" style="--n:3" role="group" aria-label="Learning summary">
             <div class="cb-tcard is-highlight">
+                @{ var lost = next == null ? RecentlyMissed() : []; }
                 <small><PortalIcon Name="@(next?.Kind == "Quizzes" ? "quiz" : "homework")" /><span>@(next == null ? "My learning" : "Up next")</span></small>
-                <span class="big is-text">@(next?.Title ?? "No work due right now")</span>
+                <span class="big is-text">@(next?.Title ?? (lost.Count > 0 ? $"{lost.Count} missed" : "No work due right now"))</span>
                 @if (next != null)
                 {
                     <small><bdi>@next.Group</bdi> · <span>@next.When</span> <bdi>@StudentWorkText.Date(next.Time)</bdi></small>
+                    <a class="btn" href="@next.Url">@next.Action</a>
+                }
+                else if (lost.Count > 0)
+                {
+                    <small><bdi>@lost[0].Title</bdi> · <bdi>@lost[0].Group</bdi></small>
+                    <a class="btn" href="@lost[0].Url">See what was missed</a>
                 }
                 else
                 {
                     <small>Check your groups for lessons, class updates and materials.</small>
+                    <a class="btn" href="/student/groups">Explore groups</a>
                 }
-                <a class="btn" href="@(next?.Url ?? "/student/groups")">@(next?.Action ?? "Explore groups")</a>
             </div>
             <a class="cb-tcard" href="/student/homework"><small><PortalIcon Name="homework" />Homework to do</small><span class="big"><PopNum Value="@tasks.Count(t => t.Kind == "Homework").ToString()" /></span></a>
-            <a class="cb-tcard" href="/student/performance"><small><PortalIcon Name="grades" />Grade average</small><span class="big"><PopNum Value="@StudentWorkText.Percent(average)" /></span></a>
             <a class="cb-tcard" href="/attendance/summary"><small><PortalIcon Name="attendance" />@(attendanceError ? "View attendance" : "Attendance")</small><span class="big"><PopNum Value="@StudentWorkText.Percent(attendance)" /></span></a>
         </div>
-        <PerformanceBar Summary="data.Performance" Title="Overall performance" />
         @if (!string.IsNullOrWhiteSpace(note) || noteLoading)
         {
             <aside class="cb-sticky" aria-label="Focus note">
@@ -60,7 +67,7 @@
                 {
                     @foreach (var line in (note ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
                     {
-                        <p dir="auto">@line</p>
+                        <p dir="auto"><a href="@LineLink(line)">@line</a></p>
                     }
                     @if (!string.IsNullOrWhiteSpace(motivation)) { <p class="cb-sticky-moti" dir="auto">@motivation</p> }
                 }
@@ -132,8 +139,8 @@
                         </a>
                     }
                 </section>
-                <section class="cb-panel">
-                    <div class="cb-panel-title"><h2>Exercises</h2><span>@data.Exercises.Count(x => x.Status == StudentExerciseStatus.Done) / @data.Exercises.Count</span></div>
+                <section class="cb-panel" id="exercises">
+                    <div class="cb-panel-title"><h2>Exercises</h2><bdi dir="ltr">@data.Exercises.Count(x => x.Status == StudentExerciseStatus.Done) / @data.Exercises.Count</bdi></div>
                     @if (data.Exercises.Count == 0) { <p class="cb-empty-line">Interactive exercises from your lessons will appear here.</p> }
                     @foreach (var exercise in data.Exercises.Take(5))
                     {
@@ -144,7 +151,7 @@
                         </a>
                     }
                 </section>
-                <section class="cb-panel">
+                <section class="cb-panel" id="my-mistakes">
                     <div class="cb-panel-title"><h2>My mistakes</h2><span>@mistakeRows.Count</span></div>
                     @if (allMistakes.Count > 0)
                     {
@@ -199,7 +206,7 @@
     private List<StudyTask> tasks = [];
     private List<StudentGradeItem> grades = [];
     private StudentProgressResponse? data;
-    private decimal? average, attendance;
+    private decimal? attendance;
     private List<AttendanceSummaryRow> warnings = [];
     private bool loading, error, attendanceError;
     private string filter = "All";
@@ -239,12 +246,42 @@
         finally { noteLoading = false; }
     }
 
+    // A line of the focus note opens the lesson or the work it names, else the list of mistakes.
+    private string LineLink(string line)
+    {
+        bool Named(string title) => title.Length > 2 && line.Contains(title, StringComparison.OrdinalIgnoreCase);
+        var lesson = allMistakes.FirstOrDefault(m => m.LessonId != null && Named(m.LessonTitle));
+        if (lesson != null) return $"/student/lessons/{lesson.LessonId}";
+        var work = allMistakes.FirstOrDefault(m => Named(m.Source) || Named(m.LessonTitle));
+        return work?.Url ?? "/student/dashboard#my-mistakes";
+    }
+
+    private string PartLink(string part) => part switch
+    {
+        "Attendance" => "/attendance/summary",
+        "Homework" => "/student/homework",
+        "Quizzes" => allMistakes.Count > 0 ? "/student/dashboard#my-mistakes" : "/student/quizzes",
+        _ => "/student/dashboard#exercises"
+    };
+
     private static string ExerciseLabel(string status) => status switch
     {
         StudentExerciseStatus.Done => "Done",
         StudentExerciseStatus.InProgress => "In progress",
         _ => "Not started"
     };
+
+    // Missed in the last 30 days, latest first; older ones stay on their own pages.
+    private List<(string Title, string Group, string Url, DateTime Time)> RecentlyMissed()
+    {
+        var since = data!.ServerNowUtc.AddDays(-30);
+        return data.Homework.Where(h => h.Status == StudentWorkStatus.Missed && h.DueAtUtc > since)
+            .Select(h => (h.Title, h.GroupName, "/student/homework", h.DueAtUtc))
+            .Concat(data.Quizzes.Where(q => q.Status == StudentWorkStatus.Missed && q.AvailableUntilUtc > since)
+                .Select(q => (q.Title, q.GroupName, "/student/quizzes", q.AvailableUntilUtc)))
+            .OrderByDescending(x => x.Item4)
+            .ToList();
+    }
 
     protected override Task OnInitializedAsync() => Load();
 
@@ -259,7 +296,6 @@
         {
             data = await Work.GetProgressAsync();
             grades = data.Groups.SelectMany(g => g.Grades).OrderByDescending(g => g.DateUtc).ToList();
-            average = grades.Count == 0 ? null : Math.Round(grades.Average(g => g.Percent), 1);
             var homework = data.Homework.Where(h => !h.IsLocked &&
                 h.Status is StudentWorkStatus.ToDo or StudentWorkStatus.DueSoon or StudentWorkStatus.Overdue)
                 .Select(h => new StudyTask(h.Title, h.GroupName, "Homework", h.DueAtUtc,

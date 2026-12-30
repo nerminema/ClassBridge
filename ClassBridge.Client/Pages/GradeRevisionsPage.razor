@@ -39,7 +39,7 @@ else if (_selected is null)
                 <button type="button" class="list-group-item list-group-item-action" dir="auto"
                         @onclick="() => OpenAsync(row)">
                     @row.StudentName - @row.Title (@row.Type):
-                    @row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")
+                    <bdi dir="ltr">@row.Score?.ToString("0.##") / @row.MaxScore.ToString("0.##")</bdi>
                 </button>
             }
         </div>
@@ -53,7 +53,7 @@ else
 
     <p dir="auto">
         <strong>@_selected.StudentName - @_selected.Title</strong><br />
-        Current score: @_selected.Score?.ToString("0.##") / @_selected.MaxScore.ToString("0.##")
+        Current score: <bdi dir="ltr">@_selected.Score?.ToString("0.##") / @_selected.MaxScore.ToString("0.##")</bdi>
     </p>
 
     <label class="form-label">New score</label>

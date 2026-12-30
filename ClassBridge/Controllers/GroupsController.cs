@@ -149,6 +149,29 @@ public class GroupsController : ControllerBase
                 : NotFound());
     }
 
+    [HttpPost("{id:int}/members/{userId}/cash")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> RecordCash(
+        int id,
+        string userId,
+        [FromBody] CashPaymentRequest request)
+    {
+        return RunAsync(async () =>
+            await _groupService.RecordCashAsync(User, id, userId, request.AmountEgp)
+                ? NoContent()
+                : NotFound());
+    }
+
+    [HttpDelete("{id:int}/members/{userId}/cash")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> RemoveCash(int id, string userId)
+    {
+        return RunAsync(async () =>
+            await _groupService.RemoveCashAsync(User, id, userId)
+                ? NoContent()
+                : NotFound());
+    }
+
     [HttpGet("{id:int}/transfer-targets")]
     public Task<IActionResult> GetTransferTargets(int id)
     {

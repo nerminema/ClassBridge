@@ -64,6 +64,11 @@ public class GroupPayment
     // teacher; null means the group's current owner.
     public string? TeacherUserId { get; set; }
 
+    // Set when the student paid the teacher in cash: who recorded it. The
+    // teacher already has the money, so only the platform fee counts against
+    // what ClassBridge owes them. Null for payments made online.
+    public string? CashRecordedByUserId { get; set; }
+
     // The payment gateway's own reference for this charge.
     public string? ProviderReference { get; set; }
 

@@ -180,7 +180,8 @@ public sealed class SubmissionService
                 item.StudentId == studentId &&
                 item.WorkspaceId == workspaceId);
 
-        return ToDetails(assignment, student, submission);
+        return await WithEbookAttemptAsync(
+            context, ToDetails(assignment, student, submission));
     }
 
     public async Task<SubmissionDetails?> GradeSubmissionAsync(
@@ -254,9 +255,30 @@ public sealed class SubmissionService
             request.Score.HasValue ? DateTime.UtcNow : null;
         submission.UpdatedAtUtc = DateTime.UtcNow;
 
+        // Publishing stays with the teacher; an assistant's mark waits.
+        if (request.Publish && request.Score.HasValue && user.IsInRole(AppRoles.Teacher))
+        {
+            submission.PublishedAtUtc ??= DateTime.UtcNow;
+        }
+
         await context.SaveChangesAsync();
 
-        return ToDetails(assignment, student, submission);
+        return await WithEbookAttemptAsync(
+            context, ToDetails(assignment, student, submission));
+    }
+
+    private static async Task<SubmissionDetails> WithEbookAttemptAsync(
+        ApplicationDbContext context,
+        SubmissionDetails details)
+    {
+        details.EbookAttemptId = await context.EbookAttempts
+            .Where(attempt => attempt.AssignmentId == details.AssignmentId &&
+                              attempt.StudentId == details.StudentId &&
+                              attempt.SubmittedAtUtc != null)
+            .OrderByDescending(attempt => attempt.AttemptNumber)
+            .Select(attempt => (int?)attempt.Id)
+            .FirstOrDefaultAsync();
+        return details;
     }
 
     private static SubmissionStatus GetStatus(
@@ -308,7 +330,8 @@ public sealed class SubmissionService
                 .ToList(),
             Score = submission?.Score,
             TeacherFeedback = submission?.TeacherFeedback,
-            GradedAtUtc = submission?.GradedAtUtc
+            GradedAtUtc = submission?.GradedAtUtc,
+            PublishedAtUtc = submission?.PublishedAtUtc
         };
     }
 

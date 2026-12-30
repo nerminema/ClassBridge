@@ -82,6 +82,22 @@ public sealed class HttpGroupGateway : IGroupGateway
             request);
     }
 
+    public async Task RecordCashAsync(int groupId, string studentUserId, decimal amountEgp)
+    {
+        using var response = await SendRawAsync(
+            HttpMethod.Post,
+            $"api/groups/{groupId}/members/{Uri.EscapeDataString(studentUserId)}/cash",
+            new CashPaymentRequest { AmountEgp = amountEgp });
+    }
+
+    public async Task RemoveCashAsync(int groupId, string studentUserId)
+    {
+        using var response = await SendRawAsync(
+            HttpMethod.Delete,
+            $"api/groups/{groupId}/members/{Uri.EscapeDataString(studentUserId)}/cash",
+            null);
+    }
+
     public async Task ApplyActionAsync(
         int groupId,
         string userId,

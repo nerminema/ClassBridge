@@ -567,6 +567,9 @@ public sealed class GroupEarnings
 
     public decimal HeldEgp { get; set; }
 
+    // Part of the total the teacher was paid in cash.
+    public decimal CashEgp { get; set; }
+
     public int PaymentCount { get; set; }
 
     // An organization's teacher: the organization receives the money, so
@@ -593,6 +596,23 @@ public sealed class GroupMemberItem
 
     // Filled for the viewer: which actions the buttons may offer.
     public bool CanManage { get; set; }
+
+    // "Paid in cash" is offered, and until when such a payment would cover.
+    public bool CanRecordCash { get; set; }
+    public DateTime? CashCoversUntilUtc { get; set; }
+
+    // The newest cash payment, so the teacher can take back a wrong entry.
+    public decimal? LastCashEgp { get; set; }
+}
+
+public static class CashRules
+{
+    public const decimal MaxAmountEgp = 100_000m;
+}
+
+public sealed class CashPaymentRequest
+{
+    public decimal AmountEgp { get; set; }
 }
 
 // Workspace students with a login who are not active in the group yet.

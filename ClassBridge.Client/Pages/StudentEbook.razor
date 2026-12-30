@@ -68,12 +68,12 @@ else
                     }
                     else if (_view.Status == "AwaitingMarking")
                     {
-                        <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                        <b data-no-tr dir="ltr">@Score(_view.Score) / @Score(_view.MaxScore)</b>
                         <span>so far. Your teacher still has to mark your written answers.</span>
                     }
                     else
                     {
-                        <b data-no-tr>@Score(_view.Score) / @Score(_view.MaxScore)</b>
+                        <b data-no-tr dir="ltr">@Score(_view.Score) / @Score(_view.MaxScore)</b>
                         <span>Marked answers are shown in green or red.</span>
                     }
                 </div>
@@ -87,7 +87,7 @@ else
                     <button type="button" class="eb-flip-btn" aria-label="Previous page"
                             disabled="@(_pageIndex <= 0)" @onclick="() => Flip(-1)">&#10094;</button>
 
-                    <div class="eb-flip @_flipClass">
+                    <div class="eb-flip @_flipClass @(_wholePage ? "is-fit" : null)">
                         <div class="eb-under @(_leaving is not null ? "is-revealing" : null)" @key="leaf.PageNumber">
                             @Sheet(leaf)
                         </div>
@@ -106,8 +106,13 @@ else
                 </div>
 
                 <p class="eb-pager" role="status">
-                    <span>Page</span> <span data-no-tr>@(_pageIndex + 1) / @_view.Pages.Count</span>
+                    <span>Page</span> <span data-no-tr dir="ltr">@(_pageIndex + 1) / @_view.Pages.Count</span>
                 </p>
+                @* Phones only (ebooks.css): the page is shown large and dragged sideways. *@
+                <button type="button" class="btn btn-sm btn-outline-secondary eb-zoom" data-no-busy
+                        aria-pressed="@(_wholePage ? "true" : "false")" @onclick="() => _wholePage = !_wholePage">
+                    @(_wholePage ? "Make the page larger" : "Show the whole page")
+                </button>
             </div>
         }
 
@@ -134,7 +139,7 @@ else
                                     {
                                         <span class="eb-review-q" dir="auto" data-no-tr>@Short(field.QuestionText)</span>
                                     }
-                                    <b data-no-tr>@(result.Points is null ? "-" : Score(result.Points.Value)) / @Score(result.MaxPoints)</b>
+                                    <b data-no-tr dir="ltr">@(result.Points is null ? "-" : Score(result.Points.Value)) / @Score(result.MaxPoints)</b>
                                     @if (!string.IsNullOrWhiteSpace(result.Feedback))
                                     {
                                         <span dir="auto" data-no-tr>@result.Feedback</span>
@@ -190,6 +195,7 @@ else
     // The page being shown, and the flip animation to play for it.
     private int _pageIndex;
     private string? _flipClass;
+    private bool _wholePage;
 
     // The page that is turning away; kept on screen until the turn ends.
     private EbookPageView? _leaving;

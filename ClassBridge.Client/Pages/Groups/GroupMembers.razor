@@ -139,6 +139,11 @@ else
                             </button>
                         </div>
 
+                        <a class="btn btn-success mb-2" target="_blank" rel="noopener"
+                           href="@WhatsApp.Link($"رابط الانضمام إلى مجموعة {Group.Name}:\n{link}")">
+                            Share on WhatsApp
+                        </a>
+
                         <div class="form-text mb-2">
                             Send this link to students.
                             @(Group.BillingInterval == BillingInterval.PerLesson
@@ -282,6 +287,55 @@ else
                             @if (member.Status == GroupMemberStatus.Banned)
                             {
                                 <span class="badge bg-danger mt-1">Banned</span>
+                            }
+
+                            @if (member.CanRecordCash)
+                            {
+                                @if (_cashFor != member.UserId)
+                                {
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                        <button type="button" class="btn btn-success" disabled="@_busy"
+                                                @onclick="() => StartCash(member)">
+                                            Paid me in cash
+                                        </button>
+                                        @if (IsTeacher && member.LastCashEgp is { } last)
+                                        {
+                                            <button type="button" class="btn btn-link p-0" disabled="@_busy"
+                                                    @onclick="() => RemoveCashAsync(member)">
+                                                Undo cash @Egp(last)
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="mt-2">
+                                        <label for="cash-amount" class="form-label">How much was paid? (EGP)</label>
+                                        <input id="cash-amount" type="number" inputmode="decimal" min="1" step="any"
+                                               class="form-control mb-2" @bind="_cashAmount" @bind:event="oninput"
+                                               disabled="@_busy" />
+                                        @if (member.CashCoversUntilUtc is { } until && !BillingCycle.IsForever(until))
+                                        {
+                                            <div class="small text-muted mb-2">
+                                                <span>Covers until</span>
+                                                <bdi>@WorkspaceTime.ToLocal(until).ToString("dd MMM yyyy")</bdi>
+                                            </div>
+                                        }
+                                        <div class="small text-muted mb-2">
+                                            ClassBridge's fee on it is taken from your online payments.
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-success" disabled="@(_busy || _cashAmount is not > 0)"
+                                                    @onclick="() => SaveCashAsync(member)">
+                                                Save payment
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary" disabled="@_busy"
+                                                    @onclick="() => _cashFor = null">
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
                             }
                         </div>
 
@@ -725,6 +779,63 @@ else
         catch (Exception)
         {
             _error = "Unable to move the student. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string? _cashFor;
+    private decimal? _cashAmount;
+
+    private static string Egp(decimal amount) =>
+        amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " EGP";
+
+    private void StartCash(GroupMemberItem member)
+    {
+        _cashFor = member.UserId;
+        // The group's fee is the usual answer; it can be changed.
+        _cashAmount = Group!.JoinFeeEgp;
+        _error = null;
+        _message = null;
+    }
+
+    private Task SaveCashAsync(GroupMemberItem member) => CashAsync(
+        () => Groups.RecordCashAsync(Id, member.UserId, _cashAmount!.Value),
+        "Cash payment saved.");
+
+    private async Task RemoveCashAsync(GroupMemberItem member)
+    {
+        if (!await JS.InvokeAsync<bool>("CB.confirm", $"Remove the cash payment of {member.Name}?"))
+        {
+            return;
+        }
+
+        await CashAsync(() => Groups.RemoveCashAsync(Id, member.UserId), "Cash payment removed.");
+    }
+
+    private async Task CashAsync(Func<Task> save, string done)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _message = null;
+
+        try
+        {
+            await save();
+            _message = done;
+            _cashFor = null;
+            await ReloadAsync();
+        }
+        catch (ValidationException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (Exception)
+        {
+            _error = "Unable to save the payment. Please try again.";
         }
         finally
         {
